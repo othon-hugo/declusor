@@ -215,7 +215,7 @@ flowchart TD
     AckCheck -- No --> DropConn["Close Transport & Terminate"]
     AckCheck -- Yes --> ReplInit["Initialize SessionContext & Start Interactive REPL"]
 
-    subgraph REPL Loop ["Interactive Session Loop"]
+    subgraph REPLLoop ["Interactive Session Loop"]
         Prompt["Operator: Input Command"] --> RouteLookup["Router: Resolve Command Controller"]
         RouteLookup --> ExecCmd["Controller: Dispatch Framed Command DTO"]
         ExecCmd --> StreamOutput["Stream Output Chunks to Presentation View"]
@@ -224,7 +224,7 @@ flowchart TD
         CheckSignal -- TERMINATE --> CleanExit["Close Transport & Clean Exit"]
     end
 
-    ReplInit --> REPL Loop
+    ReplInit --> REPLLoop
 ```
 
 ### Protocol Sequence Diagram
