@@ -1,8 +1,12 @@
 """Utility package providing stateless helpers, encoding, concurrency, and parsing tools."""
 
-from . import lang
-from .clipboard import (
+from . import (
+    lang,
+)
+from .abstract import (
     BinaryWriter,
+)
+from .clipboard import (
     CommandRunner,
     build_osc52_sequence,
     copy_to_clipboard,

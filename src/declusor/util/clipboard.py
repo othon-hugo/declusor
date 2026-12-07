@@ -5,29 +5,17 @@ import os
 import subprocess
 import sys
 from collections.abc import Callable, Mapping
-from typing import Protocol, runtime_checkable
+from typing import TYPE_CHECKING
 
 from declusor import config
 
-
-@runtime_checkable
-class BinaryWriter(Protocol):
-    """Structural protocol for binary stream writers."""
-
-    def write_binary_data(self, data: bytes, /) -> None:
-        """Write raw binary payload.
-
-        Args:
-            data: Binary payload to write verbatim.
-        """
-
-        ...
-
+if TYPE_CHECKING:
+    from .abstract import BinaryWriter
 
 type CommandRunner = Callable[[list[str], bytes], bool]
 
 
-def default_command_runner(args: list[str], payload: bytes) -> bool:
+def default_command_runner(args: list[str], payload: bytes, /) -> bool:
     """Execute a system clipboard command passing payload on standard input.
 
     Args:
@@ -39,22 +27,13 @@ def default_command_runner(args: list[str], payload: bytes) -> bool:
     """
 
     try:
-        result = subprocess.run(
-            args,
-            input=payload,
-            check=False,
-            capture_output=True,
-            timeout=5,
-        )
+        result = subprocess.run(args, input=payload, check=False, capture_output=True, timeout=5)
         return result.returncode == 0
     except (OSError, subprocess.SubprocessError):
         return False
 
 
-def get_clipboard_commands(
-    platform: str = sys.platform,
-    env: Mapping[str, str] | None = None,
-) -> list[list[str]]:
+def get_clipboard_commands(platform: str = sys.platform, env: Mapping[str, str] | None = None, /) -> list[list[str]]:
     """Determine candidate OS clipboard commands for the given platform and environment.
 
     Args:
@@ -91,7 +70,7 @@ def get_clipboard_commands(
     return []
 
 
-def build_osc52_sequence(payload: bytes) -> bytes:
+def build_osc52_sequence(payload: bytes, /) -> bytes:
     """Format binary payload as an OSC 52 terminal clipboard escape sequence.
 
     Args:
@@ -110,7 +89,7 @@ def copy_to_clipboard(
     text: str,
     /,
     *,
-    view: BinaryWriter | None = None,
+    view: "BinaryWriter | None" = None,
     command_runner: CommandRunner | None = None,
     platform: str = sys.platform,
     env: Mapping[str, str] | None = None,
