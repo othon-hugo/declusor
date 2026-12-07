@@ -30,18 +30,33 @@ Instead of abstract puzzles, these four progressive Alpine-based labs simulate a
 The repository is fully managed via a modular `Makefile` at the root:
 
 ```bash
-# Build all 4 challenge Docker images
-make build-labs
+# Build all 4 challenge container images
+make labs-build
 
 # Start all containers in the background
-make run-labs
+make labs-run
 
 # Check container status and mapped ports
-make status-labs
+make labs-status
 
 # Connect directly to a specific lab (e.g., Skiff)
 make ssh-01
 
 # Stop and clean up all resources
-make clean-labs
+make labs-clean
 ```
+
+Podman is the default container engine. To use Docker instead, set `CONTAINER_ENGINE=docker`, for example: `make CONTAINER_ENGINE=docker labs-run`.
+
+## Accessing Services on the Host
+
+Declusor's listener runs on the host and prints a launcher containing its configured address. Bind Declusor to all host interfaces (or to the address used by the container's host gateway), for example:
+
+```bash
+declusor 0.0.0.0 4444
+```
+
+Before running Declusor's printed launcher inside a lab container, replace its host address with `host.containers.internal`, keeping the port and rest of the command unchanged. For example, change `0.0.0.0:4444` in the output to `host.containers.internal:4444`. The address `0.0.0.0` is for binding the listener and should not be used as the client's destination.
+
+> [!IMPORTANT]
+> Do not use `localhost` in the launcher; inside the container it refers to the container itself. A listener bound only to `127.0.0.1` cannot be reached through the host gateway. The host firewall must also allow connections to the listener port.

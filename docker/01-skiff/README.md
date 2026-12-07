@@ -8,6 +8,11 @@
 - **Nginx Web Server**: Port `8081` (Serving static staging pages and auto-indexed `/backups/`)
 - **BusyBox Cron Daemon**: Running `/opt/backup.sh` every minute as `root`
 
+## Accessing Host Services
+
+Use `host.containers.internal` rather than `localhost` to reach a service on the
+host. See the [shared host-access instructions](../README.md#accessing-services-on-the-host).
+
 ## Artifacts & Attack Vectors
 
 1. **Exposed Web Secrets**: `/var/www/html/.env` contains database passwords and JWT signing secrets.

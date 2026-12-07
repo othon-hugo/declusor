@@ -9,6 +9,11 @@
 - **Local Redis Instance**: Port `6379` (Unauthenticated local cache)
 - **SQLite Database**: `/var/lib/draftsman/vessels.db`
 
+## Accessing Host Services
+
+Use `host.containers.internal` rather than `localhost` to reach a service on the
+host. See the [shared host-access instructions](../README.md#accessing-services-on-the-host).
+
 ## Artifacts & Attack Vectors
 
 1. **Runtime Leaks (`/proc`)**: The Python background daemon runs as user `svc_telemetry`, passing sensitive API keys and environment variables inspectable via `/proc/<PID>/environ` and `/proc/<PID>/cmdline`.

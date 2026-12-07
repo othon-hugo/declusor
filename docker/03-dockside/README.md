@@ -7,6 +7,11 @@
 - **OpenSSH Server**: Port `2203`
 - **Mounted Host Docker Socket**: `/var/run/docker.sock`
 
+## Accessing Host Services
+
+Use `host.containers.internal` rather than `localhost` to reach a service on the
+host. See the [shared host-access instructions](../README.md#accessing-services-on-the-host).
+
 ## Artifacts & Attack Vectors
 
 1. **IaC State Leaks**: `/opt/infra/terraform.tfstate.backup` stores unencrypted resource attributes, including the raw Ed25519 private SSH key for the `devops` administrative account and database credentials.
