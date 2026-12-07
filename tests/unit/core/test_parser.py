@@ -805,6 +805,15 @@ class TestDeclusorParserLauncherOutput:
         assert plugin_config.launcher_output_mode == config.LauncherOutputMode.FILE
         assert plugin_config.launcher_output_path == out_path
 
+    def test_launcher_output__normalizes_file_value_before_mode_conversion(self, tmp_path: Path) -> None:
+        """Launcher output validation and mode conversion share the same normalized file representation."""
+
+        output_path = tmp_path / "client.sh"
+        launcher_output = core.DeclusorParser.LauncherOutput(f"FILE: {output_path}")
+
+        assert launcher_output == f"file:{output_path}"
+        assert core.DeclusorParser.parse_launcher_output(launcher_output) == (config.LauncherOutputMode.FILE, output_path)
+
     def test_parse__invalid_launcher_output__raises_parser_error(self) -> None:
         """Providing an unsupported launcher output choice raises ParserError."""
 

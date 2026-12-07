@@ -12,6 +12,40 @@ if TYPE_CHECKING:
     from .plugin import PluginManager
 
 
+def _parse_launcher_output(value: str) -> tuple[config.LauncherOutputMode, Path | None]:
+    """Normalize a launcher output value into its mode and optional path."""
+
+    if not value:
+        raise ValueError("launcher output cannot be empty")
+
+    normalized = value.strip()
+    lower = normalized.lower()
+
+    if lower == config.LauncherOutputMode.TERMINAL.value:
+        return config.LauncherOutputMode.TERMINAL, None
+
+    if lower == config.LauncherOutputMode.SILENT.value:
+        return config.LauncherOutputMode.SILENT, None
+
+    if lower in (config.LauncherOutputMode.CLIPBOARD.value, "clip"):
+        return config.LauncherOutputMode.CLIPBOARD, None
+
+    if lower.startswith("file:"):
+        path = normalized[5:].strip()
+
+        if not path:
+            raise ValueError("output path cannot be empty in 'file:<path>' launcher output mode")
+
+        return config.LauncherOutputMode.FILE, Path(path)
+
+    valid = (
+        f"{config.LauncherOutputMode.TERMINAL.value!r}, "
+        f"{config.LauncherOutputMode.SILENT.value!r}, "
+        f"{config.LauncherOutputMode.CLIPBOARD.value!r}, or 'file:<path>'"
+    )
+    raise ValueError(f"invalid launcher output mode: {value!r} (expected {valid})")
+
+
 class DeclusorNamespace(argparse.Namespace):
     """Strongly-typed namespace for Declusor CLI arguments."""
 
@@ -254,36 +288,10 @@ class DeclusorParser(util.Parser):
         def __new__(cls, value: str) -> "DeclusorParser.LauncherOutput":
             """Validate and normalize launcher output argument value."""
 
-            if not value:
-                raise ValueError("launcher output cannot be empty")
+            mode, path = _parse_launcher_output(value)
+            normalized = f"file:{path}" if mode is config.LauncherOutputMode.FILE else mode.value
 
-            normalized = value.strip()
-            lower = normalized.lower()
-
-            if lower == config.LauncherOutputMode.TERMINAL.value:
-                return super().__new__(cls, config.LauncherOutputMode.TERMINAL.value)
-
-            if lower == config.LauncherOutputMode.SILENT.value:
-                return super().__new__(cls, config.LauncherOutputMode.SILENT.value)
-
-            if lower in (config.LauncherOutputMode.CLIPBOARD.value, "clip"):
-                return super().__new__(cls, config.LauncherOutputMode.CLIPBOARD.value)
-
-            if lower.startswith("file:"):
-                path_str = normalized[5:].strip()
-
-                if not path_str:
-                    raise ValueError("output path cannot be empty in 'file:<path>' launcher output mode")
-
-                return super().__new__(cls, normalized)
-
-            valid = (
-                f"{config.LauncherOutputMode.TERMINAL.value!r}, "
-                f"{config.LauncherOutputMode.SILENT.value!r}, "
-                f"{config.LauncherOutputMode.CLIPBOARD.value!r}, or 'file:<path>'"
-            )
-
-            raise ValueError(f"invalid launcher output mode: {value!r} (expected {valid})")
+            return super().__new__(cls, normalized)
 
     class LauncherWrapper(str):
         """Launcher shell wrapper template argument definition."""
@@ -357,22 +365,7 @@ class DeclusorParser(util.Parser):
             Tuple of (LauncherOutputMode, Path | None).
         """
 
-        normalized = value.strip()
-        lower = normalized.lower()
-
-        if lower == config.LauncherOutputMode.TERMINAL.value:
-            return config.LauncherOutputMode.TERMINAL, None
-
-        if lower == config.LauncherOutputMode.SILENT.value:
-            return config.LauncherOutputMode.SILENT, None
-
-        if lower in (config.LauncherOutputMode.CLIPBOARD.value, "clip"):
-            return config.LauncherOutputMode.CLIPBOARD, None
-
-        if lower.startswith("file:"):
-            return config.LauncherOutputMode.FILE, Path(normalized[5:].strip())
-
-        raise ValueError(f"invalid launcher output mode: {value!r}")
+        return _parse_launcher_output(value)
 
     def __init__(self, name: str, description: str = "") -> None:
         """Create a parser for command-line arguments.
