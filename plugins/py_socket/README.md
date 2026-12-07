@@ -54,7 +54,7 @@ The wire protocol uses chunked TLV frames over TCP. See [PROTOCOL.md](PROTOCOL.m
 | `src/declusor_py_socket/renderer.py`   | Operation rendering                                |
 | `assets/launchers/`                    | Remote bootstrap and client payloads               |
 | `assets/helpers/`                      | Remote helper modules                              |
-| `assets/modules/`                      | Optional remote discovery modules                  |
+| `assets/modules/`                      | Optional remote capability modules                 |
 
 ## Development and validation
 

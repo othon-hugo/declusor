@@ -270,7 +270,7 @@ plugins/<plugin_name>/
 ├── assets/                       # Bundled stagers and operational payloads
 │   ├── launchers/                # Client bootstrap templates (e.g. client.sh, client.py)
 │   ├── helpers/                  # In-memory initialization libraries (sent during handshake)
-│   └── modules/                  # On-demand reconnaissance and post-exploitation payloads
+│   └── modules/                  # On-demand capability modules organized by category
 └── tests/                        # Dedicated unit & contract conformance test suite
     └── test_conformance.py       # Inherits from PluginConformanceTestSuite
 ```
@@ -289,7 +289,7 @@ For complete packaging tutorials, asset overlay mechanics, and step-by-step guid
 
 Declusor adheres to strict **Clean Architecture** and **Dependency Inversion** principles:
 
-- **Strict 11-Tier Downward Hierarchy**: Dependencies flow downward through 11 cleanly separated layers from composition roots (`main`, `app`) down to foundational primitives (`config`, `util`), with pure domain contracts (`contract`) completely decoupled from concrete plugins.
+- **Downward Dependency Hierarchy**: Dependencies flow inward from composition roots (`main`, `app`) through application and infrastructure packages to foundational primitives (`config`, `util`), with pure domain contracts (`contract`) decoupled from concrete plugins.
 - **Deterministic Contract-First Design**: Pure domain contracts with zero reflection probing (`hasattr`/`getattr`) or duck-typing. Dynamic plugin and route registries validate interface satisfaction through rigid validation barriers before registration.
 - **Single-Socket Stager Bootstrap**: Stage 0 micro-stagers reuse the established TCP connection to stream and execute Stage 1 payloads in-memory, avoiding secondary network drops or reconnect delays.
 - **Dynamic Signature Introspection**: Application and transport factories dynamically inspect parameter signatures via `inspect.signature`, enabling flexible headless dependency injection (`listener_factory`, `launcher_renderer`) without fragile exception-catching.

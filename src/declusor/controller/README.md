@@ -1,7 +1,8 @@
 # Controller Package
 
-The **controller** package is the application layer. Controllers parse user
-input, delegate to command objects, and present output.
+The **controller** package translates user requests into application actions
+and results. Controllers delegate to command objects when an operation needs
+execution and may also handle routing, help, or lifecycle signals directly.
 
 ## Modules
 

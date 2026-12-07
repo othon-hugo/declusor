@@ -9,7 +9,7 @@ The test suite is structured into partitioned directories corresponding strictly
 ```text
 tests/
 ├── e2e/                     # End-to-end integration scenarios (REPL loops, stream redirection, CLI workflows)
-└── unit/                    # Component and adapter-boundary tests across 11 architectural packages
+└── unit/                    # Unit and adapter-boundary tests grouped by architectural package
     ├── app/                 # Application bootstrap, CLI wiring, and terminal application factories
     ├── command/             # Encapsulated command operations, streaming loops, and immutable DTOs
     ├── config/              # Centralized domain exceptions, settings, paths, and operational enums
@@ -20,7 +20,7 @@ tests/
     ├── presentation/        # Readline input, formatting views, completers, and prompt loops
     ├── testing/             # Precision tests for the public testing SDK doubles, factories, and fixtures
     ├── transport/           # Physical byte-stream transports, listeners, and composable decorators
-    └── util/                # Stateless primitives, concurrency, security, storage, and lang subpackage
+    └── util/                # Shared utility functions, types, abstractions, and language helpers
 ```
 
 Native client transport plugins maintain colocated test suites within their autonomous package trees (`plugins/<plugin>/tests/`).

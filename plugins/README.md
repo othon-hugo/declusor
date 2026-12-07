@@ -11,7 +11,7 @@ Every plugin is an autonomous package that implements the contracts defined in `
 | `IConnection`        | Manages the framed read/write protocol and lifecycle state (`ConnectionState`).                     |
 | `IPluginExtension`   | Declares route registrations, registers CLI flags, validates configuration, and builds the runtime. |
 | `IPluginRuntime`     | Produces `LauncherDelivery` and instantiates the `IConnection` for an accepted socket.              |
-| `IPluginProcessor`   | Loads initialization helpers, bootstrap templates, and on-demand discovery modules.                 |
+| `IPluginProcessor`   | Loads initialization helpers, bootstrap templates, and on-demand capability modules.                |
 | `IOperationRenderer` | Renders command payloads for operations (`EXEC_COMMAND`, `EXEC_CODE`, `LOAD_MODULE`, `STORE_FILE`). |
 
 ## How Plugins are Discovered
@@ -49,7 +49,7 @@ touch my_plugin/pyproject.toml my_plugin/README.md
 touch my_plugin/src/declusor_my_plugin/{__init__.py,plugin.py,connection.py,renderer.py}
 ```
 
-Canonical layout:
+Suggested starting layout (extend it with modules and assets as the plugin grows):
 
 ```text
 my_plugin/
