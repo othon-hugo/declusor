@@ -8,11 +8,11 @@ PORT_SSH_04   := 2204
 
 build-04:
 	@echo "[*] Building image $(NAME_04)..."
-	docker build -f $(DOCKERFILE_04) -t $(NAME_04) $(DIR_04)
+	$(CONTAINER_ENGINE) build -f $(DOCKERFILE_04) -t $(NAME_04) $(DIR_04)
 
 run-04:
 	@echo "[*] Starting $(NAME_04) (privileged mode) on port $(PORT_SSH_04)..."
-	docker run -d --rm \
+	$(CONTAINER_ENGINE) run -d --rm \
 		--name $(NAME_04) \
 		--hostname $(HOST_04) \
 		--privileged \
@@ -21,12 +21,12 @@ run-04:
 
 stop-04:
 	@echo "[*] Stopping $(NAME_04)..."
-	@docker stop $(NAME_04) 2>/dev/null || true
+	@$(CONTAINER_ENGINE) stop $(NAME_04) 2>/dev/null || true
 
 clean-04: stop-04
 	@echo "[*] Removing container and image $(NAME_04)..."
-	@docker rm -f $(NAME_04) 2>/dev/null || true
-	@docker rmi -f $(NAME_04) 2>/dev/null || true
+	@$(CONTAINER_ENGINE) rm -f $(NAME_04) 2>/dev/null || true
+	@$(CONTAINER_ENGINE) rmi -f $(NAME_04) 2>/dev/null || true
 
 ssh-04:
 	ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null player@127.0.0.1 -p $(PORT_SSH_04)

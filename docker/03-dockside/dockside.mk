@@ -8,11 +8,11 @@ PORT_SSH_03   := 2203
 
 build-03:
 	@echo "[*] Building image $(NAME_03)..."
-	docker build -f $(DOCKERFILE_03) -t $(NAME_03) $(DIR_03)
+	$(CONTAINER_ENGINE) build -f $(DOCKERFILE_03) -t $(NAME_03) $(DIR_03)
 
 run-03:
 	@echo "[*] Starting $(NAME_03) (SSH: $(PORT_SSH_03))..."
-	docker run -d --rm \
+	$(CONTAINER_ENGINE) run -d --rm \
 		--name $(NAME_03) \
 		--hostname $(HOST_03) \
 		-p $(PORT_SSH_03):22 \
@@ -21,12 +21,12 @@ run-03:
 
 stop-03:
 	@echo "[*] Stopping $(NAME_03)..."
-	@docker stop $(NAME_03) 2>/dev/null || true
+	@$(CONTAINER_ENGINE) stop $(NAME_03) 2>/dev/null || true
 
 clean-03: stop-03
 	@echo "[*] Removing container and image $(NAME_03)..."
-	@docker rm -f $(NAME_03) 2>/dev/null || true
-	@docker rmi -f $(NAME_03) 2>/dev/null || true
+	@$(CONTAINER_ENGINE) rm -f $(NAME_03) 2>/dev/null || true
+	@$(CONTAINER_ENGINE) rmi -f $(NAME_03) 2>/dev/null || true
 
 ssh-03:
 	ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null player@127.0.0.1 -p $(PORT_SSH_03)
