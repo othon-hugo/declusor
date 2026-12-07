@@ -15,6 +15,7 @@ run-03:
 	$(CONTAINER_ENGINE) run -d --rm \
 		--name $(NAME_03) \
 		--hostname $(HOST_03) \
+		--add-host=host.containers.internal:host-gateway \
 		-p $(PORT_SSH_03):22 \
 		-v /var/run/docker.sock:/var/run/docker.sock \
 		$(NAME_03)

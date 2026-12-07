@@ -16,6 +16,7 @@ run-01:
 	$(CONTAINER_ENGINE) run -d --rm \
 		--name $(NAME_01) \
 		--hostname $(HOST_01) \
+		--add-host=host.containers.internal:host-gateway \
 		-p $(PORT_SSH_01):22 \
 		-p $(PORT_WEB_01):8081 \
 		$(NAME_01)

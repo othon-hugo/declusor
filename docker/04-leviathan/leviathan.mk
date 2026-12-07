@@ -16,6 +16,7 @@ run-04:
 		--name $(NAME_04) \
 		--hostname $(HOST_04) \
 		--privileged \
+		--add-host=host.containers.internal:host-gateway \
 		-p $(PORT_SSH_04):22 \
 		$(NAME_04)
 

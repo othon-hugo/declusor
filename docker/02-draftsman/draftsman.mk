@@ -16,6 +16,7 @@ run-02:
 	$(CONTAINER_ENGINE) run -d --rm \
 		--name $(NAME_02) \
 		--hostname $(HOST_02) \
+		--add-host=host.containers.internal:host-gateway \
 		-p $(PORT_SSH_02):22 \
 		-p $(PORT_API_02):8082 \
 		$(NAME_02)
