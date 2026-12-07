@@ -54,13 +54,14 @@ endif
 # Phony Targets
 # =============================================================================
 .PHONY: help \
-        install format compile test check package clean ci \
+        install format compile test check check-static package clean ci \
         labs-build labs-run labs-stop labs-clean labs-status \
         _install-declusor _install-plugins _format-declusor _format-plugins \
         _format-check-declusor _format-check-plugins _lint-declusor _lint-plugins \
         _lint-assets _type-check-declusor _type-check-plugins _compile-declusor \
         _compile-plugins _compile-assets _test-declusor _test-plugins _test-plugin \
-        _check-declusor _check-plugins _check-assets _package-declusor _package-plugins
+        _check-declusor _check-plugins _check-assets _check-static-declusor \
+        _check-static-plugins _check-static-assets _package-declusor _package-plugins
 
 ##@ Help
 
@@ -75,7 +76,7 @@ help: ## Display this help message
 	/^##@/ { \
 		printf "\n\033[1m%s\033[0m\n", substr($$0, 5) \
 	}' $(MAKEFILE_LIST)
-	@printf "\nExamples:\n  make check\n  make check TARGET=plugins PLUGIN=py_socket\n  make check TARGET=plugin-assets\n  make package TARGET=all\n"
+	@printf "\nExamples:\n  make check\n  make check-static\n  make check TARGET=plugins PLUGIN=py_socket\n  make check TARGET=plugin-assets\n  make package TARGET=all\n"
 
 ##@ Setup & Packaging
 
@@ -259,15 +260,33 @@ else ifeq ($(TARGET),all)
 	$(MAKE) _check-declusor _check-plugins _check-assets
 endif
 
+check-static: ## Run formatting, lint, type, and compile checks without tests
+ifeq ($(TARGET),declusor)
+	$(MAKE) _check-static-declusor
+else ifeq ($(TARGET),plugins)
+	$(MAKE) _check-static-plugins
+else ifeq ($(TARGET),plugin-assets)
+	$(MAKE) _check-static-assets
+else ifeq ($(TARGET),all)
+	$(MAKE) _check-static-declusor _check-static-plugins _check-static-assets
+endif
+
 _check-declusor:
-	$(MAKE) _format-check-declusor _lint-declusor _type-check-declusor \
-		_compile-declusor _test-declusor TARGET=declusor
+	$(MAKE) _check-static-declusor _test-declusor TARGET=declusor
 
 _check-plugins:
-	$(MAKE) _format-check-plugins _lint-plugins _type-check-plugins \
-		_compile-plugins _test-plugin TARGET=plugins PLUGIN="$(PLUGIN)"
+	$(MAKE) _check-static-plugins _test-plugin TARGET=plugins PLUGIN="$(PLUGIN)"
+
+_check-static-declusor:
+	$(MAKE) _format-check-declusor _lint-declusor _type-check-declusor _compile-declusor TARGET=declusor
+
+_check-static-plugins:
+	$(MAKE) _format-check-plugins _lint-plugins _type-check-plugins _compile-plugins TARGET=plugins PLUGIN="$(PLUGIN)"
 
 _check-assets:
+	$(MAKE) _check-static-assets
+
+_check-static-assets:
 	$(MAKE) _lint-assets _compile-assets TARGET=plugin-assets PLUGIN="$(PLUGIN)"
 
 ci: ## Run the full local CI pipeline

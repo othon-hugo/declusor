@@ -388,15 +388,21 @@ Before opening a pull request or submitting code, ensure that all quality gates 
 # Run the complete verification suite (formatting check, linting, configured Mypy strict profile, and tests)
 make check
 
+# Run non-test QA checks (formatting, lint, type, and compile)
+make check-static
+
 # Formatting and verification targets
 make format                             # Automatically format code and apply safe fixes
 make check TARGET=declusor              # Run formatting, lint, type, compile, and test checks
+make check-static TARGET=declusor       # Run formatting, lint, type, and compile checks only
 make test                               # Run all unit, integration, and conformance tests
 make compile                            # Verify bytecode compilation across src, tests, and plugins
 
 # Plugin verification targets
 make check TARGET=plugins PLUGIN=<plugin_name>  # Full check for a specific plugin
+make check-static TARGET=plugins PLUGIN=<plugin_name>  # Non-test QA checks for a specific plugin
 make check TARGET=plugin-assets PLUGIN=<plugin_name>  # Validate plugin assets
+make check-static TARGET=plugin-assets PLUGIN=<plugin_name>  # Validate assets without running tests
 make test TARGET=plugins PLUGIN=<plugin_name>   # Run tests for a specific plugin
 make test TARGET=plugins                # Run tests across all plugins
 ```
