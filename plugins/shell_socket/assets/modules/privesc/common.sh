@@ -37,7 +37,7 @@
     fi
 
     # Non-interactive sudo privileges
-    if _have sudo; then
+    if have sudo; then
         sudo -n -l 2>/dev/null
     fi
 ) | label "Privilege Escalation Vectors"

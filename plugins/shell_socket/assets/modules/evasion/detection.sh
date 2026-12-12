@@ -18,12 +18,12 @@ EDR_KEYWORDS="carbon|crowdstrike|cylance|sentinel|defender|symantec|mcafee|kaspe
 
 # Mandatory Access Control & Auditing Status
 (
-    if _have getenforce; then
+    if have getenforce; then
         printf 'SELinux:  %s\n' "$(getenforce 2>/dev/null)"
     elif [ -f "/sys/fs/selinux/enforce" ]; then
         printf 'SELinux:  enforce=%s\n' "$(cat /sys/fs/selinux/enforce 2>/dev/null)"
     fi
-    if _have aa-status; then
+    if have aa-status; then
         aa-status --enabled 2>/dev/null && printf 'AppArmor: enabled\n'
     elif [ -f "/sys/module/apparmor/parameters/enabled" ]; then
         printf 'AppArmor: %s\n' "$(cat /sys/module/apparmor/parameters/enabled 2>/dev/null)"

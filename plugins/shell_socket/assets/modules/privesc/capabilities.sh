@@ -3,6 +3,7 @@
 # Identifies binaries granted elevated kernel capabilities.
 # -----------------------------------------------------------------------------
 
-if _have getcap; then
+# Binaries with Linux Capabilities
+if have getcap; then
     getcap -r / 2>/dev/null | label "Elevated File Capabilities"
 fi

@@ -7,19 +7,18 @@
 # All errors are captured and filtered locally on the target.
 # -----------------------------------------------------------------------------
 
-_FIND_PRINTF_PATTERN='%-12M %u:%-10g %p\n'
 
 # =============================================================================
-# Internal Diagnostics & Capability Discovery
+# Diagnostics & Capability Discovery
 # =============================================================================
 
 # Silently swallow internal helper errors so nothing leaks to the operator
-_err() {
+err() {
     return 0
 }
 
 # Check if a command or binary is available in the current environment
-_have() {
+have() {
     command -v "$1" >/dev/null 2>&1
 }
 
@@ -36,13 +35,13 @@ encode_b64() {
             cat
         fi
     } 2>/dev/null | {
-        if _have base64; then
+        if have base64; then
             base64 2>/dev/null | tr -d '\r\n'
-        elif _have openssl; then
+        elif have openssl; then
             openssl base64 -A 2>/dev/null
-        elif _have python3; then
+        elif have python3; then
             python3 -c 'import sys, base64; sys.stdout.write(base64.b64encode(sys.stdin.buffer.read()).decode("ascii"))' 2>/dev/null
-        elif _have perl; then
+        elif have perl; then
             perl -MMIME::Base64 -0777 -ne 'print encode_base64($_, "")' 2>/dev/null
         fi
     }
@@ -59,13 +58,13 @@ decode_b64() {
             cat
         fi
     } 2>/dev/null | {
-        if _have base64; then
+        if have base64; then
             base64 -d 2>/dev/null || base64 -D 2>/dev/null
-        elif _have openssl; then
+        elif have openssl; then
             openssl enc -d -base64 -A 2>/dev/null
-        elif _have python3; then
+        elif have python3; then
             python3 -c 'import sys, base64; sys.stdout.buffer.write(base64.b64decode(sys.stdin.read()))' 2>/dev/null
-        elif _have perl; then
+        elif have perl; then
             perl -MMIME::Base64 -0777 -ne 'print decode_base64($_)' 2>/dev/null
         fi
     }
@@ -89,15 +88,15 @@ hash_value() {
             cat
         fi
     } 2>/dev/null | {
-        if _have "${algo}sum"; then
+        if have "${algo}sum"; then
             "${algo}sum" 2>/dev/null | awk '{print $1}'
-        elif _have shasum; then
+        elif have shasum; then
             shasum -a "${algo#sha}" 2>/dev/null | awk '{print $1}'
-        elif _have openssl; then
+        elif have openssl; then
             openssl dgst "-$algo" 2>/dev/null | awk '{print $NF}'
-        elif _have python3; then
+        elif have python3; then
             python3 -c "import sys, hashlib; print(hashlib.new('$algo', sys.stdin.buffer.read()).hexdigest())" 2>/dev/null
-        elif [ "$algo" = "md5" ] && _have md5; then
+        elif [ "$algo" = "md5" ] && have md5; then
             md5 -q 2>/dev/null
         fi
     }
@@ -117,11 +116,11 @@ compress_gzip() {
             cat
         fi
     } 2>/dev/null | {
-        if _have gzip; then
+        if have gzip; then
             gzip -c 2>/dev/null
-        elif _have python3; then
+        elif have python3; then
             python3 -c 'import sys, gzip; sys.stdout.buffer.write(gzip.compress(sys.stdin.buffer.read()))' 2>/dev/null
-        elif _have perl; then
+        elif have perl; then
             perl -e 'use IO::Compress::Gzip qw(gzip); gzip "-", "-" or die;' 2>/dev/null
         fi
     }
@@ -137,11 +136,11 @@ decompress_gzip() {
             cat
         fi
     } 2>/dev/null | {
-        if _have gzip; then
+        if have gzip; then
             gzip -dc 2>/dev/null
-        elif _have python3; then
+        elif have python3; then
             python3 -c 'import sys, gzip; sys.stdout.buffer.write(gzip.decompress(sys.stdin.buffer.read()))' 2>/dev/null
-        elif _have perl; then
+        elif have perl; then
             perl -e 'use IO::Uncompress::Gunzip qw(gunzip); gunzip "-", "-" or die;' 2>/dev/null
         fi
     }
@@ -154,17 +153,17 @@ archive_dir() {
     [ -d "$dir" ] || return 1
 
     if [ -n "$target" ]; then
-        if _have tar; then
+        if have tar; then
             tar -czf "$target" -C "$dir" . 2>/dev/null || { tar -cf - -C "$dir" . 2>/dev/null | compress_gzip > "$target"; }
-        elif _have python3; then
+        elif have python3; then
             python3 -c 'import sys, tarfile; tar = tarfile.open(sys.argv[2], "w:gz"); tar.add(sys.argv[1], arcname="."); tar.close()' "$dir" "$target" 2>/dev/null
         else
             return 1
         fi
     else
-        if _have tar; then
+        if have tar; then
             tar -czf - -C "$dir" . 2>/dev/null || { tar -cf - -C "$dir" . 2>/dev/null | compress_gzip; }
-        elif _have python3; then
+        elif have python3; then
             python3 -c 'import sys, io, tarfile; buf = io.BytesIO(); tar = tarfile.open(fileobj=buf, mode="w:gz"); tar.add(sys.argv[1], arcname="."); tar.close(); sys.stdout.buffer.write(buf.getvalue())' "$dir" 2>/dev/null
         else
             return 1
@@ -179,18 +178,18 @@ extract_archive() {
     mkdir -p "$dest" 2>/dev/null || return 1
 
     if [ "$src" = "-" ]; then
-        if _have tar; then
+        if have tar; then
             tar -xzf - -C "$dest" 2>/dev/null || { decompress_gzip | tar -xf - -C "$dest" 2>/dev/null; }
-        elif _have python3; then
+        elif have python3; then
             python3 -c 'import sys, io, tarfile; tar = tarfile.open(fileobj=io.BytesIO(sys.stdin.buffer.read()), mode="r:gz"); tar.extractall(sys.argv[1]); tar.close()' "$dest" 2>/dev/null
         else
             return 1
         fi
     else
         [ -f "$src" ] || return 1
-        if _have tar; then
+        if have tar; then
             tar -xzf "$src" -C "$dest" 2>/dev/null || { decompress_gzip < "$src" | tar -xf - -C "$dest" 2>/dev/null; }
-        elif _have python3; then
+        elif have python3; then
             python3 -c 'import sys, tarfile; tar = tarfile.open(sys.argv[1], "r:gz"); tar.extractall(sys.argv[2]); tar.close()' "$src" "$dest" 2>/dev/null
         else
             return 1
@@ -308,19 +307,19 @@ fetch_url() {
     [ -n "$url" ] || return 1
 
     if [ -n "$target" ]; then
-        if _have curl; then
+        if have curl; then
             if [ -n "$header" ]; then
                 curl -sSL -X "$method" -H "$header" --max-time "$timeout" "$url" -o "$target" 2>/dev/null
             else
                 curl -sSL -X "$method" --max-time "$timeout" "$url" -o "$target" 2>/dev/null
             fi
-        elif _have wget; then
+        elif have wget; then
             if [ -n "$header" ]; then
                 wget -q --method="$method" --header="$header" -T "$timeout" -O "$target" "$url" 2>/dev/null
             else
                 wget -q --method="$method" -T "$timeout" -O "$target" "$url" 2>/dev/null
             fi
-        elif _have python3; then
+        elif have python3; then
             python3 -c '
 import sys, urllib.request
 url, target, method, hdr, to = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4], float(sys.argv[5])
@@ -333,19 +332,19 @@ with urllib.request.urlopen(req, timeout=to) as r, open(target, "wb") as f:
             return 1
         fi
     else
-        if _have curl; then
+        if have curl; then
             if [ -n "$header" ]; then
                 curl -sSL -X "$method" -H "$header" --max-time "$timeout" "$url" 2>/dev/null
             else
                 curl -sSL -X "$method" --max-time "$timeout" "$url" 2>/dev/null
             fi
-        elif _have wget; then
+        elif have wget; then
             if [ -n "$header" ]; then
                 wget -q --method="$method" --header="$header" -T "$timeout" -O- "$url" 2>/dev/null
             else
                 wget -q --method="$method" -T "$timeout" -O- "$url" 2>/dev/null
             fi
-        elif _have python3; then
+        elif have python3; then
             python3 -c '
 import sys, urllib.request
 url, method, hdr, to = sys.argv[1], sys.argv[2], sys.argv[3], float(sys.argv[4])
@@ -364,16 +363,16 @@ with urllib.request.urlopen(req, timeout=to) as r:
 probe_tcp() {
     local host="$1" port="$2" timeout="${3:-1}"
 
-    if _have nc; then
+    if have nc; then
         nc -z -w "$timeout" "$host" "$port" >/dev/null 2>&1 && return 0
     fi
-    if _have timeout; then
+    if have timeout; then
         timeout "$timeout" bash -c "</dev/tcp/$host/$port" >/dev/null 2>&1 && return 0
     fi
-    if _have python3; then
+    if have python3; then
         python3 -c "import socket, sys; s = socket.create_connection((sys.argv[1], int(sys.argv[2])), timeout=float(sys.argv[3])); s.close()" "$host" "$port" "$timeout" >/dev/null 2>&1 && return 0
     fi
-    if _have curl; then
+    if have curl; then
         curl -s --max-time "$timeout" "http://$host:$port" >/dev/null 2>&1 && return 0
     fi
     return 1
@@ -383,13 +382,13 @@ probe_tcp() {
 get_local_subnet() {
     local ip=""
 
-    if _have ip; then
+    if have ip; then
         ip="$(ip -o -f inet addr show 2>/dev/null | awk '/scope global/ {print $4}' | head -n 1 | cut -d/ -f1)"
     fi
-    if [ -z "$ip" ] && _have ifconfig; then
+    if [ -z "$ip" ] && have ifconfig; then
         ip="$(ifconfig 2>/dev/null | awk '/inet / && $2 !~ /^127\./ {sub(/^addr:/, "", $2); print $2; exit}')"
     fi
-    if [ -z "$ip" ] && _have hostname; then
+    if [ -z "$ip" ] && have hostname; then
         ip="$(hostname -I 2>/dev/null | awk '{print $1}')"
     fi
 
@@ -404,6 +403,116 @@ get_local_subnet() {
 # System, Process, Socket & Filesystem Inspection
 # =============================================================================
 
+# Resolves the current effective username via a multi-tier fallback chain, defaulting to the numeric EUID.
+get_current_user() {
+    local user=""
+    local euid=""
+
+    # 1. POSIX standard. Resolves the Effective UID (EUID) via NSS (/etc/passwd, LDAP, SSSD).
+    # Most reliable primary source after context switches such as sudo or su.
+    user="$(id -un 2>/dev/null)" && [ -n "$user" ] && { printf '%s\n' "$user"; return 0; }
+
+    # 2. GNU/BSD utility equivalent to "id -un".
+    # Fallback when the "id" binary is missing or restricted in PATH.
+    user="$(whoami 2>/dev/null)" && [ -n "$user" ] && { printf '%s\n' "$user"; return 0; }
+
+    # 3. Process table lookup for the current shell PID ($$).
+    # Works under a clean environment (env -i), but depends on procps or BusyBox ps.
+    user="$(ps -o user= -p $$ 2>/dev/null | tr -d '[:space:]')"
+    [ -n "$user" ] && { printf '%s\n' "$user"; return 0; }
+
+    # 4. Direct resolution via /proc and /etc/passwd without relying on coreutils.
+    # The third whitespace-separated field on the "Uid:" line in /proc/self/status is the EUID.
+    if [ -r /proc/self/status ] && [ -r /etc/passwd ]; then
+        euid="$(awk '/^Uid:/ {print $3; exit}' /proc/self/status 2>/dev/null)"
+        if [ -n "$euid" ]; then
+            user="$(awk -F: -v uid="$euid" '$3 == uid {print $1; exit}' /etc/passwd 2>/dev/null)"
+            [ -n "$user" ] && { printf '%s\n' "$user"; return 0; }
+        fi
+    fi
+
+    # 5. Standard environment variables (Bash/POSIX).
+    # Fast, but unreliable: unset in cron/systemd and stale after "su" without "-".
+    if [ -n "${USER:-}" ]; then
+        printf '%s\n' "$USER"
+        return 0
+    fi
+    if [ -n "${LOGNAME:-}" ]; then
+        printf '%s\n' "$LOGNAME"
+        return 0
+    fi
+
+    # 6. Controlling terminal utmp record.
+    # Fails in non-interactive shells (containers, CI/CD, cron) and ignores sudo elevation.
+    user="$(logname 2>/dev/null)" && [ -n "$user" ] && { printf '%s\n' "$user"; return 0; }
+
+    # 7. Numeric fallback for UIDs without an /etc/passwd entry (common in Kubernetes/OpenShift).
+    # Prevents an empty result when the kernel assigns an arbitrary UID to the container.
+    euid="${EUID:-$(id -u 2>/dev/null)}"
+    if [ -n "$euid" ]; then
+        printf '%s\n' "$euid"
+        return 0
+    fi
+
+    return 1
+}
+
+CURRENT_USER="$(get_current_user)"
+    
+# Resolves the current effective username via a multi-tier fallback chain, defaulting to the numeric EUID.
+run_safe_find() {
+    command -v find >/dev/null 2>&1 || return 127
+
+    # Treat the first argument as the search root unless it starts a find expression.
+    local root="/"
+    if [ $# -gt 0 ]; then
+        case "$1" in
+            -*|'('|'!'|',') ;;
+            *) root="$1"; shift ;;
+        esac
+    fi
+
+    # Strip trailing slashes (except "/") so -path comparisons remain consistent.
+    [ "$root" != "/" ] && root="${root%/}"
+
+    # Baseline pseudo-filesystems and loopback/volatile paths that stall or pollute scans.
+    local -a prune_expr=(
+        -path '/proc' -o
+        -path '/sys' -o
+        -path '/dev' -o
+        -path '/run' -o
+        -path '/snap' -o
+        -path '/var/run'
+    )
+
+    # Check whether the caller already provided an explicit action flag.
+    local has_action=0
+    local arg=""
+    for arg in "$@"; do
+        case "$arg" in
+            -print|-print0|-printf|-ls|-exec|-execdir|-ok|-okdir|-delete)
+                has_action=1
+                break
+                ;;
+        esac
+    done
+
+    local -a cmd=(find "$root" '(' "${prune_expr[@]}" ')' -prune)
+
+    if [ $# -gt 0 ]; then
+        cmd+=(-o '(' "$@" ')')
+        [ "$has_action" -eq 0 ] && cmd+=(-print)
+    else
+        cmd+=(-o -print)
+    fi
+
+    # Suppress permission noise; treat exit code 1 (partial traversal) as success for set -e safety.
+    "${cmd[@]}" 2>/dev/null
+    local rc=$?
+    [ "$rc" -eq 1 ] && return 0
+    return "$rc"
+}
+
 # List running processes with full command-line arguments
 list_processes() {
     ps -eo user,pid,stime,args 2>/dev/null || ps aux 2>/dev/null || ps -ef 2>/dev/null
@@ -414,19 +523,19 @@ list_sockets() {
     local mode="${1:-listening}"
 
     if [ "$mode" = "established" ]; then
-        if _have ss; then
+        if have ss; then
             ss -antup 2>/dev/null | grep ESTABLISHED
-        elif _have netstat; then
+        elif have netstat; then
             netstat -antup 2>/dev/null | grep ESTABLISHED
-        elif _have lsof; then
+        elif have lsof; then
             lsof -i -n -P 2>/dev/null | grep ESTABLISHED
         fi
     else
-        if _have ss; then
+        if have ss; then
             ss -tunlp 2>/dev/null
-        elif _have netstat; then
+        elif have netstat; then
             netstat -tunlp 2>/dev/null
-        elif _have lsof; then
+        elif have lsof; then
             lsof -i -n -P 2>/dev/null | grep LISTEN
         fi
     fi
@@ -435,10 +544,12 @@ list_sockets() {
 # Inspect permissions and ownership of directory entries
 list_perms() {
     local target="${1:-.}"
+    local find_printf_pattern='%-12M %u:%-10g %p\n'
+
 
     if find . -prune -printf '' >/dev/null 2>&1; then
-        find "$target" -maxdepth 1 -printf "$_FIND_PRINTF_PATTERN" 2>/dev/null
-    elif _have stat; then
+        find "$target" -maxdepth 1 -printf "$find_printf_pattern" 2>/dev/null
+    elif have stat; then
         stat -c '%A %U:%G %n' "$target"/* 2>/dev/null || stat -f '%Sp %Su:%Sg %N' "$target"/* 2>/dev/null
     else
         find "$target" -maxdepth 1 -mindepth 1 -exec ls -ld {} + 2>/dev/null | awk '{print $1, $3":"$4, $9}'
@@ -450,7 +561,7 @@ format_perms() {
     local path
     while IFS= read -r path || [ -n "$path" ]; do
         [ -n "$path" ] || continue
-        if _have stat; then
+        if have stat; then
             stat -c '%A;%U:%G;%n' "$path" 2>/dev/null || stat -f '%Sp;%Su:%Sg;%N' "$path" 2>/dev/null
         else
             ls -ld "$path" 2>/dev/null | awk '{print $1 ";" $3 ":" $4 ";" $NF}'
@@ -495,7 +606,7 @@ _column_fallback() {
 }
 
 # Ensure column command is available in minimal environments
-_have column || column() { _column_fallback "$@"; }
+have column || column() { _column_fallback "$@"; }
 
 # Print an uppercase underlined section header only when non-empty content is present
 label() {

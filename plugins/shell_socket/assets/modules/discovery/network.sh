@@ -6,9 +6,9 @@
 
 # Network Interfaces & Addresses
 (
-    if _have ip; then
+    if have ip; then
         ip -br addr 2>/dev/null || ip addr 2>/dev/null | awk '/^[0-9]+:/ {iface=$2} /inet6? / {print iface, $1, $2}'
-    elif _have ifconfig; then
+    elif have ifconfig; then
         ifconfig -a 2>/dev/null
     fi
 ) | label "Network Interfaces & Addresses"
