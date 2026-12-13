@@ -182,17 +182,16 @@ class TestGenerateNonce:
 
         assert len(token) == 16
 
-    def test_generate_nonce__zero_nbytes__returns_empty_string(self) -> None:
-        """Verify zero nbytes produces an empty string."""
+    def test_generate_nonce__zero_nbytes__raises_value_error(self) -> None:
+        """Verify zero nbytes raises ValueError."""
 
-        token = security.generate_nonce(nbytes=0)
-
-        assert token == ""
+        with pytest.raises(ValueError, match="nbytes must be positive"):
+            security.generate_nonce(nbytes=0)
 
     def test_generate_nonce__negative_nbytes__raises_value_error(self) -> None:
         """Verify negative nbytes raises ValueError."""
 
-        with pytest.raises(ValueError, match="negative argument not allowed"):
+        with pytest.raises(ValueError, match="nbytes must be positive"):
             security.generate_nonce(nbytes=-1)
 
     def test_generate_nonce__character_set__contains_only_lowercase_hex_digits(self) -> None:

@@ -6,12 +6,13 @@ from declusor import config, contract, core
 class TestCoreExports:
     """Tests verifying public symbols exported by declusor.core."""
 
-    def test_core_all__contains_all_eighteen_public_symbols(self) -> None:
-        """The core package exports its components, exceptions, and official routes."""
+    def test_core_all__contains_all_public_symbols(self) -> None:
+        """The core package exports its components, plugin support bases, exceptions, and official routes."""
 
         expected = [
             "Application",
-            "create_help_route",
+            "AssetProcessor",
+            "BaseOperationRenderer",
             "DeclusorNamespace",
             "DeclusorParser",
             "DuplicateRouteError",
@@ -27,6 +28,10 @@ class TestCoreExports:
             "PluginValidationError",
             "Router",
             "RouterError",
+            "create_help_route",
+            "decode_staged_payload",
+            "normalize_and_validate_routes",
+            "validate_plugin_launchers",
         ]
 
         assert core.__all__ == expected

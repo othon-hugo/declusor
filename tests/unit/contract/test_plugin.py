@@ -53,7 +53,7 @@ class TestPluginConfig:
         assert plugin_config.launcher_output_mode == config.LauncherOutputMode.TERMINAL
         assert plugin_config.launcher_output_path is None
         assert plugin_config.launcher_wrapper is None
-        assert plugin_config.transport_layers == ()
+        assert plugin_config.transport_layer == config.DEFAULT_TRANSPORT_LAYER
 
     def test_plugin_config_init__custom_values__stores_all_provided_attributes(self, tmp_path: Path) -> None:
         """Verify PluginConfig stores custom values for all configurable fields."""
@@ -73,7 +73,7 @@ class TestPluginConfig:
             launcher_output_mode=config.LauncherOutputMode.FILE,
             launcher_output_path=output_path,
             launcher_wrapper="python3 -c '$DECLUSOR_SCRIPT'",
-            transport_layers=("xor", "base64"),
+            transport_layer=config.TransportLayer.XOR,
         )
 
         assert plugin_config.kind == "custom_plugin"
@@ -86,7 +86,7 @@ class TestPluginConfig:
         assert plugin_config.launcher_output_mode == config.LauncherOutputMode.FILE
         assert plugin_config.launcher_output_path == output_path
         assert plugin_config.launcher_wrapper == "python3 -c '$DECLUSOR_SCRIPT'"
-        assert plugin_config.transport_layers == ("xor", "base64")
+        assert plugin_config.transport_layer == config.TransportLayer.XOR
 
 
 class TestLauncherDelivery:
@@ -305,11 +305,11 @@ class TestIPluginProcessor:
 
         expected_abstract_methods = {
             "filesystem",
-            "load_all_helpers",
+            "load_all_libraries",
             "find_module",
-            "find_helper",
+            "find_library",
             "load_module",
-            "load_helper",
+            "load_library",
             "render_launcher",
         }
 

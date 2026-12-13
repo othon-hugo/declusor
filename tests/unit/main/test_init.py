@@ -2,7 +2,6 @@
 
 import declusor
 from declusor import main
-from declusor.main import terminal as terminal_module
 
 
 class TestMainExports:
@@ -12,8 +11,8 @@ class TestMainExports:
         """The main package exports exactly the expected public symbols in __all__."""
 
         expected = [
+            "RuntimeDependencies",
             "run",
-            "run_terminal_app",
         ]
 
         assert sorted(main.__all__) == sorted(expected)
@@ -32,7 +31,7 @@ class TestMainExports:
 
         main_mod = importlib.import_module("declusor.main.main")
         assert main.run is main_mod.run
-        assert main.run_terminal_app is terminal_module.run_terminal_app
+        assert main.RuntimeDependencies is main_mod.RuntimeDependencies
 
     def test_main_exports__contains_no_private_symbols(self) -> None:
         """The main __all__ export list contains no private or underscore-prefixed symbols."""

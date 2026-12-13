@@ -112,12 +112,13 @@ class TestDummyRouterContract:
 
         assert router.help("sample") == contract.RouteHelp("Short.", "Long.")
 
-    def test_dummy_router__help_unregistered_route__returns_empty_help(self) -> None:
-        """Verify DummyRouter returns empty metadata when route is not registered."""
+    def test_dummy_router__help_unregistered_route__raises_router_error(self) -> None:
+        """Verify DummyRouter raises RouterError when route is not registered."""
 
         router = testing.DummyRouter()
 
-        assert router.help("nonexistent") == contract.RouteHelp()
+        with pytest.raises(config.RouterError):
+            router.help("nonexistent")
 
     def test_dummy_router__positional_only_arguments__reject_keyword_passing(self) -> None:
         """Verify connect, locate, and help enforce positional-only contracts."""

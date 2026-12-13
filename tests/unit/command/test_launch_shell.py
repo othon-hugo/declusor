@@ -26,18 +26,12 @@ class ScriptedShellInputSource(testing.DummyInputSource):
     def read_raw(self, prompt: str = "", /) -> str:
         """Return the next queued raw line or raise the configured terminal exception when exhausted."""
 
-        self.prompts.append(prompt)
-
-        if self.input_exception is not None:
-            exc = self.input_exception
-            self.input_exception = None
-            raise exc
+        self._prepare_read(prompt)
 
         if not self._inputs:
             raise self.terminal_exception
 
-        line = self._inputs.pop(0)
-        return line if line.endswith("\n") else f"{line}\n"
+        return self._ensure_newline(self._inputs.popleft())
 
 
 class StopAfterInputSource(testing.DummyInputSource):
@@ -53,7 +47,7 @@ class StopAfterInputSource(testing.DummyInputSource):
         """Yield the next queued input line and signal the cooperative stop event."""
 
         self.prompts.append(prompt)
-        line = self._inputs.pop(0) if self._inputs else ""
+        line = self._inputs.popleft() if self._inputs else ""
         self._stop_event.set()
         return line
 
@@ -608,7 +602,7 @@ class TestLaunchShell:
         assert stop_event.is_set()
         assert len(dummy_connection.written) == 1
         assert dummy_connection.written == [b"EXECUTE_COMMAND pwd\n"]
-        assert input_source._inputs == ["ls\n"]
+        assert list(input_source._inputs) == ["ls\n"]
 
     def test_launch_shell_input_handler__connection_closed_before_transmission__sets_stop_event_and_breaks(
         self,

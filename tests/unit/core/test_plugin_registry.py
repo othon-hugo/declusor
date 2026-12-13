@@ -41,7 +41,7 @@ class _FirstSamplePlugin(contract.IPluginExtension[_FirstSampleConfig]):
             assets=Path("."),
             launchers=Path("."),
             modules=Path("."),
-            helpers=Path("."),
+            libraries=Path("."),
         )
         return contract.PluginConfig(
             kind=cls.name,
@@ -95,7 +95,7 @@ class _SecondSamplePlugin(contract.IPluginExtension[_SecondSampleConfig]):
             assets=Path("."),
             launchers=Path("."),
             modules=Path("."),
-            helpers=Path("."),
+            libraries=Path("."),
         )
         return contract.PluginConfig(
             kind=cls.name,

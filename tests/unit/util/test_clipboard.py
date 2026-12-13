@@ -214,7 +214,7 @@ class TestCopyToClipboard:
         def dummy_runner(args: list[str], payload: bytes) -> bool:
             attempted.append(args)
             if args[0] == "wl-copy":
-                raise RuntimeError("compositor disconnected")
+                raise OSError("compositor disconnected")
             return True
 
         view = testing.DummyView()

@@ -144,7 +144,7 @@ class TestImportPluginFromFile:
 
         file_path = tmp_path / "plugin.py"
         file_path.write_text(
-            "from tests.unit.util.test_plugins import SampleBase\nclass DynamicPlugin(SampleBase):\n    pass\n",
+            "from tests.unit.util.test_plugin import SampleBase\nclass DynamicPlugin(SampleBase):\n    pass\n",
             encoding="utf-8",
         )
 
@@ -159,7 +159,7 @@ class TestImportPluginFromFile:
 
         file_path = tmp_path / "multi.py"
         file_path.write_text(
-            "from tests.unit.util.test_plugins import SampleBase\n"
+            "from tests.unit.util.test_plugin import SampleBase\n"
             "class Helper:\n"
             "    pass\n"
             "class ConcretePlugin(SampleBase):\n"
@@ -179,7 +179,7 @@ class TestImportPluginFromFile:
 
         file_path = tmp_path / "base_only.py"
         file_path.write_text(
-            "from tests.unit.util.test_plugins import SampleBase\n",
+            "from tests.unit.util.test_plugin import SampleBase\n",
             encoding="utf-8",
         )
 
@@ -192,7 +192,7 @@ class TestImportPluginFromFile:
 
         file_path = tmp_path / "external_only.py"
         file_path.write_text(
-            "from tests.unit.util.test_plugins import SamplePlugin\n",
+            "from tests.unit.util.test_plugin import SamplePlugin\n",
             encoding="utf-8",
         )
 
@@ -219,7 +219,7 @@ class TestImportPluginFromFile:
         pkg_dir = tmp_path / "pkg"
         pkg_dir.mkdir()
         (pkg_dir / "helper.py").write_text(
-            "from tests.unit.util.test_plugins import SampleBase\nclass InternalPlugin(SampleBase):\n    pass\n",
+            "from tests.unit.util.test_plugin import SampleBase\nclass InternalPlugin(SampleBase):\n    pass\n",
             encoding="utf-8",
         )
         init_file = pkg_dir / "__init__.py"
@@ -243,7 +243,7 @@ class TestImportPluginFromFile:
         init_file = pkg_dir / "__init__.py"
         init_file.write_text(
             "import sys\n"
-            "from tests.unit.util.test_plugins import SampleBase\n"
+            "from tests.unit.util.test_plugin import SampleBase\n"
             "src_path_present = any('src' in p for p in sys.path)\n"
             "class SrcPlugin(SampleBase):\n"
             "    is_src_present = src_path_present\n",
@@ -256,7 +256,7 @@ class TestImportPluginFromFile:
         result = plugin.import_plugin_from_file("src_sys_path_test", init_file, SampleBase)
 
         assert result is not None
-        assert result.is_src_present is True
+        assert getattr(result, "is_src_present", False) is True
         assert src_str not in sys.path
 
     def test_import_plugin_from_file__src_already_in_sys_path__preserves_existing_sys_path(self, tmp_path: Path) -> None:
@@ -267,7 +267,7 @@ class TestImportPluginFromFile:
         pkg_dir.mkdir(parents=True)
         init_file = pkg_dir / "__init__.py"
         init_file.write_text(
-            "from tests.unit.util.test_plugins import SampleBase\nclass ExistingPlugin(SampleBase):\n    pass\n",
+            "from tests.unit.util.test_plugin import SampleBase\nclass ExistingPlugin(SampleBase):\n    pass\n",
             encoding="utf-8",
         )
 
@@ -287,7 +287,7 @@ class TestImportPluginFromFile:
 
         file_path = tmp_path / "plugin.py"
         file_path.write_text(
-            "from tests.unit.util.test_plugins import SampleBase\nclass InjectedPlugin(SampleBase):\n    pass\n",
+            "from tests.unit.util.test_plugin import SampleBase\nclass InjectedPlugin(SampleBase):\n    pass\n",
             encoding="utf-8",
         )
         module_name = "declusor_dynamic_plugin_injected_state"

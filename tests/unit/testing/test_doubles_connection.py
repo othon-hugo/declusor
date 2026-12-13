@@ -143,7 +143,7 @@ class TestDummyOperationRenderer:
     def test_default_rendered_command_formatting(self) -> None:
         """Ensure default rendering joins opcode and arguments with spaces."""
 
-        renderer = testing.DummyOperationRenderer(name="test_renderer")
+        renderer = testing.DummyOperationRenderer()
 
         rendered = renderer.render_operation_command(config.OperationCode.EXEC_FILE, "script.sh", "arg1")
         assert rendered == f"{config.OperationCode.EXEC_FILE.value} script.sh arg1"

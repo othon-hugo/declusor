@@ -13,10 +13,14 @@ class FlushTrackingTextIO(io.StringIO):
     """In-memory text stream recording the number of explicit flush invocations."""
 
     def __init__(self, initial_value: str = "") -> None:
+        """Initialize text stream with flush counter."""
+
         super().__init__(initial_value)
         self.flush_count: int = 0
 
     def flush(self) -> None:
+        """Increment flush counter and flush underlying text buffer."""
+
         self.flush_count += 1
         super().flush()
 
@@ -25,10 +29,14 @@ class FlushTrackingBinaryIO(io.BytesIO):
     """In-memory binary stream recording the number of explicit flush invocations."""
 
     def __init__(self, initial_bytes: bytes = b"") -> None:
+        """Initialize binary stream with flush counter."""
+
         super().__init__(initial_bytes)
         self.flush_count: int = 0
 
     def flush(self) -> None:
+        """Increment flush counter and flush underlying binary buffer."""
+
         self.flush_count += 1
         super().flush()
 
@@ -37,6 +45,8 @@ class CustomStreamWithBuffer(io.StringIO):
     """Text stream possessing a dedicated underlying binary buffer attribute."""
 
     def __init__(self) -> None:
+        """Initialize text stream with a dedicated BytesIO buffer."""
+
         super().__init__()
         self.buffer: BinaryIO = io.BytesIO()
 

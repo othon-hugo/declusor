@@ -245,37 +245,6 @@ class TestPromptLoopDeclusorException:
         assert dummy_view.errors == [invalid_op_exc]
         assert dummy_router.locate_calls == ["invalid_op_cmd", "exit"]
 
-    def test_prompt_loop_controller_error__writes_error_and_continues_loop(
-        self,
-        dummy_router: testing.DummyRouter,
-        test_session: contract.SessionContext,
-        dummy_input_source: testing.DummyInputSource,
-        dummy_view: testing.DummyView,
-    ) -> None:
-        """ControllerError raised during execution writes error to view and continues loop."""
-
-        dummy_input_source.feed_inputs("ctrl_err_cmd", "exit")
-        ctrl_exc = config.ControllerError("Argument parsing failure")
-
-        def ctrl_err_controller(
-            session: contract.SessionContext,
-            req: contract.IControllerRequest[contract.ControllerArguments],
-        ) -> contract.ControllerResult:
-            raise ctrl_exc
-
-        dummy_router.connect("ctrl_err_cmd", contract.RouteRegistration(ctrl_err_controller))
-        dummy_router.connect("exit", contract.RouteRegistration(_terminate_controller))
-
-        prompt = presentation.PromptLoop(
-            "test_cli",
-            router=dummy_router,
-            session=test_session,
-        )
-        prompt.run()
-
-        assert dummy_view.errors == [ctrl_exc]
-        assert dummy_router.locate_calls == ["ctrl_err_cmd", "exit"]
-
 
 class TestPromptLoopDefensiveGuards:
     """Tests verifying internal defensive guards in PromptLoop subroutines."""

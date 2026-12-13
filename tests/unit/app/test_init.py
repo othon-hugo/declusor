@@ -11,7 +11,6 @@ class TestAppExports:
         """The app package exports exactly the expected public symbols in __all__."""
 
         expected = [
-            "TerminalApplication",
             "create_terminal_application",
         ]
 
@@ -27,7 +26,6 @@ class TestAppExports:
     def test_app_exports__submodule_symbols__match_terminal_module(self) -> None:
         """Component classes and factories match their underlying submodule definitions."""
 
-        assert app.TerminalApplication is terminal.TerminalApplication
         assert app.create_terminal_application is terminal.create_terminal_application
 
     def test_app_exports__contains_no_private_symbols(self) -> None:

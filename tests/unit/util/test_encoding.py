@@ -214,32 +214,6 @@ class TestConvertBase64ToBytes:
             encoding.convert_base64_to_bytes("!not-valid-base64!")
 
 
-class TestHashMd5:
-    """Verify MD5 hash calculations."""
-
-    def test_hash_md5__bytes_input__returns_16_byte_digest(self) -> None:
-        """Verify hash_md5 on bytes returns 16-byte digest matching hashlib."""
-
-        data = b"declusor MD5 test vector"
-        digest = encoding.hash_md5(data)
-
-        assert len(digest) == 16
-        assert digest == hashlib.md5(data).digest()
-
-    def test_hash_md5__string_input__matches_bytes_digest(self) -> None:
-        """Verify hash_md5 produces identical digest for string and encoded bytes."""
-
-        text = "consistent payload"
-        assert encoding.hash_md5(text) == encoding.hash_md5(text.encode())
-
-    def test_hash_md5__empty_input__returns_known_empty_md5_digest(self) -> None:
-        """Verify hash_md5 on empty input matches standard empty MD5 digest."""
-
-        expected = bytes.fromhex("d41d8cd98f00b204e9800998ecf8427e")
-        assert encoding.hash_md5(b"") == expected
-        assert encoding.hash_md5("") == expected
-
-
 class TestHashSha256:
     """Verify SHA-256 hash calculations."""
 
@@ -264,58 +238,6 @@ class TestHashSha256:
         expected = bytes.fromhex("e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855")
         assert encoding.hash_sha256(b"") == expected
         assert encoding.hash_sha256("") == expected
-
-
-class TestHashSha384:
-    """Verify SHA-384 hash calculations."""
-
-    def test_hash_sha384__bytes_input__returns_48_byte_digest(self) -> None:
-        """Verify hash_sha384 on bytes returns 48-byte digest matching hashlib."""
-
-        data = b"declusor SHA384 test vector"
-        digest = encoding.hash_sha384(data)
-
-        assert len(digest) == 48
-        assert digest == hashlib.sha384(data).digest()
-
-    def test_hash_sha384__string_input__matches_bytes_digest(self) -> None:
-        """Verify hash_sha384 produces identical digest for string and encoded bytes."""
-
-        text = "consistent sha384 payload"
-        assert encoding.hash_sha384(text) == encoding.hash_sha384(text.encode())
-
-    def test_hash_sha384__empty_input__returns_known_empty_sha384_digest(self) -> None:
-        """Verify hash_sha384 on empty input matches standard empty SHA384 digest."""
-
-        expected = hashlib.sha384(b"").digest()
-        assert encoding.hash_sha384(b"") == expected
-        assert encoding.hash_sha384("") == expected
-
-
-class TestHashSha512:
-    """Verify SHA-512 hash calculations."""
-
-    def test_hash_sha512__bytes_input__returns_64_byte_digest(self) -> None:
-        """Verify hash_sha512 on bytes returns 64-byte digest matching hashlib."""
-
-        data = b"declusor SHA512 test vector"
-        digest = encoding.hash_sha512(data)
-
-        assert len(digest) == 64
-        assert digest == hashlib.sha512(data).digest()
-
-    def test_hash_sha512__string_input__matches_bytes_digest(self) -> None:
-        """Verify hash_sha512 produces identical digest for string and encoded bytes."""
-
-        text = "consistent sha512 payload"
-        assert encoding.hash_sha512(text) == encoding.hash_sha512(text.encode())
-
-    def test_hash_sha512__empty_input__returns_known_empty_sha512_digest(self) -> None:
-        """Verify hash_sha512 on empty input matches standard empty SHA512 digest."""
-
-        expected = hashlib.sha512(b"").digest()
-        assert encoding.hash_sha512(b"") == expected
-        assert encoding.hash_sha512("") == expected
 
 
 class TestXorBytes:

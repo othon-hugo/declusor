@@ -145,7 +145,7 @@ class TestDeclusorParserExecutionMode:
     def test_execution_mode__invalid_choice__raises_value_error_with_choices(self) -> None:
         """Unrecognized execution mode raises ValueError indicating valid choices."""
 
-        with pytest.raises(ValueError, match="invalid choice: 'grpc'"):
+        with pytest.raises(ValueError, match="Invalid execution mode: 'grpc'"):
             core.DeclusorParser.ExecutionMode("grpc")
 
     def test_execution_mode__metadata_constants__match_specifications(self) -> None:
@@ -298,13 +298,40 @@ class TestDeclusorParserTransportLayer:
         with pytest.raises(ValueError, match="transport layer name cannot be empty"):
             core.DeclusorParser.TransportLayer("   ")
 
-    def test_transport_layer__metadata_constants__match_specifications(self) -> None:
-        """TransportLayer defines expected flags, action, and name attributes."""
+    def test_transport_layer__invalid_identifier__raises_value_error(self) -> None:
+        """Unrecognized transport layer names raise ValueError listing valid choices."""
 
-        assert core.DeclusorParser.TransportLayer.arg_name == "transport_layers"
+        with pytest.raises(ValueError, match="Invalid transport layer: 'unknown'"):
+            core.DeclusorParser.TransportLayer("unknown")
+
+    def test_transport_layer__metadata_constants__match_specifications(self) -> None:
+        """TransportLayer defines expected flags, default, choices, and name attributes."""
+
+        assert core.DeclusorParser.TransportLayer.arg_name == "transport_layer"
         assert core.DeclusorParser.TransportLayer.arg_flags == ("-L", "--transport-layer")
-        assert core.DeclusorParser.TransportLayer.arg_action == "append"
+        assert core.DeclusorParser.TransportLayer.arg_default == config.DEFAULT_TRANSPORT_LAYER
         assert core.DeclusorParser.TransportLayer.arg_choices == tuple(config.TransportLayer)
+
+
+class TestDeclusorParserTransportKey:
+    """Tests verifying DeclusorParser.TransportKey argument type validation."""
+
+    def test_transport_key__valid_string__preserves_value(self) -> None:
+        """Non-empty transport key strings are accepted verbatim."""
+
+        assert core.DeclusorParser.TransportKey("my-secret-key") == "my-secret-key"
+
+    def test_transport_key__empty_string__raises_value_error(self) -> None:
+        """Empty transport key string raises ValueError."""
+
+        with pytest.raises(ValueError, match="transport key cannot be empty"):
+            core.DeclusorParser.TransportKey("")
+
+    def test_transport_key__metadata_constants__match_specifications(self) -> None:
+        """TransportKey defines expected flag and destination name."""
+
+        assert core.DeclusorParser.TransportKey.arg_name == "transport_key"
+        assert core.DeclusorParser.TransportKey.arg_flags == ("--transport-key",)
 
 
 class TestDeclusorParserParseLauncherOutputStaticMethod:

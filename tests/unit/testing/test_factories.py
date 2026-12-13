@@ -62,7 +62,7 @@ class TestPluginConfigFactory:
             assets=Path("/tmp/declusor_test/assets"),
             launchers=Path("/tmp/declusor_test/assets/launchers"),
             modules=Path("/tmp/declusor_test/assets/modules"),
-            helpers=Path("/tmp/declusor_test/assets/helpers"),
+            libraries=Path("/tmp/declusor_test/assets/libraries"),
         )
         custom_opts = testing.DummyConfig()
 
@@ -77,7 +77,7 @@ class TestPluginConfigFactory:
             launcher_output_mode=config.LauncherOutputMode.SILENT,
             launcher_output_path=Path("/tmp/out.sh"),
             launcher_wrapper="bash -c '{}'",
-            transport_layers=("xor",),
+            transport_layer=config.TransportLayer.XOR,
         )
 
         assert cfg.kind == "custom_agent"
@@ -90,7 +90,7 @@ class TestPluginConfigFactory:
         assert cfg.launcher_output_mode == config.LauncherOutputMode.SILENT
         assert cfg.launcher_output_path == Path("/tmp/out.sh")
         assert cfg.launcher_wrapper == "bash -c '{}'"
-        assert cfg.transport_layers == ("xor",)
+        assert cfg.transport_layer == config.TransportLayer.XOR
 
 
 class TestControllerRequestFactory:

@@ -103,7 +103,7 @@ class TestLauncherKindEnum:
 
         with pytest.raises(
             ValueError,
-            match=r"Invalid launcher kind: 'unsupported'\. Valid choices: 'staged', 'stageless'",
+            match=r"Invalid launcher kind: 'unsupported'\. Choose from: 'staged', 'stageless'",
         ):
             config.LauncherKind.from_string("unsupported")
 
@@ -186,25 +186,6 @@ class TestOperationCodeEnum:
         assert issubclass(config.OperationCode, StrEnum)
         assert isinstance(config.OperationCode.EXEC_COMMAND, str)
         assert config.OperationCode.EXEC_COMMAND.value == "EXECUTE_COMMAND"
-
-
-class TestFramingModeEnum:
-    """Tests for FramingMode enumeration."""
-
-    def test_framing_mode__members__match_expected_string_values(self) -> None:
-        """Verify FramingMode members match expected stream framing names."""
-
-        assert config.FramingMode.SENTINEL.value == "sentinel"
-        assert config.FramingMode.CHUNKED_TLV.value == "chunked_tlv"
-        assert config.FramingMode.EPHEMERAL_ENVELOPE.value == "ephemeral_envelope"
-        assert len(config.FramingMode) == 3
-
-    def test_framing_mode__subclass__is_str_enum(self) -> None:
-        """Verify FramingMode is a StrEnum that behaves as a string."""
-
-        assert issubclass(config.FramingMode, StrEnum)
-        assert isinstance(config.FramingMode.CHUNKED_TLV, str)
-        assert config.FramingMode.CHUNKED_TLV.value == "chunked_tlv"
 
 
 class TestChannelTypeEnum:
@@ -306,9 +287,10 @@ class TestTransportLayerEnum:
     def test_transport_layer__members__match_expected_string_values(self) -> None:
         """Verify TransportLayer members map to recognized transport layer names."""
 
+        assert config.TransportLayer.TCP.value == "tcp"
         assert config.TransportLayer.XOR.value == "xor"
         assert config.TransportLayer.HMAC.value == "hmac"
-        assert len(config.TransportLayer) == 2
+        assert len(config.TransportLayer) == 3
 
     def test_transport_layer__subclass__is_str_enum(self) -> None:
         """Verify TransportLayer is a StrEnum."""

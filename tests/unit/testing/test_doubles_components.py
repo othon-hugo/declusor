@@ -12,25 +12,25 @@ class TestDummyPluginFileStore:
         """Ensure render_launcher substitutes host, port, and token into script."""
 
         store = testing.DummyPluginFileStore()
-        rendered = store.render_launcher("10.0.0.1", 4444, b"\xaa\xbb")
+        rendered = store.render_launcher("10.0.0.1", 4444, acknowledge=b"\xaa\xbb")
 
         assert b"10.0.0.1" in rendered
         assert b"4444" in rendered
         assert b"aabb" in rendered
         assert len(store.render_calls) == 1
 
-    def test_load_helpers(self) -> None:
-        """Ensure load_all_helpers and load_helper return payloads and record calls."""
+    def test_load_libraries(self) -> None:
+        """Ensure load_all_libraries and load_library return payloads and record calls."""
 
         store = testing.DummyPluginFileStore()
 
-        helpers = store.load_all_helpers()
-        assert helpers == {"default.sh": b"dummy_library_payload"}
-        assert store.load_all_helpers_calls == 1
+        libraries = store.load_all_libraries()
+        assert libraries == {"default.sh": b"dummy_library_payload"}
+        assert store.load_all_libraries_calls == 1
 
-        helper = store.load_helper("default.sh")
-        assert helper == b"dummy_library_payload"
-        assert store.load_helper_calls == ["default.sh"]
+        library = store.load_library("default.sh")
+        assert library == b"dummy_library_payload"
+        assert store.load_library_calls == ["default.sh"]
 
     def test_load_modules_and_overrides(self) -> None:
         """Ensure load_module supports default and custom module registrations."""
@@ -44,13 +44,13 @@ class TestDummyPluginFileStore:
         assert store.load_module_calls == ["default_mod", "custom_mod"]
 
     def test_simulated_errors(self) -> None:
-        """Ensure configured errors raise on helper, module, or render operations."""
+        """Ensure configured errors raise on library, module, or render operations."""
 
         store = testing.DummyPluginFileStore()
 
         store.load_library_error = config.ConnectionError("library load fail")
         with pytest.raises(config.ConnectionError, match="library load fail"):
-            store.load_all_helpers()
+            store.load_all_libraries()
 
         store.load_module_error = config.InvalidOperation("module load fail")
         with pytest.raises(config.InvalidOperation, match="module load fail"):
@@ -58,7 +58,7 @@ class TestDummyPluginFileStore:
 
         store.render_error = config.InvalidOperation("render fail")
         with pytest.raises(config.InvalidOperation, match="render fail"):
-            store.render_launcher("1.1.1.1", 1234, b"ack")
+            store.render_launcher("1.1.1.1", 1234, acknowledge=b"ack")
 
     def test_find_module_modules_prefix_normalization(self) -> None:
         """Ensure find_module normalizes module names prefixed with modules/."""
@@ -285,7 +285,7 @@ class TestDummyApplication:
         app = testing.DummyApplication()
         assert isinstance(app.manager, core.PluginManager)
 
-        app.register_plugin(testing.DummyPlugin)
+        app.plugin_manager.register(testing.DummyPlugin)
         assert testing.DummyPlugin.name in app.manager.names()
 
     def test_simulated_run_error(self) -> None:
@@ -302,9 +302,9 @@ class TestDummyApplication:
         """Ensure DummyApplication provides access to underlying collaborators."""
 
         app = testing.DummyApplication()
-        assert app.transport_registry is not None
         assert app.router is not None
         assert app.view is not None
+        assert app.input_source is not None
 
 
 class TestDummyReadlineAdapter:

@@ -12,18 +12,14 @@ class ScriptedInputSource(testing.DummyInputSource):
     """Input source that yields queued lines and raises KeyboardInterrupt when exhausted."""
 
     def read_raw(self, prompt: str = "", /) -> str:
-        self.prompts.append(prompt)
+        """Return next queued raw line or raise KeyboardInterrupt when exhausted."""
 
-        if self.input_exception is not None:
-            exc = self.input_exception
-            self.input_exception = None
-            raise exc
+        self._prepare_read(prompt)
 
         if not self._inputs:
             raise KeyboardInterrupt()
 
-        line = self._inputs.pop(0)
-        return line if line.endswith("\n") else f"{line}\n"
+        return self._ensure_newline(self._inputs.popleft())
 
 
 class TestShellArguments:

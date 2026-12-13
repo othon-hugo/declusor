@@ -14,12 +14,9 @@ class TestTransportExports:
             "ConnectionError",
             "ConnectionTimeoutError",
             "HmacTransport",
-            "default_transport_registry",
             "SocketTransport",
             "TcpListener",
-            "TransportLayerFactory",
-            "TransportLayerRegistry",
-            "TransportPipeline",
+            "wrap_transport",
             "XorTransport",
         ]
 

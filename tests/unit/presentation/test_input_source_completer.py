@@ -310,7 +310,7 @@ class TestTerminalInputSourceAssetCompletion:
         modules_dir.mkdir(parents=True)
         (modules_dir / "system_info.py").write_bytes(b"")
         (modules_dir / "dev_tools.py").write_bytes(b"")
-        (assets_dir / "helpers").mkdir()
+        (assets_dir / "libraries").mkdir()
 
         readline_double = testing.DummyReadlineAdapter(line_buffer="load ")
         source = presentation.TerminalInputSource(readline_adapter=readline_double)

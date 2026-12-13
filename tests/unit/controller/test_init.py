@@ -1,6 +1,6 @@
 """Unit tests for public package exports in declusor.controller.__init__."""
 
-from declusor import config, controller
+from declusor import controller
 from declusor.controller import (
     command,
     eval,
@@ -20,12 +20,11 @@ from declusor.controller import (
 class TestControllerExports:
     """Tests verifying public symbols exported by declusor.controller."""
 
-    def test_controller_all__contains_all_seventeen_public_symbols(self) -> None:
-        """The controller package exports exactly the seventeen canonical public symbols."""
+    def test_controller_all__contains_all_sixteen_public_symbols(self) -> None:
+        """The controller package exports exactly the sixteen canonical public symbols."""
 
         expected = [
             "CommandArguments",
-            "ControllerError",
             "EvalArguments",
             "ExecuteArguments",
             "ExitArguments",
@@ -44,18 +43,13 @@ class TestControllerExports:
         ]
 
         assert sorted(controller.__all__) == sorted(expected)
-        assert len(controller.__all__) == 17
+        assert len(controller.__all__) == 16
 
     def test_controller_exports__every_symbol_in_all__is_accessible_on_module(self) -> None:
         """Every symbol declared in __all__ is an accessible attribute of the controller module."""
 
         for name in controller.__all__:
             assert name in dir(controller), f"declusor.controller is missing expected export: {name}"
-
-    def test_controller_exports__exception_reexports__match_config_exceptions(self) -> None:
-        """Exception symbols re-exported from controller are identical to config definitions."""
-
-        assert controller.ControllerError is config.ControllerError
 
     def test_controller_exports__submodule_functions__match_underlying_callables(self) -> None:
         """Controller functions match their respective submodule definitions."""

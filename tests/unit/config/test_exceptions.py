@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from declusor import command, config, contract, controller, core, presentation
+from declusor import command, config, contract, core, presentation
 
 
 class TestExceptionHierarchy:
@@ -52,7 +52,6 @@ class TestExceptionHierarchy:
     def test_leaf_exceptions__hierarchy__inherit_from_declusor_exception(self) -> None:
         """Verify remaining domain exceptions inherit directly from DeclusorException."""
 
-        assert issubclass(config.ControllerError, config.DeclusorException)
         assert issubclass(config.ParserError, config.DeclusorException)
         assert issubclass(config.PromptError, config.DeclusorException)
         assert issubclass(config.InvalidOperation, config.DeclusorException)
@@ -278,34 +277,6 @@ class TestCommandExceptions:
             config.CommandValidationError(description="missing argument", field="cmd")  # type: ignore[call-arg]
 
 
-class TestControllerError:
-    """Tests for ControllerError exception."""
-
-    def test_controller_error__defaults__stores_description_and_none_controller_name(self) -> None:
-        """Verify ControllerError formats message and defaults controller_name to None."""
-
-        err = config.ControllerError("failed to instantiate handler")
-
-        assert err.description == "failed to instantiate handler"
-        assert err.controller_name is None
-        assert str(err) == "controller error: failed to instantiate handler"
-
-    def test_controller_error__with_controller_name__stores_controller_name(self) -> None:
-        """Verify ControllerError preserves controller_name when provided."""
-
-        err = config.ControllerError("routing loop detected", controller_name="ShellController")
-
-        assert err.description == "routing loop detected"
-        assert err.controller_name == "ShellController"
-        assert str(err) == "controller error: routing loop detected"
-
-    def test_controller_error__keyword_argument__raises_type_error_due_to_positional_only(self) -> None:
-        """Verify passing description as a keyword argument raises TypeError."""
-
-        with pytest.raises(TypeError, match="positional-only"):
-            config.ControllerError(description="dispatch exception")  # type: ignore[call-arg]
-
-
 class TestParserError:
     """Tests for ParserError exception."""
 
@@ -513,7 +484,6 @@ class TestCatchAllDeclusorException:
             config.InvalidOperation("op"),
             config.CommandError("cmd"),
             config.CommandValidationError("val"),
-            config.ControllerError("ctl"),
             config.ParserError("parse"),
             config.RouterError("route"),
             config.DuplicateRouteError("dup"),
@@ -541,8 +511,6 @@ class TestPackageExceptionExports:
         assert command.CommandError is config.CommandError
         assert command.CommandValidationError is config.CommandValidationError
         assert command.InvalidOperation is config.InvalidOperation
-
-        assert controller.ControllerError is config.ControllerError
 
         assert core.DuplicateRouteError is config.DuplicateRouteError
         assert core.LauncherDeliveryError is config.LauncherDeliveryError

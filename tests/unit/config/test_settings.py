@@ -35,26 +35,15 @@ class TestPathSettings:
         expected = (config.ROOT_DIR / "plugins").resolve()
         assert expected == config.PLUGINS_DIR
 
-    def test_settings__user_dir__is_child_of_home_dir(self) -> None:
-        """Verify USER_DIR resolves to ~/.declusor under the user's home directory."""
-
-        expected = (Path.home() / ".declusor").resolve()
-        assert expected == config.USER_DIR
-
-    def test_settings__user_plugins_dir__is_child_of_user_dir(self) -> None:
+    def test_settings__user_plugins_dir__is_child_of_home_declusor_dir(self) -> None:
         """Verify USER_PLUGINS_DIR resolves to ~/.declusor/plugins."""
 
-        expected = (config.USER_DIR / "plugins").resolve()
+        expected = (Path.home() / ".declusor" / "plugins").resolve()
         assert expected == config.USER_PLUGINS_DIR
 
 
 class TestProtocolSettings:
     """Tests for protocol, handshake, and cryptography constants."""
-
-    def test_settings__default_server_ack__is_null_byte(self) -> None:
-        """Verify DEFAULT_SERVER_ACK is a single null byte."""
-
-        assert config.DEFAULT_SERVER_ACK == b"\x00"
 
     def test_settings__default_client_ack_seed__matches_expected_bytes(self) -> None:
         """Verify DEFAULT_CLIENT_ACK_SEED matches the standard byte sequence."""

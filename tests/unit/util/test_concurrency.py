@@ -138,13 +138,11 @@ class TestTaskPoolAddTask:
         with pytest.raises(RuntimeError, match="Maximum number of threads reached"):
             pool.add_task(lambda _: None)
 
-    def test_task_pool_add_task__max_size_zero__raises_runtime_error_immediately(self) -> None:
-        """Verify add_task raises RuntimeError immediately when max_size is zero."""
+    def test_task_pool_init__max_size_zero__raises_value_error(self) -> None:
+        """Verify TaskPool rejects non-positive max_size at initialization."""
 
-        pool = concurrency.TaskPool(max_size=0)
-
-        with pytest.raises(RuntimeError, match="Maximum number of threads reached"):
-            pool.add_task(lambda _: None)
+        with pytest.raises(ValueError, match="max_size must be positive"):
+            concurrency.TaskPool(max_size=0)
 
 
 class TestTaskPoolLifecycle:

@@ -6,13 +6,15 @@ from pathlib import Path
 
 import pytest
 
-from declusor import config, contract, controller, core, testing, transport
+from declusor import config, contract, controller, core, testing
 
 
 class CompleterInputSource(testing.DummyInputSource):
     """Test double input source supporting setup_completer hook."""
 
     def __init__(self, inputs: Sequence[str] | None = None) -> None:
+        """Initialize the completer-tracking input source."""
+
         super().__init__(inputs)
         self.completer_routes: Sequence[str] = ()
         self.assets_dir: Path | None = None
@@ -25,6 +27,8 @@ class CompleterInputSource(testing.DummyInputSource):
         route_completions: Mapping[str, config.RouteCompletionMode] | None = None,
         /,
     ) -> None:
+        """Record completer routes, assets directory, and completion modes."""
+
         self.completer_routes = routes
         self.assets_dir = assets_dir
         self.route_completions = route_completions
@@ -48,6 +52,8 @@ class TestApplicationInitialization:
             plugin_manager=manager,
             session_runner=runner,
             input_source=input_source,
+            launcher_renderer=core.LauncherRenderer(view),
+            transport_listener=testing.MemoryTransportListener(),
         )
 
         assert app.router.routes == ()
@@ -65,6 +71,9 @@ class TestApplicationInitialization:
             view,
             plugin_manager=manager,
             session_runner=runner,
+            launcher_renderer=core.LauncherRenderer(view),
+            input_source=testing.DummyInputSource(),
+            transport_listener=testing.MemoryTransportListener(),
         )
 
         custom_controller = controller.call_exit
@@ -94,6 +103,9 @@ class TestApplicationInitialization:
             view,
             plugin_manager=manager,
             session_runner=runner,
+            launcher_renderer=core.LauncherRenderer(view),
+            input_source=testing.DummyInputSource(),
+            transport_listener=testing.MemoryTransportListener(),
         )
         app._connect_routes(testing.DummyPlugin.routes)
 
@@ -127,7 +139,15 @@ class TestApplicationInitialization:
         manager = core.PluginManager()
         runner = testing.DummySessionRunner()
 
-        app = core.Application(router, view, plugin_manager=manager, session_runner=runner)
+        app = core.Application(
+            router,
+            view,
+            plugin_manager=manager,
+            launcher_renderer=core.LauncherRenderer(view),
+            session_runner=runner,
+            input_source=testing.DummyInputSource(),
+            transport_listener=testing.MemoryTransportListener(),
+        )
 
         with pytest.raises(config.DuplicateRouteError) as exc_info:
             app._connect_routes(testing.DummyPlugin.routes)
@@ -135,83 +155,67 @@ class TestApplicationInitialization:
         assert exc_info.value.route == "help"
         assert router.routes == ("help",)
 
-    def test_application__properties__exposes_injected_registry_and_plugin_manager(self) -> None:
-        """Application exposes transport_registry and plugin_manager via properties."""
+    def test_application__properties__exposes_injected_collaborators(self) -> None:
+        """Application exposes injected collaborators via properties."""
 
         router = core.Router()
         view = testing.DummyView()
         manager = core.PluginManager()
         runner = testing.DummySessionRunner()
-        custom_registry = transport.TransportLayerRegistry()
+        input_source = testing.DummyInputSource()
+        renderer = core.LauncherRenderer(view)
+        listener = testing.MemoryTransportListener()
 
         app = core.Application(
             router,
             view,
             plugin_manager=manager,
+            launcher_renderer=renderer,
             session_runner=runner,
-            transport_registry=custom_registry,
+            input_source=input_source,
+            transport_listener=listener,
         )
 
+        assert app.router is router
+        assert app.view is view
         assert app.plugin_manager is manager
-        assert app.transport_registry is custom_registry
+        assert app.session_runner is runner
+        assert app.input_source is input_source
+        assert app._launcher_renderer is renderer
+        assert app._transport_listener is listener
 
-    def test_application__init_defaults__initializes_default_listener_factory_renderer_and_registry(self) -> None:
-        """When optional dependencies are omitted, default implementations are used."""
-
-        router = core.Router()
-        view = testing.DummyView()
-        manager = core.PluginManager()
-        runner = testing.DummySessionRunner()
-
-        app = core.Application(
-            router,
-            view,
-            plugin_manager=manager,
-            session_runner=runner,
-        )
-
-        assert app._listener_factory is transport.TcpListener
-        assert isinstance(app._launcher_renderer, core.LauncherRenderer)
-        assert app.transport_registry is not None
-
-    def test_application__register_plugin__delegates_registration_to_plugin_manager(self) -> None:
-        """register_plugin registers client plugin directly in plugin_manager."""
+    def test_application__init_with_none_dependency__raises_type_error(self) -> None:
+        """Application.__init__ fails fast when any required dependency is None."""
 
         router = core.Router()
         view = testing.DummyView()
         manager = core.PluginManager()
         runner = testing.DummySessionRunner()
+        input_source = testing.DummyInputSource()
+        renderer = core.LauncherRenderer(view)
+        listener = testing.MemoryTransportListener()
 
-        app = core.Application(
-            router,
-            view,
-            plugin_manager=manager,
-            session_runner=runner,
-        )
+        with pytest.raises(TypeError, match="input_source"):
+            core.Application(
+                router,
+                view,
+                plugin_manager=manager,
+                launcher_renderer=renderer,
+                session_runner=runner,
+                input_source=None,  # type: ignore[arg-type]
+                transport_listener=listener,
+            )
 
-        testing.DummyPlugin.reset()
-        app.register_plugin(testing.DummyPlugin)
-
-        assert testing.DummyPlugin.name in app.plugin_manager.names()
-
-    def test_application__register_plugin_positional_only__rejects_keyword_arguments(self) -> None:
-        """The register_plugin method enforces positional-only plugin argument."""
-
-        router = core.Router()
-        view = testing.DummyView()
-        manager = core.PluginManager()
-        runner = testing.DummySessionRunner()
-
-        app = core.Application(
-            router,
-            view,
-            plugin_manager=manager,
-            session_runner=runner,
-        )
-
-        testing.DummyPlugin.reset()
-        with pytest.raises(TypeError, match="positional-only"):
-            app.register_plugin(plugin=testing.DummyPlugin)  # type: ignore[call-arg]
+        with pytest.raises(TypeError, match="transport_listener"):
+            core.Application(
+                router,
+                view,
+                plugin_manager=manager,
+                launcher_renderer=renderer,
+                session_runner=runner,
+                input_source=input_source,
+                transport_listener=None,  # type: ignore[arg-type]
+            )
 
 
 class TestApplicationLifecycle:
@@ -246,7 +250,8 @@ class TestApplicationLifecycle:
             plugin_manager=manager,
             session_runner=testing.DummySessionRunner(),
             input_source=input_source,
-            listener_factory=lambda host, port: listener,
+            transport_listener=listener,
+            launcher_renderer=core.LauncherRenderer(testing.DummyView()),
         )
         plugin_config = contract.PluginConfig(
             kind=EvalOnlyPlugin.name,
@@ -294,7 +299,8 @@ class TestApplicationLifecycle:
             plugin_manager=manager,
             session_runner=runner,
             input_source=input_source,
-            listener_factory=lambda host, port: listener,
+            transport_listener=listener,
+            launcher_renderer=core.LauncherRenderer(view),
         )
 
         fs = contract.PluginFilesystem.from_root(tmp_path)
@@ -347,7 +353,8 @@ class TestApplicationLifecycle:
             plugin_manager=manager,
             session_runner=runner,
             input_source=input_source,
-            listener_factory=lambda host, port: listener,
+            transport_listener=listener,
+            launcher_renderer=core.LauncherRenderer(view),
         )
 
         fs = contract.PluginFilesystem.from_root(tmp_path)
@@ -366,8 +373,8 @@ class TestApplicationLifecycle:
         assert set(input_source.completer_routes) == set(router.routes)
         assert input_source.assets_dir == fs.assets
 
-    def test_application_run__input_source_none__runs_cleanly_with_none_input_source_in_session(self, tmp_path: Path) -> None:
-        """When input_source is None, session is initialized with input_source=None."""
+    def test_application_run__with_input_source__passes_input_source_in_session(self, tmp_path: Path) -> None:
+        """Session is initialized with the injected input_source."""
 
         dummy_conn = testing.DummyConnection()
         dummy_runtime = testing.DummyPluginRuntime(connection_to_return=dummy_conn)
@@ -380,6 +387,7 @@ class TestApplicationLifecycle:
         router = core.Router()
         view = testing.DummyView()
         runner = testing.DummySessionRunner()
+        input_source = testing.DummyInputSource()
 
         listener = testing.MemoryTransportListener()
         _ = listener.create_client()
@@ -389,8 +397,9 @@ class TestApplicationLifecycle:
             view,
             plugin_manager=manager,
             session_runner=runner,
-            input_source=None,
-            listener_factory=lambda host, port: listener,
+            input_source=input_source,
+            transport_listener=listener,
+            launcher_renderer=core.LauncherRenderer(view),
         )
 
         fs = contract.PluginFilesystem.from_root(tmp_path)
@@ -407,7 +416,7 @@ class TestApplicationLifecycle:
 
         assert len(runner.run_calls) == 1
         active_session, _ = runner.run_calls[0]
-        assert active_session.input is None
+        assert active_session.input is input_source
 
     def test_application_run__silent_launcher_output_mode__suppresses_launcher_in_view(self, tmp_path: Path) -> None:
         """When launcher_output_mode is SILENT, view receives no messages."""
@@ -434,7 +443,9 @@ class TestApplicationLifecycle:
             view,
             plugin_manager=manager,
             session_runner=runner,
-            listener_factory=lambda host, port: listener,
+            transport_listener=listener,
+            launcher_renderer=core.LauncherRenderer(view),
+            input_source=testing.DummyInputSource(),
         )
 
         fs = contract.PluginFilesystem.from_root(tmp_path)
@@ -477,7 +488,9 @@ class TestApplicationLifecycle:
             view,
             plugin_manager=manager,
             session_runner=runner,
-            listener_factory=lambda host, port: listener,
+            transport_listener=listener,
+            launcher_renderer=core.LauncherRenderer(view),
+            input_source=testing.DummyInputSource(),
         )
 
         output_file = tmp_path / "out" / "launcher.sh"
@@ -524,7 +537,9 @@ class TestApplicationLifecycle:
             view,
             plugin_manager=manager,
             session_runner=runner,
-            listener_factory=lambda host, port: listener,
+            transport_listener=listener,
+            launcher_renderer=core.LauncherRenderer(view),
+            input_source=testing.DummyInputSource(),
         )
 
         fs = contract.PluginFilesystem.from_root(tmp_path)
@@ -571,7 +586,9 @@ class TestApplicationLifecycle:
             view,
             plugin_manager=manager,
             session_runner=runner,
-            listener_factory=lambda host, port: listener,
+            transport_listener=listener,
+            launcher_renderer=core.LauncherRenderer(view),
+            input_source=testing.DummyInputSource(),
         )
 
         fs = contract.PluginFilesystem.from_root(tmp_path)
@@ -602,6 +619,9 @@ class TestApplicationLifecycle:
             view,
             plugin_manager=manager,
             session_runner=runner,
+            launcher_renderer=core.LauncherRenderer(view),
+            input_source=testing.DummyInputSource(),
+            transport_listener=testing.MemoryTransportListener(),
         )
 
         fs = contract.PluginFilesystem.from_root(tmp_path)
@@ -617,16 +637,11 @@ class TestApplicationLifecycle:
         with pytest.raises(TypeError, match="positional-only"):
             app.run(plugin_config=plugin_config)  # type: ignore[call-arg]
 
-    def test_application_run__passes_config_host_and_port_to_listener_factory(self, tmp_path: Path) -> None:
-        """Application.run invokes listener_factory with host and port from config."""
+    def test_application_run__uses_injected_transport_listener_and_closes_it(self, tmp_path: Path) -> None:
+        """Application.run accepts a connection from the injected transport_listener and closes it."""
 
         listener = testing.MemoryTransportListener()
         _ = listener.create_client()
-        captured_endpoints: list[tuple[str, int]] = []
-
-        def tracking_listener_factory(host: str, port: int) -> contract.ITransportListener:
-            captured_endpoints.append((host, port))
-            return listener
 
         dummy_conn = testing.DummyConnection()
         dummy_runtime = testing.DummyPluginRuntime(connection_to_return=dummy_conn)
@@ -635,13 +650,16 @@ class TestApplicationLifecycle:
 
         manager = core.PluginManager()
         manager.register(testing.DummyPlugin)
+        view = testing.DummyView()
 
         app = core.Application(
             core.Router(),
-            testing.DummyView(),
+            view,
             plugin_manager=manager,
+            launcher_renderer=core.LauncherRenderer(view),
             session_runner=testing.DummySessionRunner(),
-            listener_factory=tracking_listener_factory,
+            input_source=testing.DummyInputSource(),
+            transport_listener=listener,
         )
 
         fs = contract.PluginFilesystem.from_root(tmp_path)
@@ -656,27 +674,24 @@ class TestApplicationLifecycle:
 
         app.run(plugin_config)
 
-        assert captured_endpoints == [("192.168.1.100", 4444)]
+        assert listener.accepted_count == 1
         assert listener.is_closed is True
         assert dummy_conn.closed is True
 
     def test_application_run__unknown_plugin_kind__raises_plugin_not_found_error_before_listener(self, tmp_path: Path) -> None:
         """Application.run raises PluginNotFoundError when config.kind is not registered in manager."""
 
-        listener_created = False
-
-        def tracking_listener_factory(host: str, port: int) -> contract.ITransportListener:
-            nonlocal listener_created
-            listener_created = True
-            return testing.MemoryTransportListener()
-
+        listener = testing.MemoryTransportListener()
         manager = core.PluginManager()
+        view = testing.DummyView()
         app = core.Application(
             core.Router(),
-            testing.DummyView(),
+            view,
             plugin_manager=manager,
+            launcher_renderer=core.LauncherRenderer(view),
             session_runner=testing.DummySessionRunner(),
-            listener_factory=tracking_listener_factory,
+            input_source=testing.DummyInputSource(),
+            transport_listener=listener,
         )
 
         fs = contract.PluginFilesystem.from_root(tmp_path)
@@ -693,18 +708,12 @@ class TestApplicationLifecycle:
             app.run(plugin_config)
 
         assert exc_info.value.plugin_name == "unregistered_kind"
-        assert listener_created is False
+        assert listener.accepted_count == 0
 
     def test_application_run__launcher_delivery_failure__raises_launcher_delivery_error_before_listener(self, tmp_path: Path) -> None:
-        """Application.run raises LauncherDeliveryError when launcher rendering fails, before listener creation."""
+        """Application.run raises LauncherDeliveryError when launcher rendering fails, before listener accept."""
 
-        listener_created = False
-
-        def tracking_listener_factory(host: str, port: int) -> contract.ITransportListener:
-            nonlocal listener_created
-            listener_created = True
-            return testing.MemoryTransportListener()
-
+        listener = testing.MemoryTransportListener()
         dummy_conn = testing.DummyConnection()
         dummy_runtime = testing.DummyPluginRuntime(connection_to_return=dummy_conn)
         testing.DummyPlugin.reset()
@@ -712,13 +721,16 @@ class TestApplicationLifecycle:
 
         manager = core.PluginManager()
         manager.register(testing.DummyPlugin)
+        view = testing.DummyView()
 
         app = core.Application(
             core.Router(),
-            testing.DummyView(),
+            view,
             plugin_manager=manager,
+            launcher_renderer=core.LauncherRenderer(view),
             session_runner=testing.DummySessionRunner(),
-            listener_factory=tracking_listener_factory,
+            input_source=testing.DummyInputSource(),
+            transport_listener=listener,
         )
 
         fs = contract.PluginFilesystem.from_root(tmp_path)
@@ -736,7 +748,7 @@ class TestApplicationLifecycle:
         with pytest.raises(config.LauncherDeliveryError, match="output_path must be set"):
             app.run(plugin_config)
 
-        assert listener_created is False
+        assert listener.accepted_count == 0
 
     def test_application_run__listener_accept_error__propagates_exception_and_closes_listener(self, tmp_path: Path) -> None:
         """Application.run propagates listener accept exception and guarantees listener cleanup."""
@@ -760,7 +772,9 @@ class TestApplicationLifecycle:
             testing.DummyView(),
             plugin_manager=manager,
             session_runner=testing.DummySessionRunner(),
-            listener_factory=lambda host, port: failing_listener,
+            transport_listener=failing_listener,
+            launcher_renderer=core.LauncherRenderer(testing.DummyView()),
+            input_source=testing.DummyInputSource(),
         )
 
         fs = contract.PluginFilesystem.from_root(tmp_path)
@@ -798,7 +812,9 @@ class TestApplicationLifecycle:
             testing.DummyView(),
             plugin_manager=manager,
             session_runner=testing.DummySessionRunner(),
-            listener_factory=lambda host, port: listener,
+            transport_listener=listener,
+            launcher_renderer=core.LauncherRenderer(testing.DummyView()),
+            input_source=testing.DummyInputSource(),
         )
 
         fs = contract.PluginFilesystem.from_root(tmp_path)
@@ -838,7 +854,9 @@ class TestApplicationLifecycle:
             testing.DummyView(),
             plugin_manager=manager,
             session_runner=runner,
-            listener_factory=lambda host, port: listener,
+            transport_listener=listener,
+            launcher_renderer=core.LauncherRenderer(testing.DummyView()),
+            input_source=testing.DummyInputSource(),
         )
 
         fs = contract.PluginFilesystem.from_root(tmp_path)
@@ -880,7 +898,8 @@ class TestApplicationLifecycle:
             plugin_manager=manager,
             session_runner=testing.DummySessionRunner(),
             input_source=InputSourceWithDefaultCompleter(),
-            listener_factory=lambda host, port: listener,
+            transport_listener=listener,
+            launcher_renderer=core.LauncherRenderer(testing.DummyView()),
         )
 
         fs = contract.PluginFilesystem.from_root(tmp_path)
@@ -899,11 +918,11 @@ class TestApplicationLifecycle:
         assert listener.is_closed is True
 
 
-class TestApplicationTransportPipelines:
-    """Tests verifying composable transport layer pipeline wrapping in Application."""
+class TestApplicationTransportLayers:
+    """Tests verifying single transport layer wrapping in Application."""
 
-    def test_application_run__no_transport_layers__passes_unwrapped_transport_to_connection(self, tmp_path: Path) -> None:
-        """When transport_layers is empty, raw accepted transport is passed to connection."""
+    def test_application_run__tcp_transport_layer__passes_unwrapped_transport_to_connection(self, tmp_path: Path) -> None:
+        """When transport_layer is TCP, raw accepted transport is passed to connection."""
 
         dummy_conn = testing.DummyConnection()
         dummy_runtime = testing.DummyPluginRuntime(connection_to_return=dummy_conn)
@@ -924,7 +943,9 @@ class TestApplicationTransportPipelines:
             view,
             plugin_manager=manager,
             session_runner=runner,
-            listener_factory=lambda host, port: listener,
+            transport_listener=listener,
+            launcher_renderer=core.LauncherRenderer(view),
+            input_source=testing.DummyInputSource(),
         )
 
         fs = contract.PluginFilesystem.from_root(tmp_path)
@@ -935,7 +956,7 @@ class TestApplicationTransportPipelines:
             options=contract.ParsedArguments(),
             options_type=contract.ParsedArguments,
             filesystem=fs,
-            transport_layers=(),
+            transport_layer=config.TransportLayer.TCP,
         )
 
         app.run(plugin_config)
@@ -943,8 +964,8 @@ class TestApplicationTransportPipelines:
         assert len(dummy_runtime.received_transports) == 1
         assert isinstance(dummy_runtime.received_transports[0], testing.MemoryTransport)
 
-    def test_application_run__single_transport_layer__wraps_accepted_transport(self, tmp_path: Path) -> None:
-        """Application.run wraps the accepted transport with the configured transport layer."""
+    def test_application_run__xor_transport_layer__wraps_accepted_transport(self, tmp_path: Path) -> None:
+        """Application.run wraps the accepted transport with XorTransport when XOR is selected."""
 
         dummy_conn = testing.DummyConnection()
         dummy_runtime = testing.DummyPluginRuntime(connection_to_return=dummy_conn)
@@ -965,7 +986,9 @@ class TestApplicationTransportPipelines:
             view,
             plugin_manager=manager,
             session_runner=runner,
-            listener_factory=lambda host, port: listener,
+            transport_listener=listener,
+            launcher_renderer=core.LauncherRenderer(view),
+            input_source=testing.DummyInputSource(),
         )
 
         fs = contract.PluginFilesystem.from_root(tmp_path)
@@ -976,7 +999,7 @@ class TestApplicationTransportPipelines:
             options=contract.ParsedArguments(),
             options_type=contract.ParsedArguments,
             filesystem=fs,
-            transport_layers=("xor",),
+            transport_layer=config.TransportLayer.XOR,
         )
 
         app.run(plugin_config)
@@ -985,48 +1008,3 @@ class TestApplicationTransportPipelines:
         received = dummy_runtime.received_transports[0]
         assert isinstance(received, contract.ITransportLayer)
         assert isinstance(received.underlying, testing.MemoryTransport)
-
-    def test_application_run__multiple_stacked_layers__wraps_transports_in_order(self, tmp_path: Path) -> None:
-        """Application.run stacks multiple transport layers in order."""
-
-        dummy_conn = testing.DummyConnection()
-        dummy_runtime = testing.DummyPluginRuntime(connection_to_return=dummy_conn)
-        testing.DummyPlugin.reset()
-        testing.DummyPlugin.runtime_instance = dummy_runtime
-
-        manager = core.PluginManager()
-        manager.register(testing.DummyPlugin)
-
-        router = core.Router()
-        view = testing.DummyView()
-        runner = testing.DummySessionRunner()
-        listener = testing.MemoryTransportListener()
-        _ = listener.create_client()
-
-        app = core.Application(
-            router,
-            view,
-            plugin_manager=manager,
-            session_runner=runner,
-            listener_factory=lambda host, port: listener,
-        )
-
-        fs = contract.PluginFilesystem.from_root(tmp_path)
-        plugin_config = contract.PluginConfig(
-            kind=testing.DummyPlugin.name,
-            host="127.0.0.1",
-            port=9000,
-            options=contract.ParsedArguments(),
-            options_type=contract.ParsedArguments,
-            filesystem=fs,
-            transport_layers=("xor", "xor"),
-        )
-
-        app.run(plugin_config)
-
-        assert len(dummy_runtime.received_transports) == 1
-        outer = dummy_runtime.received_transports[0]
-        assert isinstance(outer, contract.ITransportLayer)
-        inner = outer.underlying
-        assert isinstance(inner, contract.ITransportLayer)
-        assert isinstance(inner.underlying, testing.MemoryTransport)

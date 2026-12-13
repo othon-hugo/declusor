@@ -23,10 +23,12 @@ class DummyValidPlugin(contract.IPluginExtension[DummyValidConfig]):
 
     @classmethod
     def configure_parser(cls, parser: contract.IArgumentParser, /) -> None:
-        pass
+        """Register no extra parser flags."""
 
     @classmethod
     def extract_options(cls, raw: Mapping[str, object], /) -> DummyValidConfig:
+        """Return empty DummyValidConfig."""
+
         return DummyValidConfig()
 
     @classmethod
@@ -39,12 +41,14 @@ class DummyValidPlugin(contract.IPluginExtension[DummyValidConfig]):
         filesystem: contract.PluginFilesystem | None = None,
         mode: config.ExecutionMode = config.DEFAULT_EXECUTION_MODE,
     ) -> contract.PluginConfig[DummyValidConfig]:
+        """Build PluginConfig with default dummy filesystem."""
+
         dummy_fs = contract.PluginFilesystem(
             root=Path("."),
             assets=Path("."),
             launchers=Path("."),
             modules=Path("."),
-            helpers=Path("."),
+            libraries=Path("."),
         )
 
         return contract.PluginConfig(
@@ -59,10 +63,12 @@ class DummyValidPlugin(contract.IPluginExtension[DummyValidConfig]):
 
     @classmethod
     def validate(cls, plugin_config: contract.PluginConfig[DummyValidConfig], /) -> None:
-        pass
+        """Accept any valid PluginConfig."""
 
     @classmethod
     def build_runtime(cls, plugin_config: contract.PluginConfig[DummyValidConfig], /) -> contract.IPluginRuntime:
+        """Return a DummyPluginRuntime."""
+
         return testing.DummyPluginRuntime()
 
 
@@ -82,11 +88,15 @@ class DummyEntryPoint:
     """Typed test double simulating an importlib.metadata.EntryPoint."""
 
     def __init__(self, name: str, plugin_cls: contract.PluginExtensionType, load_error: Exception | None = None) -> None:
+        """Initialize the entry point double with target class or optional load error."""
+
         self.name = name
         self._plugin_cls = plugin_cls
         self._load_error = load_error
 
     def load(self) -> contract.PluginExtensionType:
+        """Return the configured plugin class or raise load_error."""
+
         if self._load_error is not None:
             raise self._load_error
         return self._plugin_cls

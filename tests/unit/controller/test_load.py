@@ -117,24 +117,21 @@ class TestLoadController:
         with pytest.raises(config.InvalidOperation, match="Module missing from repository"):
             load_module.call_load(test_session, req)
 
-    def test_call_load__unconfigured_file_store__raises_command_error(
+    def test_call_load__unconfigured_file_store__rejected_by_session_context(
         self,
         dummy_connection: testing.DummyConnection,
         dummy_view: testing.DummyView,
         dummy_input_source: testing.DummyInputSource,
     ) -> None:
-        """call_load raises CommandError when the session has no configured plugin file store."""
+        """SessionContext fails fast when plugin_processor is None."""
 
-        session_without_store = contract.SessionContext(
-            connection=dummy_connection,
-            view=dummy_view,
-            input_source=dummy_input_source,
-            plugin_processor=cast(contract.IPluginProcessor, None),
-        )
-        req = testing.create_dummy_controller_request("discovery/sysinfo", load_module.LoadArguments)
-
-        with pytest.raises(config.CommandError, match="Client file store is not configured"):
-            load_module.call_load(session_without_store, req)
+        with pytest.raises(TypeError, match="plugin_processor"):
+            contract.SessionContext(
+                connection=dummy_connection,
+                view=dummy_view,
+                input_source=dummy_input_source,
+                plugin_processor=cast(contract.IPluginProcessor, None),
+            )
 
     def test_call_load__unrendered_operation_payload__raises_invalid_operation(
         self,

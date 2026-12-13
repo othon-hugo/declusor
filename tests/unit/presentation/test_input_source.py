@@ -12,11 +12,15 @@ class RecordingReader:
     """Deterministic reader double recording presented prompts and returning configured responses."""
 
     def __init__(self, responses: list[str] | None = None) -> None:
+        """Initialize with optional pre-configured response strings."""
+
         self.responses: list[str] = list(responses) if responses is not None else []
         self.prompts: list[str] = []
         self._index: int = 0
 
     def __call__(self, prompt: str) -> str:
+        """Record prompt and return the next configured response."""
+
         self.prompts.append(prompt)
 
         if self._index < len(self.responses):

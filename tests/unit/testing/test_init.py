@@ -40,13 +40,14 @@ class TestTestingExports:
             "PluginConformanceTestSuite",
             "assert_conforms_to_client_plugin",
             "create_dummy_controller_request",
+            "create_dummy_filesystem",
             "create_dummy_plugin_config",
             "create_memory_transport_pair",
             "create_test_session",
             "pytest_plugin",
         ]
         assert sorted(testing.__all__) == sorted(expected)
-        assert len(testing.__all__) == 27
+        assert len(testing.__all__) == 28
 
     def test_reexports_identity(self) -> None:
         """Verify re-exported types and functions match their origin implementations."""

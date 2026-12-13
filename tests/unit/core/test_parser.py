@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from declusor import config, contract, core, testing, transport
+from declusor import config, contract, core, testing
 
 
 class DummyPathConfig(contract.ParsedArguments, total=False):
@@ -27,10 +27,12 @@ class DummyPathClientPlugin(contract.IPluginExtension[DummyPathConfig]):
 
     @classmethod
     def configure_parser(cls, parser: contract.IArgumentParser, /) -> None:
-        pass
+        """Register no extra parser flags."""
 
     @classmethod
     def extract_options(cls, raw: Mapping[str, object], /) -> DummyPathConfig:
+        """Return empty DummyPathConfig."""
+
         return DummyPathConfig()
 
     @classmethod
@@ -43,6 +45,8 @@ class DummyPathClientPlugin(contract.IPluginExtension[DummyPathConfig]):
         filesystem: contract.PluginFilesystem | None = None,
         mode: config.ExecutionMode = config.DEFAULT_EXECUTION_MODE,
     ) -> contract.PluginConfig[DummyPathConfig]:
+        """Build PluginConfig populating launcher_path from filesystem."""
+
         assert filesystem is not None
 
         launcher = filesystem.launchers / "client.sh"
@@ -60,10 +64,12 @@ class DummyPathClientPlugin(contract.IPluginExtension[DummyPathConfig]):
 
     @classmethod
     def validate(cls, plugin_config: contract.PluginConfig[DummyPathConfig], /) -> None:
-        pass
+        """Accept any valid PluginConfig."""
 
     @classmethod
     def build_runtime(cls, plugin_config: contract.PluginConfig[DummyPathConfig], /) -> contract.IPluginRuntime:
+        """Return a DummyPluginRuntime."""
+
         return testing.DummyPluginRuntime()
 
 
@@ -117,7 +123,8 @@ class TestDeclusorParserLifecycle:
         assert plugin_config.kind == testing.DummyPlugin.name
         assert plugin_config.filesystem is not None
         assert plugin_config.filesystem.root == tmp_path.resolve()
-        assert parser in testing.DummyPlugin.configured_parsers
+        assert len(testing.DummyPlugin.configured_parsers) == 1
+        assert isinstance(testing.DummyPlugin.configured_parsers[0], core.DeclusorParser)
 
     def test_parse__missing_host_or_port__raises_parser_error(self) -> None:
         """Omitting required positional host or port arguments raises ParserError."""
@@ -220,7 +227,7 @@ class DropinPlugin(contract.IPluginExtension[DropinConfig]):
             assets=Path("."),
             launchers=Path("."),
             modules=Path("."),
-            helpers=Path("."),
+            libraries=Path("."),
         )
         return contract.PluginConfig(
             kind=cls.name,
@@ -299,7 +306,7 @@ class DropinPlugin(contract.IPluginExtension[DropinConfig]):
                     assets=Path("."),
                     launchers=Path("."),
                     modules=Path("."),
-                    helpers=Path("."),
+                    libraries=Path("."),
                 )
                 return contract.PluginConfig(
                     kind=cls.name,
@@ -950,11 +957,11 @@ class TestDeclusorParserTimeout:
             parser.parse(manager, ["127.0.0.1", "9000", "-p", testing.DummyPlugin.name, "-t", "not_a_number"])
 
 
-class TestDeclusorParserTransportLayers:
-    """Tests verifying repeatable transport layer option parsing in DeclusorParser."""
+class TestDeclusorParserTransportLayer:
+    """Tests verifying single transport layer option parsing in DeclusorParser."""
 
-    def test_parse__default_transport_layers__is_empty_tuple(self) -> None:
-        """Default transport_layers is an empty tuple."""
+    def test_parse__default_transport_layer__is_tcp(self) -> None:
+        """Default transport_layer is config.DEFAULT_TRANSPORT_LAYER (TCP)."""
 
         testing.DummyPlugin.reset()
         manager = core.PluginManager()
@@ -963,10 +970,10 @@ class TestDeclusorParserTransportLayers:
         parser = core.DeclusorParser(name="test_app")
         plugin_config = parser.parse(manager, ["127.0.0.1", "9000", "-p", testing.DummyPlugin.name])
 
-        assert plugin_config.transport_layers == ()
+        assert plugin_config.transport_layer is config.TransportLayer.TCP
 
-    def test_parse__single_transport_layer__records_layer_in_tuple(self) -> None:
-        """Single --transport-layer flag populates a single-element tuple."""
+    def test_parse__xor_transport_layer__records_xor_enum(self) -> None:
+        """--transport-layer xor resolves to config.TransportLayer.XOR."""
 
         testing.DummyPlugin.reset()
         manager = core.PluginManager()
@@ -978,10 +985,10 @@ class TestDeclusorParserTransportLayers:
             ["127.0.0.1", "9000", "-p", testing.DummyPlugin.name, "--transport-layer", "xor"],
         )
 
-        assert plugin_config.transport_layers == ("xor",)
+        assert plugin_config.transport_layer is config.TransportLayer.XOR
 
-    def test_parse__multiple_transport_layers__preserves_sequence_order(self) -> None:
-        """Repeatable --transport-layer flags accumulate in order."""
+    def test_parse__hmac_transport_layer__records_hmac_enum(self) -> None:
+        """-L hmac resolves to config.TransportLayer.HMAC."""
 
         testing.DummyPlugin.reset()
         manager = core.PluginManager()
@@ -990,19 +997,10 @@ class TestDeclusorParserTransportLayers:
         parser = core.DeclusorParser(name="test_app")
         plugin_config = parser.parse(
             manager,
-            [
-                "127.0.0.1",
-                "9000",
-                "-p",
-                testing.DummyPlugin.name,
-                "--transport-layer",
-                "xor",
-                "--transport-layer",
-                "xor",
-            ],
+            ["127.0.0.1", "9000", "-p", testing.DummyPlugin.name, "-L", "hmac"],
         )
 
-        assert plugin_config.transport_layers == ("xor", "xor")
+        assert plugin_config.transport_layer is config.TransportLayer.HMAC
 
     def test_parse__invalid_transport_layer__raises_parser_error_with_choices(self) -> None:
         """Supplying an unknown transport layer raises ParserError listing valid options."""
@@ -1013,68 +1011,10 @@ class TestDeclusorParserTransportLayers:
 
         parser = core.DeclusorParser(name="test_app")
 
-        with pytest.raises(config.ParserError, match="invalid choice: 'unknown'"):
+        with pytest.raises(config.ParserError, match="invalid TransportLayer value: 'unknown'"):
             parser.parse(
                 manager,
                 ["127.0.0.1", "9000", "-p", testing.DummyPlugin.name, "--transport-layer", "unknown"],
-            )
-
-    def test_parse__custom_transport_registry__validates_against_injected_registry(self) -> None:
-        """Parser validates transport layers against custom injected TransportLayerRegistry."""
-
-        testing.DummyPlugin.reset()
-        manager = core.PluginManager()
-        manager.register(testing.DummyPlugin)
-
-        custom_registry = transport.TransportLayerRegistry()
-
-        class CustomLayer(contract.ITransportLayer):
-            def __init__(self, transport: contract.ITransport) -> None:
-                self._transport = transport
-
-            @property
-            def underlying(self) -> contract.ITransport:
-                return self._transport
-
-            def read(self, buffer_size: int = 1024, /) -> bytes:
-                return b""
-
-            def write(self, data: bytes, /) -> None:
-                pass
-
-            def close(self) -> None:
-                pass
-
-        custom_registry.register("custom", lambda transport: CustomLayer(transport))
-
-        parser = core.DeclusorParser(name="test_app")
-        plugin_config = parser.parse(
-            manager,
-            ["127.0.0.1", "9000", "-p", testing.DummyPlugin.name, "--transport-layer", "custom"],
-            transport_registry=custom_registry,
-        )
-
-        assert plugin_config.transport_layers == ("custom",)
-
-    def test_parse__unsupported_transport_layer_for_plugin__raises_parser_error(self) -> None:
-        """Transport layer supported by registry but unsupported by plugin raises ParserError."""
-
-        class UnsupportedPlugin(testing.DummyPlugin):
-            name = "unsupported_plugin"
-            supported_transport_layers = frozenset()
-
-        manager = core.PluginManager()
-        manager.register(UnsupportedPlugin)
-
-        parser = core.DeclusorParser(name="test_app")
-
-        with pytest.raises(
-            config.ParserError,
-            match=r"Plugin 'unsupported_plugin' does not support transport layer 'xor'\. Supported: none",
-        ):
-            parser.parse(
-                manager,
-                ["127.0.0.1", "9000", "-p", "unsupported_plugin", "--transport-layer", "xor"],
             )
 
 
@@ -1096,4 +1036,4 @@ class TestDeclusorNamespace:
         assert ns.timeout is None
         assert ns.assets_dir is None
         assert ns.plugin_dir is None
-        assert ns.transport_layers is None
+        assert ns.transport_layer == config.DEFAULT_TRANSPORT_LAYER.value

@@ -31,12 +31,12 @@ class TestPluginFilesystem:
         assert fs.assets == assets_dir.resolve()
         assert fs.launchers == assets_dir.resolve() / "launchers"
         assert fs.modules == assets_dir.resolve() / "modules"
-        assert fs.helpers == assets_dir.resolve() / "helpers"
+        assert fs.libraries == assets_dir.resolve() / "libraries"
         assert fs.root.is_absolute()
         assert fs.assets.is_absolute()
         assert fs.launchers.is_absolute()
         assert fs.modules.is_absolute()
-        assert fs.helpers.is_absolute()
+        assert fs.libraries.is_absolute()
 
     def test_plugin_filesystem_from_root__without_nested_assets_directory__falls_back_to_root(self, tmp_path: Path) -> None:
         """Verify PluginFilesystem falls back to root directory directly when assets/ is absent."""
@@ -47,7 +47,7 @@ class TestPluginFilesystem:
         assert fs.assets == tmp_path.resolve()
         assert fs.launchers == tmp_path.resolve() / "launchers"
         assert fs.modules == tmp_path.resolve() / "modules"
-        assert fs.helpers == tmp_path.resolve() / "helpers"
+        assert fs.libraries == tmp_path.resolve() / "libraries"
 
     def test_plugin_filesystem_from_root__nonexistent_root_path__raises_plugin_validation_error(self, tmp_path: Path) -> None:
         """Verify PluginFilesystem raises PluginValidationError when target directory does not exist."""
