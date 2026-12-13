@@ -8,7 +8,7 @@ Reference guides for the protocol and runtime concepts used by Declusor.
 - [Execution Modes](guides/execution-mode.md): interfaces exposed by the session engine.
 - [Framing Modes](guides/framing-mode.md): boundaries and wire formats for command responses.
 - [Launcher Delivery](guides/launcher-delivery.md): staged, stageless, and output delivery options.
-- [Plugin Assets](guides/plugin-asset.md): target-side launchers, ACL helper libraries, and module hierarchies.
+- [Plugin Assets](guides/plugin-asset.md): target-side launchers, ACL standard libraries, and module hierarchies.
 - [Transport Layers](guides/transport-layer.md): composable obfuscation, authentication, and encryption layers.
 
 ## Status Vocabulary

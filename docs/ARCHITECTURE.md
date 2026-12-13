@@ -15,7 +15,7 @@ It emphasizes modularity, separation of concerns, and strict dependency inversio
 ### Autonomous Plugin Self-Contention
 
 - Plugins are fully autonomous packages maintained in independent source trees with individual packaging manifests, assets, and test suites.
-- Each plugin encapsulates its own transport implementation, protocol profile, and bundled client assets (stagers, helpers, and payloads).
+- Each plugin encapsulates its own transport implementation, protocol profile, and bundled client assets (stagers, libraries, and payloads).
 - Core framework code and host unit tests never import concrete plugin packages directly. All coupling is mediated through domain contracts and discovery mechanisms.
 
 ### Multi-Tier Dynamic Discovery & Validation Barriers
@@ -31,10 +31,10 @@ It emphasizes modularity, separation of concerns, and strict dependency inversio
 - Application controllers return explicit lifecycle signals (`CONTINUE`, `TERMINATE`) wrapped in structured result objects.
 - Normal control flow is never driven by exceptions; domain exceptions represent exceptional errors and propagate to central handlers for deterministic reporting and process exit codes.
 
-### Dynamic Signature Introspection
+### Explicit Fail-Fast Dependency Injection
 
-- Application and transport factories dynamically inspect parameter signatures via `inspect.signature` rather than relying on fragile exception-catching.
-- This allows flexible dependency injection (e.g. `listener_factory`, `launcher_renderer`) while propagating genuine internal errors transparently.
+- `Application` and bootstrap factories (`create_terminal_application`) require explicit, non-`None` dependencies (`transport_listener`, `launcher_renderer`, `router`, `view`, `input_source`, `session_runner`).
+- Concrete defaults are wired exclusively in `declusor.main.run()`, keeping lower layers deterministic and trivially testable.
 
 ### Dual-Channel Stream Isolation
 
@@ -80,13 +80,13 @@ main (Composition Root)
 - **Infrastructure & Transport**
   - **`core`**: Infrastructure services (`DeclusorParser`, `Router`, `PluginManager`, `LauncherRenderer`, `Application`).
     - _Depends on_: `contract`, `transport`, `util`, `config`
-  - **`transport`**: Physical network byte-stream channels (`SocketTransport`, `TcpListener`) and composable decorators (`XorTransport`, `TransportPipeline`).
+  - **`transport`**: Physical network byte-stream channels (`SocketTransport`, `TcpListener`) and selectable transport layers (`XorTransport`, `HmacTransport`, `wrap_transport`).
     - _Depends on_: `contract`, `util`, `config`
 - **Domain**
   - **`contract`**: Pure domain interfaces (`@abstractmethod`), protocol state machines (`IConnection`), stream contracts (`ITransport`, `ITransportListener`), and session coordinator (`SessionContext`).
     - _Depends on_: `config` (zero dependencies on `util` or implementation layers)
 - **Foundations**
-  - **`util`**: Pure, stateless helpers (encoding, network, concurrency, security, storage) using generic `TypeVar` signatures.
+  - **`util`**: Pure, stateless helpers (encoding, concurrency, security, storage, parsing) using generic `TypeVar` signatures.
     - _Depends on_: `config`
   - **`config`**: Foundation base centralizing domain exceptions (`DeclusorException`), operational enums (`OperationCode`, `ConnectionState`), settings, and paths.
     - _Depends on_: Standard library strictly (zero internal dependencies)
@@ -117,7 +117,7 @@ main (Composition Root)
 ### Foundations (`config`, `util`)
 
 - **Configuration Base (`config`)**: Sits at the root of the dependency tree with zero internal dependencies. Centralizes domain exceptions, operational enums, and base filesystem paths.
-- **Stateless Primitives (`util`)**: Provides pure, defensive helpers for encoding, hashing, path sandboxing, cooperative thread pooling, socket listeners, and file storage validation. Uses structural generics to avoid importing domain contracts.
+- **Stateless Primitives (`util`)**: Provides pure, defensive helpers for encoding, hashing, path sandboxing, cooperative thread pooling, and file storage validation. Uses structural generics to avoid importing domain contracts.
 
 ### Domain (`contract`)
 
@@ -146,7 +146,7 @@ main (Composition Root)
 
 ### Ecosystem & Verification (`plugins`, `testing`)
 
-- **Autonomous Transport Plugins (`plugins`)**: Self-contained packages implementing domain contracts, providing dedicated launchers, helpers, on-demand modules, and colocated test suites.
+- **Autonomous Transport Plugins (`plugins`)**: Self-contained packages implementing domain contracts, providing dedicated launchers, libraries, on-demand modules, and colocated test suites.
 - **Public Testing SDK (`testing`)**: Supplies mock-free, deterministic doubles (`MemoryTransport`, `DummyTransport`, `DummyView`, `DummyConnection`, etc.) for all domain abstractions and provides reusable test suites (`PluginConformanceTestSuite`) that verify plugins against host contract requirements.
 
 ## Extensible Plugin Ecosystem
@@ -159,15 +159,15 @@ Plugins follow a standard source layout:
 
 - **Package Manifest (`pyproject.toml`)**: Standalone configuration declaring package metadata, dependencies, and entry-point registration.
 - **Source Tree (`src/declusor_<plugin_name>`)**: Implements the plugin contract, runtime adapter, transport state machine, protocol profile, and asset file store.
-- **Bundled Assets (`assets/{launchers,helpers,modules}`)**: Embedded launchers (stagers), initialization libraries (helpers), and on-demand payloads (modules).
+- **Bundled Assets (`assets/{launchers,libraries,modules}`)**: Embedded launchers (stagers), initialization libraries, and on-demand payloads (modules).
 - **Test Suite (`tests/`)**: Dedicated unit and conformance tests isolated within the plugin directory.
 
 ### Asset Overlay Architecture
 
-Plugins bundle default assets within their own directories. Operators can overlay custom stagers, helpers, or modular payloads at runtime without modifying plugin source code:
+Plugins bundle default assets within their own directories. Operators can overlay custom stagers, libraries, or modular payloads at runtime without modifying plugin source code:
 
 1. **Launchers (`assets/launchers`)**: One-line stager scripts rendered dynamically with connection host, port, and security tokens.
-2. **Helpers (`assets/helpers`)**: Library scripts concatenated and evaluated in-memory during session initialization.
+2. **Libraries (`assets/libraries`)**: Standard library scripts concatenated and evaluated in-memory during session initialization.
 3. **Modules (`assets/modules`)**: On-demand operational scripts loaded dynamically during post-exploitation.
 
 ## Single-Socket Stager Micro-Framework
@@ -209,7 +209,7 @@ flowchart TD
     CheckStaged -- Yes --> PushStage1["Transmit Stage 1 Client Script over same TCP Socket"]
     PushStage1 --> EvalStage1["Target reads FD 3 & Evaluates Stage 1 In-Memory"]
     EvalStage1 --> Handshake
-    CheckStaged -- No --> Handshake["Negotiate Session Handshake & Push Helpers"]
+    CheckStaged -- No --> Handshake["Negotiate Session Handshake & Push Libraries"]
 
     Handshake --> AckCheck{"Target ACK Valid?"}
     AckCheck -- No --> DropConn["Close Transport & Terminate"]
@@ -254,7 +254,7 @@ sequenceDiagram
         Remote->>Remote: Evaluate Stage 1 in-memory (reusing open socket)
     end
     Main->>Plugin: runtime.create_connection(transport)
-    Plugin->>Remote: Initialize session & negotiate helpers (via transport)
+    Plugin->>Remote: Initialize session & negotiate libraries (via transport)
     Remote-->>Plugin: Acknowledge handshake (ACK sentinel)
     Main->>View: Start interactive REPL with SessionContext
 

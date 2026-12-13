@@ -1,18 +1,18 @@
 # App Package
 
-The **app** package provides concrete application implementations and target flavors for Declusor.
+The **app** package provides concrete application bootstrap factories for Declusor target flavors.
 
 > [!NOTE]
-> Base application lifecycle and protocol interfaces live in `core.application`. Dedicated application flavors (such as terminal REPL or future API/MCP targets) are encapsulated within this package.
+> Base application lifecycle and orchestration live in `core.application`. Production defaults for runtime collaborators are composed exclusively at the `declusor.main` composition root.
 
 ## Modules
 
-| Module     | Responsibility                                                                    |
-| ---------- | --------------------------------------------------------------------------------- |
-| `terminal` | Specialized interactive terminal application, prompt runner wiring, and factories |
+| Module     | Responsibility                                                                        |
+| ---------- | ------------------------------------------------------------------------------------- |
+| `terminal` | Interactive terminal application bootstrap factory (`create_terminal_application`)    |
 
 ## Design Principles
 
-1. **Concrete Target Isolation**: encapsulates specific runtime presentation and input dependencies away from generic core services.
-2. **Pre-Wired Bootstrap & Orchestration**: provides ergonomic factory function (`create_terminal_application`) with sensible defaults, automated plugin discovery, and comprehensive dependency injection for headless test and agent orchestration.
-3. **Extensible Topology**: designed for modular growth where new application targets (e.g. MCP, headless scripts, API daemons) can be introduced as sibling modules without modifying existing application workflows.
+1. **Concrete Target Isolation**: encapsulates target-specific bootstrap wiring away from generic core services.
+2. **Explicit Fail-Fast Dependency Injection**: `create_terminal_application` requires explicit, non-`None` collaborators (`router`, `view`, `input_source`, `session_runner`, `plugin_manager`, `launcher_renderer`, `transport_listener`) rather than hiding implicit defaults.
+3. **Extensible Topology**: designed for modular growth where new application targets (e.g. headless scripts, API daemons) can be introduced as sibling modules without modifying existing workflows.

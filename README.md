@@ -67,7 +67,7 @@ When an operator launches Declusor, the entire engagement workflow is automated:
 In other words, Declusor handles the operational details around the session rather than leaving them to the operator:
 
 1. Starts the listener and immediately displays ready-to-inject launcher commands for the target environment.
-2. Upon connection, the framework verifies the remote transport, transmits helper libraries in-memory, and negotiates framed communication with sentinel ACKs to prevent socket desynchronization.
+2. Upon connection, the framework verifies the remote transport, transmits standard libraries in-memory, and negotiates framed communication with sentinel ACKs to prevent socket desynchronization.
 3. Provides full command recall (`Up`/`Down`), history search (`Ctrl+R`), and tab-completion for remote executables and local paths.
 4. Modules and post-exploitation scripts are staged directly into remote process memory, eliminating temporary files in `/tmp` and minimizing disk forensics.
 
@@ -213,7 +213,7 @@ curl -s -X POST https://target.example/api/diagnostics/ping \
 - **Stream Fragmentation Immunity**: Egress and ingress cursors are tracked independently across stream decorators, guaranteeing that arbitrary TCP packet segmentation never desynchronizes obfuscated or encrypted channels.
 - **Three-Tier Dynamic Plugin Discovery**: Discovers transport plugins across repository built-ins, installed distribution packages (PEP 621 entry points), and drop-in operator directories (`--plugin-dir`).
 - **Decoupled Transport Protocols & Agents**: Bundles native Linux `/dev/tcp` (`shell_socket`) and in-memory Python (`py_socket`) clients with zero hardcoded dependencies on the core orchestration engine.
-- **Contract-First Interface Isolation**: Enforces strict domain contracts (`IPluginExtension`, `IPluginRuntime`, `IConnection`, `ITransport`) with isolated asset overlays for launchers, initialization helpers, and payloads.
+- **Contract-First Interface Isolation**: Enforces strict domain contracts (`IPluginExtension`, `IPluginRuntime`, `IConnection`, `ITransport`) with isolated asset overlays for launchers, initialization libraries, and payloads.
 - **Deterministic Conformance Test Suite**: Equips plugin authors with `PluginConformanceTestSuite` and typed test doubles (`MemoryTransport`, `DummyTransport`) to verify full contract compliance in milliseconds without brittle mocks or network port binding.
 
 ## Getting Started
@@ -269,7 +269,7 @@ plugins/<plugin_name>/
 │   └── connection.py             # Implements IConnection and IOperationRenderer
 ├── assets/                       # Bundled stagers and operational payloads
 │   ├── launchers/                # Client bootstrap templates (e.g. client.sh, client.py)
-│   ├── helpers/                  # In-memory initialization libraries (sent during handshake)
+│   ├── libraries/                # In-memory initialization libraries (sent during handshake)
 │   └── modules/                  # On-demand capability modules organized by category
 └── tests/                        # Dedicated unit & contract conformance test suite
     └── test_conformance.py       # Inherits from PluginConformanceTestSuite
@@ -292,19 +292,19 @@ Declusor adheres to strict **Clean Architecture** and **Dependency Inversion** p
 - **Downward Dependency Hierarchy**: Dependencies flow inward from composition roots (`main`, `app`) through application and infrastructure packages to foundational primitives (`config`, `util`), with pure domain contracts (`contract`) decoupled from concrete plugins.
 - **Deterministic Contract-First Design**: Pure domain contracts with zero reflection probing (`hasattr`/`getattr`) or duck-typing. Dynamic plugin and route registries validate interface satisfaction through rigid validation barriers before registration.
 - **Single-Socket Stager Bootstrap**: Stage 0 micro-stagers reuse the established TCP connection to stream and execute Stage 1 payloads in-memory, avoiding secondary network drops or reconnect delays.
-- **Dynamic Signature Introspection**: Application and transport factories dynamically inspect parameter signatures via `inspect.signature`, enabling flexible headless dependency injection (`listener_factory`, `launcher_renderer`) without fragile exception-catching.
+- **Explicit Fail-Fast Dependency Injection**: `Application` and `create_terminal_application` require explicit dependencies (`transport_listener`, `launcher_renderer`, `router`, `view`, `input_source`, `session_runner`), with defaults composed solely at the `main` composition root.
 - **Dual-Channel Stream Isolation**: Physical separation of raw binary payloads (`sys.stdout.buffer`) from formatted console output (`sys.stdout`) guarantees zero stream corruption or terminal bleeding.
-- **Pluggable & Composable Transports**: The transport layer (`declusor.transport`) isolates physical network mechanics behind `ITransport` and `ITransportListener`, supporting composable decorator pipelines (e.g. XOR obfuscation) without touching session logic.
+- **Selectable Transport Layers**: The transport layer (`declusor.transport`) isolates physical network mechanics behind `ITransport` and `ITransportListener`, supporting user-selected transport layers (`tcp`, `xor`, `hmac`) via `wrap_transport` without touching session logic.
 - **Fail-Fast Invariants**: Immutable Command DTOs validate parameters at the boundary, preventing invalid operations from propagating into transports.
 - **Deterministic Flow Control**: Controllers return explicit lifecycle signals (`CONTINUE`, `TERMINATE`) rather than relying on control-flow exceptions.
 - **Deterministic Test Boundaries**: Component tests use in-memory doubles; focused socket-adapter and native-client workflows use loopback connections with deterministic teardown.
 - **Memory-Isolated Verification**: Unit, application E2E, and plugin suites run in isolated processes via `make test TARGET=declusor` and `make test TARGET=plugins`, under the configured Mypy strict profile.
 
-Read the complete architectural specification in [ARCHITECTURE.md](ARCHITECTURE.md).
+Read the complete architectural specification in [ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ## Contributing & Quality Gates
 
-Contributions from both humans and autonomous agents are warmly welcomed! Please read our [CONTRIBUTING.md](CONTRIBUTING.md) guide before opening a pull request.
+Contributions from both humans and autonomous agents are warmly welcomed! Please read our [CONTRIBUTING.md](docs/CONTRIBUTING.md) guide before opening a pull request.
 
 All contributions must pass the verification gate with zero warnings or errors:
 

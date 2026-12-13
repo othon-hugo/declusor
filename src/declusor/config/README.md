@@ -15,7 +15,7 @@ The **config** package sits at the base of the dependency hierarchy. It provides
 
 ## Exception Hierarchy
 
-```
+```text
 DeclusorException (Exception)
 ├── ConnectionError
 │   ├── ConnectionClosed
@@ -29,7 +29,6 @@ DeclusorException (Exception)
 │   └── LauncherDeliveryError
 ├── CommandError
 │   └── CommandValidationError
-├── ControllerError
 ├── RouterError
 │   └── DuplicateRouteError
 ├── PromptError

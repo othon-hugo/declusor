@@ -15,8 +15,8 @@ main (Composition Root)
   ├── command (Encapsulated Operations & DTOs)
   ├── presentation (Terminal REPL & Console View)
   └── contract (Domain Interfaces & State Machines)
-        ├── util (Stateless Primitives & Helpers)
         └── config (Constants, Enums, Settings, Exceptions)
+util (Stateless Primitives & Helpers) -> config
 ```
 
 ### Foundations
@@ -26,21 +26,21 @@ main (Composition Root)
    - Centralizes domain exceptions (`DeclusorException`), operational enums (`OperationCode`, `ConnectionState`, `ControllerAction`), paths, and settings.
 2. **`util` (Stateless Primitives & Helpers)**:
    - Depends only on `config` and standard library primitives.
-   - Pure, stateless helpers (encoding, network, concurrency, security, storage) with zero domain knowledge.
+   - Pure, stateless helpers (encoding, concurrency, security, storage, parsing) with zero domain knowledge.
    - Uses generic `TypeVar` annotations instead of importing contracts from higher layers.
 
 ### Domain
 
 3. **`contract` (Domain Interfaces & State Machines)**:
-   - Depends strictly on `config` and `util`.
+   - Depends strictly on `config` and standard library primitives (zero dependency on `util` or higher layers).
    - Pure interfaces (`@abstractmethod`), state machines (`IConnection`), stream contracts (`ITransport`, `ITransportListener`), and session coordinators (`SessionContext`).
    - Zero dependencies on implementation packages (`core`, `transport`, `command`, `controller`, `presentation`, `app`, `main`, or `plugins`).
 
 ### Physical Transport
 
-4. **`transport` (Physical Transports, Listeners & Composable Decorators)**:
+4. **`transport` (Physical Transports, Listeners & Selectable Layers)**:
    - Depends only on `contract`, `util`, and `config`.
-   - Encapsulates physical byte-stream I/O (`SocketTransport`, `TcpListener`) and composable decorators (`XorTransport`, `TransportPipeline`).
+   - Encapsulates physical byte-stream I/O (`SocketTransport`, `TcpListener`) and selectable transport layers (`XorTransport`, `HmacTransport`, `wrap_transport`).
    - Completely isolates OS network mechanics from session-layer protocols.
 
 ### Application
@@ -68,7 +68,7 @@ main (Composition Root)
 
 9. **`app` (Application Flavors & Bootstrap)**:
    - Assembles application targets (e.g. `terminal`) by composing `core`, `transport`, `presentation`, and `controller`.
-   - Exposes clean bootstrap factories (`create_terminal_application`) with fine-grained dependency injection (`listener_factory`, `launcher_renderer`).
+   - Exposes clean bootstrap factories (`create_terminal_application`) with explicit, fail-fast dependency injection (`transport_listener`, `launcher_renderer`, `router`, `view`, `input_source`, `session_runner`, `plugin_manager`). Production defaults are constructed exclusively in `declusor.main`.
 10. **`main` (Composition Root)**:
     - The sole layer aware of all system components.
     - Discovers plugins, wires routers, injects dependencies, and bootstraps application lifecycles.
@@ -83,7 +83,7 @@ main (Composition Root)
 12. **`plugins` (Autonomous Packages)**:
     - Independent, self-contained packages residing in `plugins/<plugin_name>/` outside the core application loop.
     - Strictly implement domain contracts (`IPluginExtension`, `IPluginRuntime`, `IPluginProcessor`, `IOperationRenderer`).
-    - Bundle their own isolated stager templates, helper libraries, and colocated test suites.
+    - Bundle their own isolated stager templates, standard libraries (`assets/libraries/`), and colocated test suites.
 
 ## Development Setup
 
@@ -170,6 +170,19 @@ Each subpackage re-exports its respective domain exceptions from `declusor.confi
 
 When handling or raising layer-specific errors, consumers can import them directly from the relevant package namespace (e.g. `core.ParserError`, `command.CommandError`).
 
+### Module & Public Docstrings (`D100`–`D107`)
+
+Every `.py` file across `src/`, `tests/`, and `tools/` must start with a concise module docstring (`"""..."""`) explaining the module's responsibility. All public packages, classes, functions, methods, and `__init__` definitions must carry Google-style docstrings.
+
+These rules are enforced automatically by Ruff (`D100`, `D101`, `D102`, `D103`, `D104`, `D107` with `convention = "google"` in `pyproject.toml`).
+
+### Explicit Fail-Fast Dependency Injection
+
+Components outside `declusor.main` must never hide implicit default collaborator fallbacks:
+
+- **Prohibited**: Constructing concrete defaults (`Router()`, `TerminalView()`, `TcpListener(...)`, etc.) inside `core` or `app` constructors/factories.
+- **Required**: Accept collaborators explicitly, reject `None` immediately with `TypeError` in `__init__`, and compose production defaults solely inside the `declusor.main` composition root.
+
 ### Class Attribute Docstrings
 
 Every class-level attribute declaration must carry its own explicit docstring placed immediately beneath the attribute statement:
@@ -227,31 +240,28 @@ Every package directory must maintain a `README.md` containing at least:
 - `make check` must pass with zero errors under the configured Mypy strict profile. Explicit `Any`-related exceptions are documented in `pyproject.toml`.
 - Never use untyped `Any` where a generic `TypeVar`, `Protocol`, or explicit union can be defined.
 
-### Dynamic Signature Introspection
-
-When composing or delegating to application, listener, or transport factories that accept optional keyword arguments (such as `listener_factory` or `launcher_renderer`), dynamically inspect the factory's parameters using `inspect.signature`:
-
-```python
-import inspect
-
-# CORRECT: Introspecting factory parameters dynamically
-params = inspect.signature(factory).parameters
-kwargs: dict[str, object] = {}
-if "listener_factory" in params:
-    kwargs["listener_factory"] = custom_listener_factory
-app = factory(transport, **kwargs)
-```
-
-```python
-# FORBIDDEN: Fragile try-except TypeError dispatching
-try:
-    app = factory(transport, listener_factory=custom_listener_factory)
-except TypeError:
-    # Danger: This catches and masks genuine TypeErrors raised INSIDE the factory!
-    app = factory(transport)
-```
-
 ## Testing Guidelines
+
+### 3-Tier Test Pyramid & Pytest Markers
+
+The core test suite under `tests/` is partitioned into three explicit tiers with strict pytest markers (`--strict-markers` in `pyproject.toml`):
+
+- **`tests/unit/` (`unit`)**: Isolated single-module tests using typed doubles from `declusor.testing`.
+- **`tests/integration/` (`integration`)**: Multi-component core wiring (in-memory harnesses and loopback `127.0.0.1:0` TCP transport stacks).
+- **`tests/e2e/` (`e2e`)**: Core CLI entry-point and subprocess black-box tests (`python -m declusor` and `main.run`).
+
+### 1:1 Unit-Test Parity (`src/declusor/` ↔ `tests/unit/`)
+
+Every public package and module under `src/declusor/` must mirror into `tests/unit/` (enforced automatically by `make check-invariants`):
+
+- `src/declusor/<pkg>/__init__.py` → `tests/unit/<pkg>/test_init.py`
+- `src/declusor/<pkg>/<module>.py` → `tests/unit/<pkg>/test_<module>.py` (or `test_<module>_<aspect>.py` when splitting large modules such as `parser.py` or `prompt.py`)
+- Every test file in `tests/unit/` must map back to an existing source module or subpackage — orphaned or misspelled test filenames fail CI.
+
+### Core-vs-Plugin Isolation & Static Test Data (`tests/data/`)
+
+- **Zero Concrete Plugin Imports**: Core `tests/` must never import concrete plugin packages (`declusor_py_socket`, `declusor_shell_socket`). Plugin-specific tests live exclusively under `plugins/<plugin>/tests/`.
+- **Externalized Static Test Data**: Never embed multi-line synthetic Python modules or large fixtures as inline string literals inside test files. Store them as real, Ruff- and Mypy-validated files under `tests/data/` (e.g., `tests/data/plugins/synthetic_plugin/plugin.py`) and load them via the global `tests_data_dir` fixture.
 
 ### Class-Based Test Suite Grouping
 
@@ -272,7 +282,7 @@ class TestTerminalViewOutput:
     def test_view_write__binary_payload__flushes_raw_buffer(self, dummy_view: testing.DummyView) -> None:
         """Ensure raw binary output writes directly to buffer without text transformation."""
 
-        dummy_view.write_binary(b"frame_data\n")
+        dummy_view.write_binary_data(b"frame_data\n")
         assert dummy_view.binary_data == [b"frame_data\n"]
 ```
 
@@ -301,7 +311,9 @@ Executing all 1,300+ tests in a single monolithic `pytest` command process accum
 
 Always execute tests using partitioned sessions:
 
-- `make test TARGET=declusor`: Runs component-level unit and E2E tests in separate processes.
+- `make test TARGET=declusor`: Runs component-level unit, integration (`tests/integration/`), and core CLI E2E (`tests/e2e/`) tests in separate processes.
+- `make check-invariants`: Verifies 1:1 `src/declusor/` ↔ `tests/unit/` parity, zero concrete plugin imports in `tests/`, unidirectional layer import boundaries, class-based test grouping, and package `README.md` module table sync.
+- Static test data (synthetic plugins, multi-line payloads) must live as real files in `tests/data/` rather than inline string literals inside test modules.
 - `make test TARGET=plugins`: Runs autonomous plugin tests in isolated processes.
 - `make test TARGET=all`: Runs all host and plugin test suites.
 - Granular iterative testing: `.venv/bin/pytest tests/unit/<package_name> -v`.
@@ -312,18 +324,7 @@ When testing CLI composition roots (`main(argv)`), always use dual-stream redire
 
 ### Colocated Plugin Tests & Conformance
 
-Native plugin tests live inside `plugins/<plugin_name>/tests/`.
-
-Every client plugin must implement contract conformance tests by inheriting from `testing.PluginConformanceTestSuite`:
-
-```python
-from declusor import testing
-from declusor_my_plugin import MyPlugin
-
-
-class TestMyPluginConformance(testing.PluginConformanceTestSuite):
-    plugin_class = MyPlugin
-```
+Native plugin tests live inside `plugins/<plugin_name>/tests/` and must verify contract compliance by subclassing `testing.PluginConformanceTestSuite` (see [Contract Conformance Testing](#contract-conformance-testing) below).
 
 ## Plugin Authoring Guide
 
@@ -340,7 +341,7 @@ plugins/<plugin_name>/
 │       └── connection.py        # Implements IConnection and IOperationRenderer
 ├── assets/                      # Bundled stagers and libraries
 │   ├── launchers/               # Bootstrap stagers
-│   ├── helpers/                 # Library files sent during session handshake
+│   ├── libraries/               # Standard library files sent during session handshake
 │   └── modules/                 # On-demand discovery/execution modules
 └── tests/                       # Dedicated unit & conformance test suite
     ├── conftest.py
@@ -373,31 +374,85 @@ Every plugin supporting client execution must provide two launcher assets in `as
 Every plugin must implement contract conformance tests by inheriting from `testing.PluginConformanceTestSuite`:
 
 ```python
-from declusor import testing
-from declusor_my_plugin import MyPlugin
+import pytest
+
+from declusor import contract, testing
+from declusor_my_plugin import MyConfig, MyPlugin
 
 
-class TestMyPluginConformance(testing.PluginConformanceTestSuite):
-    plugin_class = MyPlugin
+class TestMyPluginConformance(testing.PluginConformanceTestSuite[MyConfig]):
+    @pytest.fixture
+    def plugin_class(self) -> type[contract.IPluginExtension[MyConfig]]:
+        return MyPlugin
 ```
+
+## Repository Tooling & CI Architecture
+
+### Modular `Makefile` (`tools/make/`)
+
+The root `Makefile` is strictly a pure **includer** (`include tools/make/*.mk`) — never add target recipes or variables directly to it. All build, quality, test, and lab targets are organized by domain under `tools/make/`:
+
+- `tools/make/config.mk` — `.DEFAULT_GOAL`, tooling resolution (`UV`, `EXEC`, `PYTEST_EXEC`, `INVARIANTS_EXEC`), paths, and `TARGET`/`PLUGIN` validation (must always be included first for parse-time `ifeq` evaluation).
+- `tools/make/help.mk` — self-documenting `make help` parser reading `$(MAKEFILE_LIST)`.
+- `tools/make/setup.mk` — `install`, `install-shellcheck`, `package`, `clean`.
+- `tools/make/quality.mk` — `format`, `compile`, `check-invariants`, `lint-markdown`, `check-static`.
+- `tools/make/test.mk` — `test` (`unit` → `integration` → `e2e` and plugin suites).
+- `tools/make/ci.mk` — `check`, `verify-distributions`, `ci`, `ci-fail`.
+- `tools/make/labs.mk` — container lab orchestration (`docker/*/*.mk`).
+
+Each `.mk` file declares its own `.PHONY:` targets locally and documents public targets with `##` comments so `make help` stays up to date automatically.
+
+### Dev-Only Invariant Checker (`tools/scripts/invariants/`)
+
+Repository invariants are enforced by the stdlib-only package `tools/scripts/invariants/` (`PYTHONPATH=tools/scripts python -m invariants`, invoked via `make check-invariants`). It is configured strictly in the development sections of `pyproject.toml` (`[tool.mypy]`, `[tool.pytest.ini_options]`, `[tool.pyright]`) and is never included in `[project.scripts]` or built distributions.
+
+It checks eight invariants automatically:
+1. 1:1 prefix-based unit-test parity (`src/declusor/` ↔ `tests/unit/`).
+2. Zero concrete plugin imports inside core `tests/`.
+3. Unidirectional layer import boundaries across all 10 non-root layers (`config`, `util`, `contract`, `transport`, `command`, `presentation`, `controller`, `core`, `app`, `testing`).
+4. Zero self-package namespace imports (`from declusor import <own_pkg>`).
+5. Zero external runtime dependencies in `pyproject.toml` and `src/declusor/` (outside `testing/`).
+6. Class-based test grouping (no loose top-level `def test_*` functions).
+7. Package `README.md` structure and `## Modules` table coverage.
+8. CI `make`-only rule across all `run:` steps in `.github/workflows/ci.yml`.
+
+### Zero-Dependency Markdown Linter (`tools/scripts/mdlint/`)
+
+Documentation quality is enforced by the stdlib-only package `tools/scripts/mdlint/` (`PYTHONPATH=tools/scripts python -m mdlint`, invoked via `make lint-markdown` and included in `make check-static`). It validates relative file links, fenced code block closure and language tags, top-level H1 headings, and EOF trailing newlines across all tracked `.md` files.
+
+### CI `make`-Only Rule (`.github/workflows/ci.yml`)
+
+Every `run:` step in `.github/workflows/ci.yml` **must** invoke a `make` target (`make install`, `make check-static TARGET=declusor`, `make test TARGET=declusor`, `make verify-distributions`, etc.) — never raw shell or Python commands. This guarantees identical execution locally and in CI.
 
 ## Verification & Quality Gates
 
 Before opening a pull request or submitting code, ensure that all quality gates pass using the project `Makefile`:
 
 ```bash
-# Run the complete verification suite (formatting check, linting, configured Mypy strict profile, and tests)
+# Discover all available Make targets and examples
+make help
+
+# Run the complete verification suite (formatting, lint + docstrings, Mypy strict, compile, invariants, and tests)
 make check
 
-# Run non-test QA checks (formatting, lint, type, and compile)
+# Run non-test QA checks (formatting, lint + docstrings, type, compile, markdown, and repository invariants)
 make check-static
+make check-invariants
+make lint-markdown
 
 # Formatting and verification targets
 make format                             # Automatically format code and apply safe fixes
-make check TARGET=declusor              # Run formatting, lint, type, compile, and test checks
-make check-static TARGET=declusor       # Run formatting, lint, type, and compile checks only
-make test                               # Run all unit, integration, and conformance tests
-make compile                            # Verify bytecode compilation across src, tests, and plugins
+make check TARGET=declusor              # Run static checks, invariants, and unit/integration/e2e tests
+make check-static TARGET=declusor       # Run static checks and invariants only
+make test TARGET=declusor               # Run unit, integration, and e2e test tiers sequentially
+make compile                            # Verify bytecode compilation across src, tests, and tools
+make verify-distributions               # Install built wheels in an isolated venv and verify plugin discovery
+make ci                                 # Run full local CI pipeline (check TARGET=all + package TARGET=all)
+
+# Filter core tests by pytest marker
+.venv/bin/pytest tests -m integration -v
+.venv/bin/pytest tests -m e2e -v
+.venv/bin/pytest tests -m "not e2e" -v
 
 # Plugin verification targets
 make check TARGET=plugins PLUGIN=<plugin_name>  # Full check for a specific plugin
@@ -433,7 +488,7 @@ Commit messages must follow the [Conventional Commits](https://www.conventionalc
 ```
 
 - **Types**: `feat`, `fix`, `refactor`, `test`, `docs`, `chore`
-- **Scopes**: Must align with architectural boundaries: `contract`, `core`, `presentation`, `controller`, `command`, `config`, `util`, `plugins`, `testing`, `main`
+- **Scopes**: Must align with architectural boundaries: `app`, `command`, `config`, `contract`, `controller`, `core`, `main`, `presentation`, `testing`, `transport`, `util`, `plugins`, `tools`, `ci`
 - **Summary**: Concise, imperative, present-tense without trailing periods (e.g. "add", "refactor", "enforce", not "added" or "adds")
 
 #### Examples
@@ -470,8 +525,10 @@ Every pull request submitted to Declusor must adhere to the following principles
 
 Before opening or requesting review on a pull request:
 
-- [ ] `make check` executes cleanly (code formatting, Ruff linting, configured Mypy strict profile, and all tests pass).
-- [ ] New components strictly conform to their layer's dependency and import invariants.
+- [ ] `make check` and `make check-invariants` execute cleanly (formatting, Ruff lint + `D100`–`D107` docstrings, Mypy strict, 1:1 unit-test parity, layer boundaries, and all tests pass).
+- [ ] New components strictly conform to their layer's dependency invariants and explicit fail-fast DI (defaults only in `declusor.main`).
+- [ ] Static test data and synthetic plugins live in `tests/data/` with zero concrete plugin imports in core `tests/`.
+- [ ] Any CI workflow change in `.github/workflows/ci.yml` invokes exclusively `make` targets, and new Make targets live in `tools/make/*.mk`.
 - [ ] Any added or modified plugin passes `PluginConformanceTestSuite`.
 - [ ] Commit history is cleanly rebased against `main` and strictly follows Conventional Commits.
-- [ ] Documentation and inline docstrings (with proper blank line rhythm) are updated.
+- [ ] Documentation, package `README.md` module tables, and inline docstrings (with proper blank line rhythm) are updated.

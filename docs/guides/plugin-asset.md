@@ -10,7 +10,7 @@ Traditional reverse shells treat remote targets as blunt interactive terminals, 
 - **Operator Noise & Leakage**: Unchecked command failures and syntax errors spray stderr back into operator terminals and system log files on the target.
 - **Monolithic Inflexibility**: Packing all capabilities into the initial reverse shell makes payloads huge, noisy, and difficult to deliver through size-constrained vectors.
 
-Declusor solves this by organizing target-side payloads into a structured asset hierarchy (`launchers/`, `helpers/`, and `modules/`) managed by each plugin's `IPluginProcessor` and `PluginFilesystem`.
+Declusor solves this by organizing target-side payloads into a structured asset hierarchy (`launchers/`, `libraries/`, and `modules/`) managed by each plugin's `IPluginProcessor` and `PluginFilesystem`.
 
 ## Asset Directory Layout
 
@@ -21,17 +21,17 @@ flowchart TD
     PluginAssets["Plugin Assets Root\n(plugins/<plugin_name>/assets/)"]
 
     Launchers["launchers/\nInitial Bootstrap Payloads"]
-    Helpers["helpers/\nAnti-Corruption Layer (ACL) & Standard Library"]
+    Libraries["libraries/\nAnti-Corruption Layer (ACL) & Standard Library"]
     Modules["modules/\nOn-Demand Capabilities by Category"]
 
     PluginAssets --> Launchers
-    PluginAssets --> Helpers
+    PluginAssets --> Libraries
     PluginAssets --> Modules
 
     Launchers --> Stager["*_stager.* (Micro-Stager)"]
     Launchers --> Client["*_client.* (Full Framed Client)"]
 
-    Helpers --> Std["std.sh / std.py"]
+    Libraries --> Std["std.sh / std.py"]
 
     Modules --> Discovery["discovery/"]
     Modules --> Collection["collection/"]
@@ -45,7 +45,7 @@ flowchart TD
 | Asset Tier    | Directory    | Execution Timing                     | Purpose & Responsibilities                                                                                             |
 | :------------ | :----------- | :----------------------------------- | :--------------------------------------------------------------------------------------------------------------------- |
 | **Launchers** | `launchers/` | Initial connection bootstrap         | Stage 0 micro-stagers (`*_stager.*`) and standalone framed clients (`*_client.*`) delivered via `--launcher-kind`.     |
-| **Helpers**   | `helpers/`   | Client initialization                | Target standard library (`std.sh`, `std.py`) loaded once at session startup, acting as an Anti-Corruption Layer (ACL). |
+| **Libraries** | `libraries/` | Client initialization                | Target standard library (`std.sh`, `std.py`) loaded once at session startup, acting as an Anti-Corruption Layer (ACL). |
 | **Modules**   | `modules/`   | On-demand (`load <category/module>`) | Domain-specific reconnaissance and task scripts executed in memory via the session runner.                             |
 
 ## Asset Components & Architecture
@@ -57,13 +57,13 @@ Launchers are the entry points to establishing a Declusor session on the target:
 - **Stagers (`*_stager.*`)**: Ultra-compact bootstrap loaders (~85–135 bytes). When executed on the target, the stager connects back over TCP, downloads the full client script from Declusor over the exact same socket, and executes it in memory without spawning secondary network connections.
 - **Clients (`*_client.*`)**: Complete protocol clients implementing framing (e.g., Netstring length-prefixing or raw streams), heartbeat handling, and command evaluation. In staged delivery, the client is streamed automatically by Declusor upon connection; in stageless delivery, it is directly embedded in the initial launcher.
 
-### 2. Helpers (`helpers/`)
+### 2. Libraries (`libraries/`)
 
-The helper library serves as an in-memory **Anti-Corruption Layer (ACL)** on the target machine. Instead of relying on a single hardcoded system binary, helper functions abstract common operations across multi-tool fallback chains:
+The standard library serves as an in-memory **Anti-Corruption Layer (ACL)** on the target machine. Instead of relying on a single hardcoded system binary, library functions abstract common operations across multi-tool fallback chains:
 
 ```mermaid
 flowchart LR
-    Module["Asset Module\n(e.g., stage_encode)"] --> ACL["Helper Function\n(e.g., encode_b64)"]
+    Module["Asset Module\n(e.g., stage_encode)"] --> ACL["Library Function\n(e.g., encode_b64)"]
 
     ACL --> Try1{"Try Native / Built-in"}
     Try1 -- "Available" --> Done["Execute Silently"]
@@ -72,13 +72,13 @@ flowchart LR
     Try2 -- "All Failed" --> Suppress["Silent Fallback\n(Suppress Error & Return Empty)"]
 ```
 
-Key ACL abstractions implemented across `helpers/` files:
+Key ACL abstractions implemented across `libraries/` files:
 
 - **Encoding & Hashing**: `encode_b64`, `decode_b64`, `hash_value`.
 - **Compression & Archiving**: `compress_gzip`, `decompress_gzip`, `archive_dir`, `extract_archive`.
 - **HTTP / Remote Retrieval**: `fetch_url`.
 - **Process & Socket Inspection**: `list_processes`, `list_sockets` .
-- **Silent Error Suppression**: All helper primitives route `stderr` to `/dev/null` so that internal probing failures never pollute the operator's terminal or generate telemetry noise on the target.
+- **Silent Error Suppression**: All library primitives route `stderr` to `/dev/null` so that internal probing failures never pollute the operator's terminal or generate telemetry noise on the target.
 
 ### 3. Modules (`modules/`)
 
@@ -91,7 +91,7 @@ Modules are domain-specific scripts organized into capability directories (`disc
   # Description: Gathers hardware, kernel, distribution, and container indicators.
   # ---
   ```
-- **Helper Integration**: Modules invoke `helpers/` primitives rather than raw shell pipelines. For example, modules use `label "Section"` and `format_perms` to render structured output consistently across targets.
+- **Library Integration**: Modules invoke `libraries/` primitives rather than raw shell pipelines. For example, modules use `label "Section"` and `format_perms` to render structured output consistently across targets.
 - **On-Demand Loading**: In interactive sessions, operators load modules using the built-in `load` command:
   ```bash
   [declusor] load discovery/system_info
@@ -107,8 +107,8 @@ plugin_fs = PluginFilesystem.from_root(plugin_dir)
 
 # Access typed asset subdirectories
 launchers_dir = plugin_fs.launchers  # -> assets/launchers
-helpers_dir   = plugin_fs.helpers    # -> assets/helpers
-modules_dir   = plugin_fs.modules    # -> assets/modules
+libraries_dir = plugin_fs.libraries  # -> assets/libraries
+modules_dir = plugin_fs.modules  # -> assets/modules
 ```
 
 When running in CLI mode, the interactive REPL automatically binds tab completion to the active plugin's `assets/modules/` directory:
@@ -125,7 +125,7 @@ Operators can override the active plugin's built-in asset directory using the `-
 declusor 127.0.0.1 4444 -p shell_socket --assets-dir /opt/custom-assets
 ```
 
-When `--assets-dir` is provided, Declusor replaces the plugin's default asset root, allowing operators to deploy tailored helper libraries or proprietary module sets without modifying the core repository.
+When `--assets-dir` is provided, Declusor replaces the plugin's default asset root, allowing operators to deploy tailored standard libraries or proprietary module sets without modifying the core repository.
 
 ## Asset Verification and Quality Control
 

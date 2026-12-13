@@ -7,10 +7,9 @@ The **main** package serves as the composition root and CLI entry point for the 
 
 ## Modules
 
-| Module     | Responsibility                                                                                     |
-| ---------- | -------------------------------------------------------------------------------------------------- |
-| `main`     | Application composition root, CLI dispatching, execution mode resolution, and process exit mapping |
-| `terminal` | Specialized interactive terminal application bootstrap runner (`run_terminal_app`)                 |
+| Module | Responsibility                                                                                                              |
+| ------ | --------------------------------------------------------------------------------------------------------------------------- |
+| `main` | Application composition root (`run`, `RuntimeDependencies`), CLI dispatching, mode resolution, and process exit code mapping |
 
 ## Design Principles
 
@@ -18,4 +17,4 @@ The **main** package serves as the composition root and CLI entry point for the 
 2. **Defensive Lifecycle**: orchestrates clean transitions from socket listening to connection initialization and session runner execution.
 3. **Structured Exit Codes**: catches domain exceptions and maps them to deterministic process exit codes (`0` for success/interrupt, `1` for general errors, `2` for parser errors).
 4. **Decoupled Architecture**: depends on abstractions and delegates execution to specialized layers without leaking implementation details.
-5. **Headless & Agent Orchestration**: provides fine-grained dependency injection for headless testing, in-memory transport registries, custom diagnostic streams, and programmatic agent orchestration.
+5. **Headless & Agent Orchestration**: provides fine-grained dependency injection for headless testing, in-memory transport listeners, custom diagnostic streams, and programmatic agent orchestration.

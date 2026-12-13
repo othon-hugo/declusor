@@ -15,6 +15,7 @@ The **contract** package defines the abstract contracts that establish the bound
 | `input_source` | Operator input reading contract (command and raw lines)                           |
 | `parser`       | Interface for CLI argument parsing and options mapping                            |
 | `plugin`       | Abstractions for client plugins, route tables, runtimes, and client file stores   |
+| `renderer`     | Abstract operation command renderer contract (`IOperationRenderer`)               |
 | `router`       | Route registration, lookup, and usage contract                                    |
 | `session`      | Active session context and workflow contract (`SessionContext`, `ISessionRunner`) |
 | `transport`    | Bidirectional byte-stream transport channel and transport listener contracts      |

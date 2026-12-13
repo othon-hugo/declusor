@@ -12,8 +12,9 @@ The **core** package provides infrastructure services implementing domain contra
 | `application` | Base application composition root, route wiring, and session runner delegation    |
 | `launcher`    | Client launcher delivery rendering, shell wrapping, and output dispatching        |
 | `parser`      | CLI argument parsing, client registry binding, and PluginConfig resolution        |
-| `plugin`      | Dynamic plugin discovery across tiers, contract validation, and client registries |
-| `router`      | Command routing, controller dispatching, and route-owned short and detailed help  |
+| `plugin`         | Dynamic plugin discovery across tiers, contract validation, and client registries |
+| `plugin_support` | Reusable plugin bases (`AssetProcessor`, `BaseOperationRenderer`, launcher checks) |
+| `router`         | Command routing, controller dispatching, and route-owned short and detailed help  |
 | `routes`      | Reusable official route registrations exported for plugin composition             |
 
 ## Design Principles
