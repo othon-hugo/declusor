@@ -84,7 +84,16 @@ select = [
     "B",
     "UP",
     "SIM",
+    "D100",
+    "D101",
+    "D102",
+    "D103",
+    "D104",
+    "D107",
 ]
+
+[tool.ruff.lint.pydocstyle]
+convention = "google"
 
 [tool.ruff.format]
 quote-style = "double"
@@ -92,7 +101,7 @@ indent-style = "space"
 
 [tool.mypy]
 python_version = "3.12"
-mypy_path = "src:.:plugins/shell_socket/src:plugins/py_socket/src:plugins/py_socket/assets/helpers"
+mypy_path = "src:.:tools/scripts:plugins/shell_socket/src:plugins/py_socket/src:plugins/py_socket/assets/libraries"
 explicit_package_bases = true
 exclude = ["plugins/.*/assets/.*"]
 pretty = true
@@ -104,8 +113,13 @@ disallow_subclassing_any = false
 
 [tool.pytest.ini_options]
 addopts = "-ra --no-header --no-summary --strict-markers --quiet --tb=short --disable-warnings --import-mode=importlib"
-pythonpath = ["src", ".", "plugins/shell_socket/src", "plugins/py_socket/src"]
+pythonpath = ["src", ".", "tools/scripts", "plugins/shell_socket/src", "plugins/py_socket/src"]
 testpaths = ["tests", "plugins"]
+markers = [
+    "unit: isolated single-component unit tests using doubles",
+    "integration: multi-component core integration tests (in-memory or loopback TCP)",
+    "e2e: full CLI entry-point and subprocess end-to-end tests",
+]
 norecursedirs = [
     ".vscode",
     "__pycache__",
@@ -114,7 +128,8 @@ norecursedirs = [
 [tool.pyright]
 extraPaths = [
     "src",
+    "tools/scripts",
     "plugins/py_socket/src",
-    "plugins/py_socket/assets/helpers",
+    "plugins/py_socket/assets/libraries",
     "plugins/shell_socket/src",
 ]

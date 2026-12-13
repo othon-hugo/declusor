@@ -1,0 +1,52 @@
+"""Unidirectional architectural layer import and self-namespace boundary checks."""
+
+import ast
+from pathlib import Path
+
+from ._ast import extract_declusor_subpackage_imports, parse_file_ast
+from .config import LAYER_ALLOWED_IMPORTS, REPO_ROOT
+
+
+def check_layer_import_boundaries(src_root: Path) -> list[str]:
+    """Enforce unidirectional downward import rules across all architectural layers."""
+
+    violations: list[str] = []
+
+    for layer_name, allowed in LAYER_ALLOWED_IMPORTS.items():
+        layer_dir = src_root / layer_name
+        if not layer_dir.is_dir():
+            continue
+
+        for py_file in sorted(layer_dir.rglob("*.py")):
+            tree = parse_file_ast(py_file)
+            for imported_pkg, lineno in extract_declusor_subpackage_imports(tree):
+                if imported_pkg not in allowed:
+                    violations.append(
+                        f"[architecture] Layer '{layer_name}' cannot import 'declusor.{imported_pkg}' ({py_file.relative_to(REPO_ROOT)}:{lineno})"
+                    )
+
+    return violations
+
+
+def check_no_self_namespace_imports(src_root: Path) -> list[str]:
+    """Ensure modules never import their own package namespace via ``from declusor import <pkg>``."""
+
+    violations: list[str] = []
+
+    for py_file in sorted(src_root.rglob("*.py")):
+        rel = py_file.relative_to(src_root)
+        if len(rel.parts) < 2:
+            continue
+
+        own_layer = rel.parts[0]
+        tree = parse_file_ast(py_file)
+        for node in ast.walk(tree):
+            if isinstance(node, ast.ImportFrom) and node.level == 0 and node.module == "declusor":
+                for alias in node.names:
+                    if alias.name == own_layer:
+                        violations.append(
+                            f"[architecture] Module {py_file.relative_to(REPO_ROOT)}:{node.lineno} "
+                            f"must not import its own package namespace 'declusor.{own_layer}'"
+                        )
+
+    return violations
