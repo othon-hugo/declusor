@@ -105,3 +105,24 @@ class TestPySocketRenderer:
 
         assert renderer.render_operation_command(config.OperationCode.EXEC_COMMAND) is None
         assert renderer.render_operation_command(config.OperationCode.EXEC_COMMAND, "") == "execute_system_command('')"
+
+    def test_renderer__render_exec_command__backslashes_compile_cleanly(self) -> None:
+        """Verify EXEC_COMMAND with backslashes and mixed quotes produces valid Python syntax."""
+
+        renderer = py_socket.PySocketRenderer()
+        cmd = r"""printf 'a\nb' && echo "c\\d" """
+        rendered = renderer.render_operation_command(config.OperationCode.EXEC_COMMAND, cmd)
+        assert rendered is not None
+        compile(rendered, "<test>", "exec")
+
+    def test_renderer__render_exec_file__forwards_extra_args_for_source_and_binary(self) -> None:
+        """Verify EXEC_FILE and LOAD_MODULE forward extra positional arguments."""
+
+        renderer = py_socket.PySocketRenderer()
+        source_b64 = util.convert_to_base64(b"import sys; print(sys.argv)")
+        rendered_src = renderer.render_operation_command(config.OperationCode.LOAD_MODULE, source_b64, "--verbose", "42")
+        assert rendered_src == "execute_source('import sys; print(sys.argv)', argv=['<remote>', '--verbose', '42'])"
+
+        binary_b64 = util.convert_to_base64(b"\x7fELF\x00\xff")
+        rendered_bin = renderer.render_operation_command(config.OperationCode.EXEC_FILE, binary_b64, "--opt", "val")
+        assert rendered_bin == f"execute_binary(store_file(decode_base64({binary_b64!r})), '--opt', 'val', cleanup=True)"

@@ -5,7 +5,7 @@
 
 import os
 from contextlib import suppress
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, List
 
 try:
     import grp
@@ -15,9 +15,9 @@ except ImportError:
     pwd = None  # type: ignore[assignment]
 
 if TYPE_CHECKING:
-    from std import format_perms, label, run_safe_find
+    from std import format_perms_table, label, run_safe_find
 
-home_entries: list[str] = []
+home_entries: List[str] = []
 for root in ("/home", "/root"):
     if os.path.exists(root):
         home_entries.append(root)
@@ -27,7 +27,7 @@ for root in ("/home", "/root"):
                     home_entries.append(os.path.join(root, entry))
 
 if home_entries:
-    formatted = format_perms(home_entries)
+    formatted = format_perms_table(home_entries)
     if formatted:
         label("Home Directories", formatted)
 
@@ -52,6 +52,6 @@ def _is_orphaned(path: str) -> bool:
 
 orphaned = run_safe_find("/", predicate=_is_orphaned)
 if orphaned:
-    formatted = format_perms(orphaned)
+    formatted = format_perms_table(orphaned)
     if formatted:
         label("Orphaned Files & Directories", formatted)

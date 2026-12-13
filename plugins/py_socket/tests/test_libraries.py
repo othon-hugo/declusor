@@ -4,6 +4,7 @@ import base64
 import importlib.util
 import io
 import marshal
+import sys
 from pathlib import Path
 from types import ModuleType
 
@@ -228,3 +229,69 @@ class TestPySocketStdHelpersUtilities:
         assert "python_version" in summary
         assert "username" in summary
         assert "pid" in summary
+
+    def test_parity_helpers__encoding_user_and_have(self) -> None:
+        """Verify std.sh parity aliases and basic capability helpers."""
+
+        assert std_helpers.have("python3") is True
+        assert std_helpers.have("definitely_nonexistent_binary_xyz_999") is False
+        assert std_helpers.decode_b64(std_helpers.encode_b64(b"parity")) == b"parity"
+        assert std_helpers.get_current_user() != ""
+        assert std_helpers.CURRENT_USER == std_helpers.get_current_user()
+
+    def test_run_safe_find__respects_maxdepth_including_dirs_at_boundary(self, tmp_path: Path) -> None:
+        """Verify run_safe_find includes directories at maxdepth and excludes deeper children."""
+
+        level1 = tmp_path / "dir1"
+        level2 = level1 / "dir2"
+        level3 = level2 / "dir3"
+        level3.mkdir(parents=True)
+        (tmp_path / "f1.txt").write_text("1")
+        (level1 / "f2.txt").write_text("2")
+        (level2 / "f3.txt").write_text("3")
+
+        found_d1 = set(std_helpers.run_safe_find(str(tmp_path), maxdepth=1))
+        assert str(level1) in found_d1
+        assert str(tmp_path / "f1.txt") in found_d1
+        assert str(level2) not in found_d1
+        assert str(level1 / "f2.txt") not in found_d1
+
+        found_d2 = set(std_helpers.run_safe_find(str(tmp_path), maxdepth=2))
+        assert str(level2) in found_d2
+        assert str(level1 / "f2.txt") in found_d2
+        assert str(level3) not in found_d2
+        assert str(level2 / "f3.txt") not in found_d2
+
+    def test_perms_helpers__list_format_and_table(self, tmp_path: Path) -> None:
+        """Verify list_perms, format_perms, and format_perms_table handle files with spaces."""
+
+        sample = tmp_path / "file with spaces.txt"
+        sample.write_text("data")
+
+        listed = std_helpers.list_perms(str(tmp_path))
+        assert str(sample) in listed
+
+        formatted = std_helpers.format_perms([str(sample)])
+        assert ";" in formatted
+        assert str(sample) in formatted
+
+        table = std_helpers.format_perms_table([str(sample)])
+        assert ";" not in table
+        assert str(sample) in table
+
+    def test_execute_source__with_argv__restores_sys_argv(self) -> None:
+        """Verify execute_source sets sys.argv temporarily and restores it afterward."""
+
+        original_argv = list(sys.argv)
+        scope: dict[str, object] = {}
+        std_helpers.execute_source("import sys\ncaptured = list(sys.argv)", scope=scope, argv=["<remote>", "--flag", "val"])
+
+        assert scope["captured"] == ["<remote>", "--flag", "val"]
+        assert sys.argv == original_argv
+
+    def test_run_command__preserves_stdout_on_nonzero_exit_unless_required(self) -> None:
+        """Verify run_command keeps stdout on non-zero exit by default and filters when require_zero_exit=True."""
+
+        cmd = [sys.executable, "-c", "import sys; print('partial_out'); sys.exit(1)"]
+        assert std_helpers.run_command(cmd) == "partial_out"
+        assert std_helpers.run_command(cmd, require_zero_exit=True) == ""

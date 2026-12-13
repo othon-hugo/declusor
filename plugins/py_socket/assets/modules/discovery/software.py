@@ -4,7 +4,7 @@
 # -----------------------------------------------------------------------------
 
 import shutil
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, List
 
 if TYPE_CHECKING:
     from std import format_table, label
@@ -36,7 +36,7 @@ tools = [
     ("Archive/Crypto", "openssl", "openssl"),
 ]
 
-results: list[list[str]] = []
+results: List[List[str]] = []
 
 for category, name, binary in tools:
     path = shutil.which(binary)

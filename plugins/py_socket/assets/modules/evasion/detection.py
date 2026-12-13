@@ -5,8 +5,9 @@
 
 import os
 import re
+import subprocess
 from contextlib import suppress
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, List
 
 if TYPE_CHECKING:
     from std import have, label, list_processes, run_command, run_safe_find
@@ -32,7 +33,7 @@ if lsmod_out:
         label("Security Kernel Modules", "\n".join(mod_hits))
 
 # Security Agent Directories & Configurations
-cfg_hits: list[str] = []
+cfg_hits: List[str] = []
 for root in ("/etc", "/opt", "/usr/local", "/var/ossec"):
     if not os.path.isdir(root):
         continue
@@ -45,25 +46,31 @@ if cfg_hits:
     label("Security Configuration Artifacts", "\n".join(sorted(set(cfg_hits))))
 
 # Mandatory Access Control & Auditing Status
-mac_lines: list[str] = []
+mac_lines: List[str] = []
 if have("getenforce"):
     se_out = run_command(["getenforce"])
     if se_out:
-        mac_lines.append(f"SELinux:  {se_out}")
+        mac_lines.append("SELinux:  {}".format(se_out))
 elif os.path.isfile("/sys/fs/selinux/enforce"):
     with suppress(OSError):
-        with open("/sys/fs/selinux/enforce", encoding="utf-8", errors="replace") as fh:
-            mac_lines.append(f"SELinux:  enforce={fh.read().strip()}")
+        with open("/sys/fs/selinux/enforce", "r", encoding="utf-8", errors="replace") as fh:
+            mac_lines.append("SELinux:  enforce={}".format(fh.read().strip()))
 
 if have("aa-status"):
-    if run_command(["aa-status", "--enabled"]) == "" and os.path.exists("/sys/module/apparmor/parameters/enabled"):
-        with suppress(OSError):
-            with open("/sys/module/apparmor/parameters/enabled", encoding="utf-8", errors="replace") as fh:
-                mac_lines.append(f"AppArmor: {fh.read().strip()}")
+    with suppress(OSError, subprocess.SubprocessError):
+        res = subprocess.run(
+            ["aa-status", "--enabled"],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            timeout=5,
+            check=False,
+        )
+        if res.returncode == 0:
+            mac_lines.append("AppArmor: enabled")
 elif os.path.isfile("/sys/module/apparmor/parameters/enabled"):
     with suppress(OSError):
-        with open("/sys/module/apparmor/parameters/enabled", encoding="utf-8", errors="replace") as fh:
-            mac_lines.append(f"AppArmor: {fh.read().strip()}")
+        with open("/sys/module/apparmor/parameters/enabled", "r", encoding="utf-8", errors="replace") as fh:
+            mac_lines.append("AppArmor: {}".format(fh.read().strip()))
 
 if mac_lines:
     label("Mandatory Access Control Status", "\n".join(mac_lines))

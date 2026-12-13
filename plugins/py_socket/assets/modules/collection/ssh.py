@@ -7,7 +7,7 @@ import fnmatch
 import os
 import re
 from contextlib import suppress
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, List
 
 if TYPE_CHECKING:
     from std import label, run_command, run_safe_find
@@ -27,8 +27,8 @@ key_hits = run_safe_find("/", predicate=_is_ssh_key)
 if key_hits:
     label("SSH Keys & Authorized Keys", "\n".join(sorted(set(key_hits))))
 
-cfg_sections: list[str] = []
-known_host_sections: list[str] = []
+cfg_sections: List[str] = []
+known_host_sections: List[str] = []
 
 for root in ("/home", "/root", "/etc/ssh"):
     if not os.path.isdir(root):

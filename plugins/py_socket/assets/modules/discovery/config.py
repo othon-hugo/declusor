@@ -6,21 +6,21 @@
 import fnmatch
 import glob
 import os
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, List
 
 if TYPE_CHECKING:
-    from std import format_perms, label, run_safe_find
+    from std import format_perms_table, label, run_safe_find
 
 _ETC_PATTERNS = ("init*", "cron*", "anacrontab", "sudoers*", "exports", "fstab")
 
-etc_hits: list[str] = []
+etc_hits: List[str] = []
 for path in run_safe_find("/etc", maxdepth=2):
     name = os.path.basename(path)
     if any(fnmatch.fnmatch(name, pat) for pat in _ETC_PATTERNS):
         etc_hits.append(path)
 
 if etc_hits:
-    formatted = format_perms(sorted(set(etc_hits)))
+    formatted = format_perms_table(sorted(set(etc_hits)))
     if formatted:
         label("System Configuration Paths", formatted)
 
@@ -33,7 +33,7 @@ _ID_CANDIDATES = (
     "/etc/sudoers.d",
     "/etc/ssh/sshd_config",
 )
-id_hits: list[str] = []
+id_hits: List[str] = []
 for candidate in _ID_CANDIDATES:
     if os.path.isfile(candidate):
         id_hits.append(candidate)
@@ -44,11 +44,11 @@ for candidate in _ID_CANDIDATES:
                 id_hits.append(full)
 
 if id_hits:
-    formatted = format_perms(sorted(set(id_hits)))
+    formatted = format_perms_table(sorted(set(id_hits)))
     if formatted:
         label("Critical Identity & Auth Files", formatted)
 
-cron_hits: list[str] = []
+cron_hits: List[str] = []
 cron_roots = ["/var/spool/cron"] + glob.glob("/etc/cron*")
 for root in cron_roots:
     if os.path.isfile(root):
@@ -59,6 +59,6 @@ for root in cron_roots:
                 cron_hits.append(path)
 
 if cron_hits:
-    formatted = format_perms(sorted(set(cron_hits)))
+    formatted = format_perms_table(sorted(set(cron_hits)))
     if formatted:
         label("Scheduled Cron Files", formatted)

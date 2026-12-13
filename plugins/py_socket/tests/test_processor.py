@@ -1,12 +1,15 @@
 """Unit tests verifying PySocketProcessor asset resolution, libraries, and modules."""
 
+import ast
+import socket
 import struct
+import threading
 from collections.abc import Callable
 from pathlib import Path
 from typing import cast
 
 import pytest
-from declusor import config, contract, testing
+from declusor import config, contract, testing, transport
 
 import declusor_py_socket as py_socket
 
@@ -281,3 +284,128 @@ class TestPySocketProcessor:
 
         assert processor.find_module("modules/discovery/sysinfo") == mod_file
         assert processor.find_module("modules/discovery/sysinfo.py") == mod_file
+
+    def test_render_launcher__embeds_xor_and_hmac_transport_config(self) -> None:
+        """Verify staged and stageless launchers embed active transport layer and hex key."""
+
+        plugin = py_socket.PySocketPlugin
+        filesystem = plugin.build_config("127.0.0.1", 9000, plugin.extract_options({})).filesystem
+        processor = py_socket.PySocketProcessor(filesystem)
+
+        staged_xor = processor.render_launcher(
+            "127.0.0.1",
+            9000,
+            kind=config.LauncherKind.STAGED,
+            transport_layer=config.TransportLayer.XOR,
+            transport_key=b"my-xor-key",
+        ).decode("utf-8")
+        assert "'" not in staged_xor
+        assert '"xor"' in staged_xor
+        assert b"my-xor-key".hex() in staged_xor
+        assert "$DECLUSOR_" not in staged_xor
+
+        stageless_hmac = bytes.fromhex(
+            processor.render_launcher(
+                "127.0.0.1",
+                9000,
+                acknowledge=b"ack",
+                kind=config.LauncherKind.STAGELESS,
+                transport_layer=config.TransportLayer.HMAC,
+            ).decode("ascii")
+        ).decode("utf-8")
+        assert "TRANSPORT = 'hmac'" in stageless_hmac
+        assert config.DEFAULT_HMAC_KEY.hex() in stageless_hmac
+
+    def test_client_transport_channels__roundtrip_with_xor_and_hmac_transports(self) -> None:
+        """Verify generated client _XorChannel and _HmacChannel interoperate with server transports."""
+
+        plugin = py_socket.PySocketPlugin
+        filesystem = plugin.build_config("127.0.0.1", 9000, plugin.extract_options({})).filesystem
+        processor = py_socket.PySocketProcessor(filesystem)
+        rendered = processor.render_launcher("127.0.0.1", 9000, acknowledge=b"ack")
+        source = bytes.fromhex(rendered.decode("ascii")).decode("utf-8")
+        namespace: dict[str, object] = {"__name__": "test_channels"}
+        exec(compile(source, "<generated-client>", "exec"), namespace)
+
+        xor_cls = cast(Callable[[socket.socket, bytes], object], namespace["_XorChannel"])
+        hmac_cls = cast(Callable[[socket.socket, bytes], object], namespace["_HmacChannel"])
+
+        # XOR roundtrip
+        s_srv, s_cli = socket.socketpair()
+        try:
+            srv_transport = transport.XorTransport(transport.SocketTransport(s_srv), b"secret-xor")
+            cli_chan = xor_cls(s_cli, b"secret-xor")
+            srv_transport.write(b"hello-xor-1")
+            srv_transport.write(b"hello-xor-2")
+            assert cli_chan.read_exact(11) == b"hello-xor-1"  # type: ignore[attr-defined]
+            assert cli_chan.read_exact(11) == b"hello-xor-2"  # type: ignore[attr-defined]
+            cli_chan.write(b"reply-xor")  # type: ignore[attr-defined]
+            assert srv_transport.read_exact(9) == b"reply-xor"
+        finally:
+            s_srv.close()
+            s_cli.close()
+
+        # HMAC mutual handshake + framed roundtrip
+        s_srv2, s_cli2 = socket.socketpair()
+        try:
+            srv_hmac = transport.HmacTransport(transport.SocketTransport(s_srv2), b"secret-hmac", role="initiator")
+            cli_hmac = hmac_cls(s_cli2, b"secret-hmac")
+            errors: list[BaseException] = []
+
+            def _run_client() -> None:
+                try:
+                    cli_hmac.establish()  # type: ignore[attr-defined]
+                except BaseException as exc:
+                    errors.append(exc)
+
+            thread = threading.Thread(target=_run_client)
+            thread.start()
+            srv_hmac.establish()
+            thread.join(timeout=5)
+            assert not errors
+
+            srv_hmac.write(b"hello-hmac")
+            assert cli_hmac.read_exact(10) == b"hello-hmac"  # type: ignore[attr-defined]
+            cli_hmac.write(b"reply-hmac")  # type: ignore[attr-defined]
+            assert srv_hmac.read_exact(10) == b"reply-hmac"
+        finally:
+            s_srv2.close()
+            s_cli2.close()
+
+    def test_assets__module_parity_and_python36_ast_compatibility(self) -> None:
+        """Verify 1:1 module parity with shell_socket and Python 3.6+ AST compatibility across py_socket assets."""
+
+        py_root = Path(__file__).parent.parent / "assets"
+        sh_modules_root = Path(__file__).parents[2] / "shell_socket" / "assets" / "modules"
+
+        py_modules = {p.relative_to(py_root / "modules").with_suffix("").as_posix() for p in (py_root / "modules").rglob("*.py")}
+        sh_modules = {p.relative_to(sh_modules_root).with_suffix("").as_posix() for p in sh_modules_root.rglob("*.sh")}
+        assert py_modules == sh_modules
+        assert len(py_modules) == 16
+
+        pep585_builtins = {"list", "dict", "set", "frozenset", "tuple", "type"}
+
+        def _check_annotation(node: ast.AST | None, file_path: Path) -> None:
+            if node is None:
+                return
+            for sub in ast.walk(node):
+                if isinstance(sub, ast.BinOp) and isinstance(sub.op, ast.BitOr):
+                    raise AssertionError(f"PEP 604 union '|' in annotation in {file_path}")
+                if isinstance(sub, ast.Subscript) and isinstance(sub.value, ast.Name) and sub.value.id in pep585_builtins:
+                    raise AssertionError(f"PEP 585 builtin generic '{sub.value.id}[...]' in {file_path}")
+
+        for asset_file in sorted(py_root.rglob("*.py")):
+            tree = ast.parse(asset_file.read_text(encoding="utf-8"), filename=str(asset_file))
+            for node in ast.walk(tree):
+                assert not isinstance(node, ast.Match), f"match/case found in {asset_file}"
+                assert not isinstance(node, ast.NamedExpr), f"walrus ':=' found in {asset_file}"
+                if isinstance(node, ast.AnnAssign):
+                    _check_annotation(node.annotation, asset_file)
+                elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                    _check_annotation(node.returns, asset_file)
+                    for arg in node.args.posonlyargs + node.args.args + node.args.kwonlyargs:
+                        _check_annotation(arg.annotation, asset_file)
+                    if node.args.vararg:
+                        _check_annotation(node.args.vararg.annotation, asset_file)
+                    if node.args.kwarg:
+                        _check_annotation(node.args.kwarg.annotation, asset_file)

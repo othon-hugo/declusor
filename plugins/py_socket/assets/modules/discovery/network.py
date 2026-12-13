@@ -5,7 +5,7 @@
 
 import os
 from contextlib import suppress
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, List
 
 if TYPE_CHECKING:
     from std import have, label, list_sockets, run_command, run_command_fallbacks
@@ -36,7 +36,7 @@ if os.path.isfile("/etc/resolv.conf"):
 if os.path.isfile("/etc/hosts"):
     with suppress(OSError):
         with open("/etc/hosts", encoding="utf-8", errors="replace") as fh:
-            host_lines: list[str] = [
+            host_lines: List[str] = [
                 line.rstrip("\r\n") for line in fh if line.strip() and not line.lstrip().startswith("#")
             ]
         if host_lines:

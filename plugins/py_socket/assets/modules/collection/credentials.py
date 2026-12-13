@@ -4,10 +4,10 @@
 
 import fnmatch
 import os
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, List
 
 if TYPE_CHECKING:
-    from std import format_perms, label, run_safe_find
+    from std import format_perms_table, label, run_safe_find
 
 _PATTERNS = (
     "authorized_keys",
@@ -29,12 +29,12 @@ def _matches_credential(path: str) -> bool:
     return any(fnmatch.fnmatch(name, pat) for pat in _PATTERNS)
 
 
-hits: list[str] = []
+hits: List[str] = []
 for root in ("/home", "/root"):
     if os.path.isdir(root):
         hits.extend(run_safe_find(root, predicate=_matches_credential))
 
 if hits:
-    formatted = format_perms(sorted(set(hits)))
+    formatted = format_perms_table(sorted(set(hits)))
     if formatted:
         label("Key & Credential Artifacts", formatted)

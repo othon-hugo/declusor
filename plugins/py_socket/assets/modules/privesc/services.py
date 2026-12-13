@@ -6,10 +6,10 @@
 import os
 import stat
 from contextlib import suppress
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, List
 
 if TYPE_CHECKING:
-    from std import format_perms, label, run_safe_find
+    from std import format_perms_table, label, run_safe_find
 
 _SYSTEMD_ROOTS = ("/etc/systemd/system", "/lib/systemd/system", "/usr/lib/systemd/system")
 
@@ -24,19 +24,19 @@ def _is_writable_unit(path: str) -> bool:
     return os.access(path, os.W_OK) or bool(st.st_mode & stat.S_IWOTH)
 
 
-unit_hits: list[str] = []
+unit_hits: List[str] = []
 for root in _SYSTEMD_ROOTS:
     if os.path.isdir(root):
         unit_hits.extend(run_safe_find(root, predicate=_is_writable_unit))
 
 if unit_hits:
-    formatted = format_perms(sorted(set(unit_hits)))
+    formatted = format_perms_table(sorted(set(unit_hits)))
     if formatted:
         label("Writable Systemd Units", formatted)
 
 if os.path.isfile("/etc/exports"):
     with suppress(OSError):
-        nfs_hits: list[str] = []
+        nfs_hits: List[str] = []
         with open("/etc/exports", encoding="utf-8", errors="replace") as fh:
             for raw_line in fh:
                 stripped = raw_line.strip()

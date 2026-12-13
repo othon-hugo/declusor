@@ -4,7 +4,7 @@
 # -----------------------------------------------------------------------------
 
 import os
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, List, Set
 
 if TYPE_CHECKING:
     from std import label, run_safe_find
@@ -13,13 +13,13 @@ _MOZILLA_FILES = frozenset({"logins.json", "key4.db", "cert9.db", "places.sqlite
 _CHROMIUM_DIRS = ("/google-chrome/", "/chromium/", "/BraveSoftware/", "/microsoft-edge/", "/vivaldi/")
 _CHROMIUM_FILES = frozenset({"Login Data", "History", "Cookies", "Local State"})
 
-_roots: list[str] = []
+_roots: List[str] = []
 for candidate in ("/home", "/root", os.environ.get("HOME", "")):
     if candidate and os.path.isdir(candidate) and candidate not in _roots:
         _roots.append(candidate)
 
-mozilla_hits: set[str] = set()
-chromium_hits: set[str] = set()
+mozilla_hits: Set[str] = set()
+chromium_hits: Set[str] = set()
 
 for root in _roots:
     for path in run_safe_find(root, maxdepth=5):

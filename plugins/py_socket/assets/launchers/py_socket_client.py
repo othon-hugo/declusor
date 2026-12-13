@@ -12,7 +12,7 @@ import struct
 import sys
 
 from types import CodeType
-from typing import Any
+from typing import Any, Dict, Optional, Tuple
 
 HOST, PORT, ACK = ("$DECLUSOR_HOST", int("$DECLUSOR_PORT"), bytes.fromhex("$DECLUSOR_ACK"))
 CH_EXIT = int("$DECLUSOR_CH_EXIT")
@@ -21,10 +21,10 @@ CH_HEARTBEAT = int("$DECLUSOR_CH_HEARTBEAT")
 MAX_TLV_FRAME_SIZE = int("$DECLUSOR_MAX_TLV_FRAME_SIZE")
 TRANSPORT = "$DECLUSOR_TRANSPORT"
 TRANSPORT_KEY = bytes.fromhex("$DECLUSOR_TRANSPORT_KEY")
-SESSION_SCOPE: dict[str, Any] = {"__name__": "__declusor__"}
+SESSION_SCOPE: Dict[str, Any] = {"__name__": "__declusor__"}
 
 
-def _recv_exact(sock: socket.socket, length: int) -> bytes | None:
+def _recv_exact(sock: socket.socket, length: int) -> Optional[bytes]:
     buf = bytearray()
 
     while len(buf) < length:
@@ -42,7 +42,7 @@ class _RawChannel:
     def __init__(self, sock: socket.socket) -> None:
         self._sock = sock
 
-    def read_exact(self, length: int) -> bytes | None:
+    def read_exact(self, length: int) -> Optional[bytes]:
         return _recv_exact(self._sock, length)
 
     def write(self, data: bytes) -> None:
@@ -67,7 +67,7 @@ class _XorChannel:
         key_len = len(self._key)
         return bytes(b ^ self._key[(offset + idx) % key_len] for idx, b in enumerate(data))
 
-    def read_exact(self, length: int) -> bytes | None:
+    def read_exact(self, length: int) -> Optional[bytes]:
         raw = _recv_exact(self._sock, length)
         if raw is None:
             return None
@@ -127,7 +127,7 @@ class _HmacChannel:
 
         self._sock.sendall(self._HANDSHAKE_MAGIC + b"A" + self._tag(b"ack", transcript))
 
-    def read_exact(self, length: int) -> bytes | None:
+    def read_exact(self, length: int) -> Optional[bytes]:
         while len(self._pending) < length:
             header = _recv_exact(self._sock, self._FRAME_HEADER.size)
             if header is None:
@@ -159,6 +159,9 @@ class _HmacChannel:
         if not data:
             return
 
+        if len(data) > MAX_TLV_FRAME_SIZE:
+            raise ValueError("HMAC frame payload exceeds maximum size of {} bytes.".format(MAX_TLV_FRAME_SIZE))
+
         header = self._FRAME_HEADER.pack(self._FRAME_MAGIC, self._send_counter, len(data))
         self._sock.sendall(header + data + self._tag(b"responder-frame", header, data))
         self._send_counter += 1
@@ -177,7 +180,7 @@ def _make_channel(sock: socket.socket) -> Any:
     return _RawChannel(sock)
 
 
-def _read_frame(chan: Any) -> tuple[int, bytes] | None:
+def _read_frame(chan: Any) -> Optional[Tuple[int, bytes]]:
     header = chan.read_exact(5)
 
     if header is None:

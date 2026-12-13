@@ -24,9 +24,8 @@ import tempfile
 import urllib.error
 import urllib.request
 import zlib
-from collections.abc import Callable, Sequence
 from contextlib import suppress
-from typing import IO, Any
+from typing import IO, Any, Callable, Dict, List, Optional, Sequence, Union
 
 try:
     import grp
@@ -55,7 +54,7 @@ def have(command: str) -> bool:
 # --- Encoding, Compression & Cryptographic Hashing ---
 
 
-def _to_bytes(data: str | bytes) -> bytes:
+def _to_bytes(data: Union[str, bytes]) -> bytes:
     """Coerce string or bytes input to raw bytes."""
 
     if isinstance(data, str):
@@ -63,7 +62,7 @@ def _to_bytes(data: str | bytes) -> bytes:
     return bytes(data)
 
 
-def hash_value(data: str | bytes, algo: str = "sha256") -> str:
+def hash_value(data: Union[str, bytes], algo: str = "sha256") -> str:
     """Calculate the hexadecimal cryptographic digest of input data."""
 
     raw = _to_bytes(data)
@@ -76,7 +75,7 @@ def hash_value(data: str | bytes, algo: str = "sha256") -> str:
     return hashlib.sha256(raw).hexdigest()
 
 
-def decode_base64(data: str | bytes) -> bytes:
+def decode_base64(data: Union[str, bytes]) -> bytes:
     """Decode Base64 input into raw bytes, returning empty bytes on invalid input."""
 
     if not data:
@@ -88,7 +87,7 @@ def decode_base64(data: str | bytes) -> bytes:
     return b""
 
 
-def encode_base64(data: str | bytes) -> str:
+def encode_base64(data: Union[str, bytes]) -> str:
     """Encode raw bytes or string into an ASCII Base64 string."""
 
     raw = _to_bytes(data)
@@ -103,7 +102,7 @@ encode_b64 = encode_base64
 decode_b64 = decode_base64
 
 
-def compress_gzip(data: str | bytes) -> bytes:
+def compress_gzip(data: Union[str, bytes]) -> bytes:
     """Compress raw bytes or string using gzip format."""
 
     raw = _to_bytes(data)
@@ -173,7 +172,7 @@ def remove_file(target_path: str) -> None:
             os.remove(target_path)
 
 
-def archive_dir(source_dir: str, target_path: str = "") -> bytes | str:
+def archive_dir(source_dir: str, target_path: str = "") -> Union[bytes, str]:
     """Package a directory into a compressed tar.gz archive in memory or on disk."""
 
     if not os.path.isdir(source_dir):
@@ -205,7 +204,7 @@ def _extract_tar_safely(tar: tarfile.TarFile, dest_dir: str) -> None:
         tar.extractall(dest_dir)
 
 
-def extract_archive(source: bytes | str, dest_dir: str = ".") -> str:
+def extract_archive(source: Union[bytes, str], dest_dir: str = ".") -> str:
     """Extract a compressed tar.gz archive from raw bytes or file path into a directory."""
 
     with suppress(tarfile.TarError, OSError, ValueError):
@@ -233,10 +232,10 @@ def extract_archive(source: bytes | str, dest_dir: str = ".") -> str:
 def fetch_url(
     url: str,
     target_path: str = "",
-    headers: dict[str, str] | None = None,
+    headers: Optional[Dict[str, str]] = None,
     method: str = "GET",
     timeout: float = 5,
-) -> bytes | str:
+) -> Union[bytes, str]:
     """Retrieve remote content over HTTP/HTTPS into memory or a local file."""
 
     with suppress(urllib.error.URLError, OSError, ValueError):
@@ -256,7 +255,7 @@ def fetch_url(
 # --- Remote Execution & Subprocess Orchestration ---
 
 
-def run_command(command: str | Sequence[str], timeout: int = 10) -> str:
+def run_command(command: Union[str, Sequence[str]], timeout: int = 10, require_zero_exit: bool = False) -> str:
     """Execute a system command and return stripped stdout, or empty string on failure.
 
     Strings execute via the system shell (``shell=True``). Sequences execute directly
@@ -264,7 +263,7 @@ def run_command(command: str | Sequence[str], timeout: int = 10) -> str:
     """
 
     use_shell = isinstance(command, str)
-    cmd_arg: str | list[str] = command if isinstance(command, str) else list(command)
+    cmd_arg: Union[str, List[str]] = command if isinstance(command, str) else list(command)
 
     if not cmd_arg:
         return ""
@@ -275,48 +274,65 @@ def run_command(command: str | Sequence[str], timeout: int = 10) -> str:
             shell=use_shell,
             stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL,
-            text=True,
+            universal_newlines=True,
             timeout=timeout,
             check=False,
         )
-        if res.returncode == 0 and res.stdout:
+        if res.stdout and (not require_zero_exit or res.returncode == 0):
             return res.stdout.strip()
 
     return ""
 
 
-def run_command_fallbacks(commands: Sequence[str | Sequence[str]], timeout: int = 10) -> str:
+def run_command_fallbacks(
+    commands: Sequence[Union[str, Sequence[str]]],
+    timeout: int = 10,
+    require_zero_exit: bool = False,
+) -> str:
     """Try candidate commands in order and return the first non-empty stdout."""
 
     for cmd in commands:
-        output = run_command(cmd, timeout=timeout)
+        output = run_command(cmd, timeout=timeout, require_zero_exit=require_zero_exit)
         if output:
             return output
 
     return ""
 
 
-def execute_source(code: str, filename: str = "<remote_payload>", scope: dict[str, Any] | None = None) -> None:
+def execute_source(
+    code: str,
+    filename: str = "<remote_payload>",
+    scope: Optional[Dict[str, Any]] = None,
+    argv: Optional[Sequence[str]] = None,
+) -> None:
     """Compile and evaluate Python source code within the target namespace."""
+
+    old_argv: Optional[List[str]] = None
+    if argv is not None:
+        old_argv = sys.argv
+        sys.argv = list(argv)
 
     try:
         compiled = compile(code, filename, "exec")
         exec(compiled, scope if scope is not None else globals())
     except (Exception, SystemExit) as exc:
-        print(f"[py_socket error] {type(exc).__name__}: {exc}", file=sys.stderr)
+        print("[py_socket error] {}: {}".format(type(exc).__name__, exc), file=sys.stderr)
+    finally:
+        if old_argv is not None:
+            sys.argv = old_argv
 
 
-def execute_bytecode(data: bytes, scope: dict[str, Any] | None = None) -> None:
+def execute_bytecode(data: bytes, scope: Optional[Dict[str, Any]] = None) -> None:
     """Unmarshal and execute compiled bytecode within the target namespace."""
 
     try:
         code_obj = marshal.loads(data)
         exec(code_obj, scope if scope is not None else globals())
     except (Exception, SystemExit) as exc:
-        print(f"[py_socket error] {type(exc).__name__}: {exc}", file=sys.stderr)
+        print("[py_socket error] {}: {}".format(type(exc).__name__, exc), file=sys.stderr)
 
 
-def _stream_process_output(proc: "subprocess.Popen[bytes]", output_buffer: IO[bytes] | None = None) -> None:
+def _stream_process_output(proc: "subprocess.Popen[bytes]", output_buffer: Optional[IO[bytes]] = None) -> None:
     """Read subprocess stdout chunks and forward them to the active output sink."""
 
     send_fn = globals().get("_send_frame")
@@ -356,7 +372,7 @@ def execute_binary(filepath: str, *args: str, cleanup: bool = False) -> None:
             remove_file(filepath)
 
 
-def execute_system_command(command: str, output_buffer: IO[bytes] | None = None) -> None:
+def execute_system_command(command: str, output_buffer: Optional[IO[bytes]] = None) -> None:
     """Execute a shell command and stream output to a buffer or active transport channel."""
 
     with suppress(OSError):
@@ -373,13 +389,13 @@ def label(title: str, content: str = "") -> None:
     heading = title.upper()
     separator = "-" * len(heading)
 
-    print(f"\n{heading}\n{separator}")
+    print("\n{}\n{}".format(heading, separator))
 
     if content:
         print(content)
 
 
-def format_table(headers: list[str], rows: list[list[str]]) -> str:
+def format_table(headers: List[str], rows: List[List[str]]) -> str:
     """Format headers and tabular string rows into an aligned plain-text table."""
 
     if not headers:
@@ -428,16 +444,21 @@ CURRENT_USER: str = get_current_user()
 
 def run_safe_find(
     root: str = "/",
-    maxdepth: int | None = None,
-    predicate: Callable[[str], bool] | None = None,
-) -> list[str]:
+    maxdepth: Optional[int] = None,
+    predicate: Optional[Callable[[str], bool]] = None,
+) -> List[str]:
     """Walk ``root`` while pruning volatile pseudo-filesystems, returning matching paths."""
 
     clean_root = "/" if root == "/" else root.rstrip("/")
     if not os.path.exists(clean_root):
         return []
 
-    results: list[str] = []
+    if maxdepth is not None and maxdepth <= 0:
+        if predicate is None or predicate(clean_root):
+            return [clean_root]
+        return []
+
+    results: List[str] = []
     base_depth = 0 if clean_root == "/" else clean_root.count(os.sep)
 
     for dirpath, dirnames, filenames in os.walk(clean_root, followlinks=False):
@@ -450,11 +471,14 @@ def run_safe_find(
             d for d in sorted(dirnames) if (os.path.join(norm_dir, d) if norm_dir != "/" else "/" + d) not in _PRUNE_PATHS
         ]
 
+        child_dirs = list(dirnames)
+        child_files = sorted(filenames)
         cur_depth = 0 if norm_dir == "/" else norm_dir.count(os.sep) - base_depth
-        if maxdepth is not None and cur_depth >= maxdepth:
+
+        if maxdepth is not None and (cur_depth + 1) >= maxdepth:
             dirnames[:] = []
 
-        for entry in sorted(dirnames) + sorted(filenames):
+        for entry in child_dirs + child_files:
             full_path = os.path.join(norm_dir, entry) if norm_dir != "/" else "/" + entry
             if predicate is None or predicate(full_path):
                 results.append(full_path)
@@ -478,7 +502,7 @@ def list_processes() -> str:
     if not os.path.isdir("/proc"):
         return ""
 
-    lines: list[str] = []
+    lines: List[str] = []
     for entry in sorted(os.listdir("/proc")):
         if not entry.isdigit():
             continue
@@ -487,7 +511,7 @@ def list_processes() -> str:
             with open(cmdline_path, "rb") as fh:
                 raw_cmd = fh.read().replace(b"\x00", b" ").decode("utf-8", errors="replace").strip()
             if raw_cmd:
-                lines.append(f"{entry} {raw_cmd}")
+                lines.append("{} {}".format(entry, raw_cmd))
 
     return "\n".join(lines)
 
@@ -538,8 +562,8 @@ def _format_stat_entry(path: str, delimiter: str = " ") -> str:
             group = grp.getgrgid(st.st_gid).gr_name
 
     if delimiter == ";":
-        return f"{mode_str};{owner}:{group};{path}"
-    return f"{mode_str:<12} {owner}:{group:<10} {path}"
+        return "{};{}:{};{}".format(mode_str, owner, group, path)
+    return "{:<12} {}:{:<10} {}".format(mode_str, owner, group, path)
 
 
 def list_perms(target: str = ".") -> str:
@@ -548,13 +572,13 @@ def list_perms(target: str = ".") -> str:
     if not os.path.exists(target):
         return ""
 
-    entries: list[str] = [target]
+    entries: List[str] = [target]
     if os.path.isdir(target):
         with suppress(OSError):
             for name in sorted(os.listdir(target)):
                 entries.append(os.path.join(target, name))
 
-    lines: list[str] = []
+    lines: List[str] = []
     for entry in entries:
         with suppress(OSError):
             lines.append(_format_stat_entry(entry, delimiter=" "))
@@ -565,7 +589,7 @@ def list_perms(target: str = ".") -> str:
 def format_perms(paths: Sequence[str]) -> str:
     """Format file paths into semicolon-delimited 'Permissions;Owner:Group;Path' lines."""
 
-    lines: list[str] = []
+    lines: List[str] = []
     for path in paths:
         if not path:
             continue
@@ -575,7 +599,22 @@ def format_perms(paths: Sequence[str]) -> str:
     return "\n".join(lines)
 
 
-def get_system_summary() -> dict[str, str | int]:
+def format_perms_table(paths: Sequence[str]) -> str:
+    """Format file paths into column-aligned permission rows matching ``format_perms | column -t -s ';'``."""
+
+    raw = format_perms(paths)
+    if not raw:
+        return ""
+
+    rows = [line.split(";", 2) for line in raw.splitlines()]
+    col_widths = [max(len(row[i]) for row in rows if i < len(row)) for i in range(3)]
+    return "\n".join(
+        "  ".join(row[i].ljust(col_widths[i]) if i < len(row) else "".ljust(col_widths[i]) for i in range(3)).rstrip()
+        for row in rows
+    )
+
+
+def get_system_summary() -> Dict[str, Union[str, int]]:
     """Collect core operating environment, platform, identity, and process attributes."""
 
     return {

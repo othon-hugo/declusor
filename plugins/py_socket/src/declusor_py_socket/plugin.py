@@ -257,6 +257,7 @@ class PySocketProcessor(core.AssetProcessor):
                 DECLUSOR_PORT=str(port),
                 DECLUSOR_TRANSPORT=transport_name,
                 DECLUSOR_TRANSPORT_KEY=transport_key_hex,
+                DECLUSOR_MAX_TLV_FRAME_SIZE=str(config.MAX_TLV_FRAME_SIZE),
             )
 
             return rendered.strip().encode("utf-8")

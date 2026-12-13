@@ -5,7 +5,7 @@
 
 import os
 from contextlib import suppress
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, List
 
 if TYPE_CHECKING:
     from std import format_table, get_current_user, label, run_command, run_command_fallbacks
@@ -33,7 +33,7 @@ if sessions_out:
 _NON_INTERACTIVE = ("nologin", "false", "sync", "halt", "shutdown")
 if os.path.isfile("/etc/passwd"):
     with suppress(OSError):
-        user_rows: list[list[str]] = []
+        user_rows: List[List[str]] = []
         with open("/etc/passwd", encoding="utf-8", errors="replace") as fh:
             for line in fh:
                 parts = line.rstrip("\r\n").split(":")
@@ -48,7 +48,7 @@ if os.path.isfile("/etc/passwd"):
 _PRIV_GROUPS = frozenset({"sudo", "wheel", "root", "adm", "docker", "lxd", "disk", "shadow"})
 if os.path.isfile("/etc/group"):
     with suppress(OSError):
-        group_lines: list[str] = []
+        group_lines: List[str] = []
         with open("/etc/group", encoding="utf-8", errors="replace") as fh:
             for line in fh:
                 parts = line.rstrip("\r\n").split(":")

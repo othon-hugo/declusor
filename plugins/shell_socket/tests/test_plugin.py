@@ -118,3 +118,21 @@ class TestShellSocketPluginRuntime:
         client_connection = runtime.create_connection(dummy_trans)
 
         assert isinstance(client_connection, shell_socket.ShellSocketConnection)
+
+    def test_validate__unsupported_transport_layer_or_key__raises_parser_error(self) -> None:
+        """Verify validate fails fast when non-TCP transport or a transport key is configured."""
+
+        options = shell_socket.ShellSocketPlugin.extract_options({})
+        base_cfg = shell_socket.ShellSocketPlugin.build_config("127.0.0.1", 9000, options)
+
+        xor_cfg = dataclasses.replace(base_cfg, transport_layer=config.TransportLayer.XOR)
+        with pytest.raises(config.ParserError, match="only supports 'tcp' transport"):
+            shell_socket.ShellSocketPlugin.validate(xor_cfg)
+
+        hmac_cfg = dataclasses.replace(base_cfg, transport_layer=config.TransportLayer.HMAC)
+        with pytest.raises(config.ParserError, match="only supports 'tcp' transport"):
+            shell_socket.ShellSocketPlugin.validate(hmac_cfg)
+
+        key_cfg = dataclasses.replace(base_cfg, transport_key=b"secret")
+        with pytest.raises(config.ParserError, match="does not support a transport key"):
+            shell_socket.ShellSocketPlugin.validate(key_cfg)

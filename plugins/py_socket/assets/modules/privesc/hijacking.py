@@ -5,10 +5,10 @@
 
 import os
 import stat
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, List
 
 if TYPE_CHECKING:
-    from std import format_perms, label, run_safe_find
+    from std import format_perms_table, label, run_safe_find
 
 _CONFIG_ROOTS = (
     "/etc/profile",
@@ -30,7 +30,7 @@ def _is_writable_file(path: str) -> bool:
     return os.access(path, os.W_OK) or bool(st.st_mode & stat.S_IWOTH)
 
 
-cfg_hits: list[str] = []
+cfg_hits: List[str] = []
 for root in _CONFIG_ROOTS:
     if os.path.isfile(root) and _is_writable_file(root):
         cfg_hits.append(root)
@@ -38,16 +38,16 @@ for root in _CONFIG_ROOTS:
         cfg_hits.extend(run_safe_find(root, predicate=_is_writable_file))
 
 if cfg_hits:
-    formatted_cfg = format_perms(sorted(set(cfg_hits)))
+    formatted_cfg = format_perms_table(sorted(set(cfg_hits)))
     if formatted_cfg:
         label("Writable Startup & Linker Configs", formatted_cfg)
 
-writable_path_dirs: list[str] = []
+writable_path_dirs: List[str] = []
 for entry in sorted(set(os.environ.get("PATH", "").split(os.pathsep))):
     if entry and os.path.isdir(entry) and os.access(entry, os.W_OK):
         writable_path_dirs.append(entry)
 
 if writable_path_dirs:
-    formatted_path = format_perms(writable_path_dirs)
+    formatted_path = format_perms_table(writable_path_dirs)
     if formatted_path:
         label("Writable PATH Directories", formatted_path)

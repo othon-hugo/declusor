@@ -39,7 +39,7 @@ class PySocketRenderer(core.BaseOperationRenderer):
 
         if args:
             argv = ["<remote>", *args]
-            return f"import sys; sys.argv = {argv!r}; execute_source({source_code!r})"
+            return f"execute_source({source_code!r}, argv={argv!r})"
 
         return f"execute_source({source_code!r})"
 

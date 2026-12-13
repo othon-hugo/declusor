@@ -8,14 +8,14 @@ import platform
 import shutil
 import sys
 from contextlib import suppress
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, List
 
 if TYPE_CHECKING:
     from std import format_table, get_system_summary, label, list_processes
 
 # System Overview
 summary = get_system_summary()
-rows: list[list[str]] = [
+rows: List[List[str]] = [
     ["OS", "{} {} ({})".format(summary["platform"], summary["release"], platform.version())],
     ["Architecture", "{} ({})".format(summary["architecture"], platform.processor() or "generic")],
     ["Hostname", platform.node()],

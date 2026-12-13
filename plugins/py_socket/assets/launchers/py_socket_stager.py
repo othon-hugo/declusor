@@ -4,6 +4,8 @@ import os
 import socket
 import struct
 
+_MAX = int("$DECLUSOR_MAX_TLV_FRAME_SIZE")
+
 def _re(s, n):
     b = bytearray()
     while len(b) < n:
@@ -26,6 +28,8 @@ class _RawChannel:
 
 class _XorChannel:
     def __init__(self, s, k):
+        if not k:
+            raise ValueError("XOR key cannot be empty")
         self._s = s
         self._k = k
         self._r = 0
@@ -50,6 +54,8 @@ class _XorChannel:
 class _HmacChannel:
     _FH = struct.Struct(">8sQI")
     def __init__(self, s, k):
+        if not k:
+            raise ValueError("HMAC key cannot be empty")
         self._s = s
         self._k = k
         self._sc = 0
@@ -78,7 +84,7 @@ class _HmacChannel:
             if hd is None:
                 return None
             mg, ct, ln = self._FH.unpack(hd)
-            if mg != b"DHMACFR1" or ct != self._rc:
+            if mg != b"DHMACFR1" or ct != self._rc or ln > _MAX:
                 raise ValueError("Invalid HMAC frame")
             pl = _re(self._s, ln)
             tg = _re(self._s, 32)
@@ -91,6 +97,8 @@ class _HmacChannel:
         return out
     def write(self, d):
         if d:
+            if len(d) > _MAX:
+                raise ValueError("HMAC frame exceeds max size")
             hd = self._FH.pack(b"DHMACFR1", self._sc, len(d))
             self._s.sendall(hd + d + self._t(b"responder-frame", hd, d))
             self._sc += 1
@@ -98,14 +106,30 @@ class _HmacChannel:
         self._s.close()
 
 _s = socket.create_connection(("$DECLUSOR_HOST", int("$DECLUSOR_PORT")))
-_tl = "$DECLUSOR_TRANSPORT"
-_tk = bytes.fromhex("$DECLUSOR_TRANSPORT_KEY")
-if _tl == "xor":
-    _c = _XorChannel(_s, _tk)
-elif _tl == "hmac":
-    _c = _HmacChannel(_s, _tk)
-    _c.establish()
-else:
-    _c = _RawChannel(_s)
-_ln = struct.unpack(">I", _c.read_exact(4))[0]
-exec(_c.read_exact(_ln), {"_chan": _c})
+_c = None
+try:
+    _tl = "$DECLUSOR_TRANSPORT"
+    _tk = bytes.fromhex("$DECLUSOR_TRANSPORT_KEY")
+    if _tl == "xor":
+        _c = _XorChannel(_s, _tk)
+    elif _tl == "hmac":
+        _c = _HmacChannel(_s, _tk)
+        _c.establish()
+    else:
+        _c = _RawChannel(_s)
+    _hdr = _c.read_exact(4)
+    if _hdr is None:
+        raise EOFError("Stage 1 header EOF")
+    _ln = struct.unpack(">I", _hdr)[0]
+    if _ln > _MAX:
+        raise ValueError("Stage 1 payload exceeds max size")
+    _pl = _c.read_exact(_ln)
+    if _pl is None:
+        raise EOFError("Stage 1 payload EOF")
+except BaseException:
+    if _c is not None:
+        _c.close()
+    else:
+        _s.close()
+    raise
+exec(_pl, {"_chan": _c})

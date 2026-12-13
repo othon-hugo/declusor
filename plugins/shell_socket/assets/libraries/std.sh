@@ -559,7 +559,7 @@ list_perms() {
     elif have stat; then
         find "$target" -maxdepth 1 -exec stat -c '%A %U:%G %n' {} + 2>/dev/null || find "$target" -maxdepth 1 -exec stat -f '%Sp %Su:%Sg %N' {} + 2>/dev/null
     else
-        find "$target" -maxdepth 1 -mindepth 1 -exec ls -ld {} + 2>/dev/null | awk '{perm=$1; owner=$3; grp=$4; sub(/^([^[:space:]]+[[:space:]]+){8}/, ""); print perm, owner":"grp, $0}'
+        find "$target" -maxdepth 1 -exec ls -ld {} + 2>/dev/null | awk '{perm=$1; owner=$3; grp=$4; sub(/^([^[:space:]]+[[:space:]]+){8}/, ""); print perm, owner":"grp, $0}'
     fi
 }
 
