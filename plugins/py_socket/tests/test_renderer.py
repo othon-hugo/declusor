@@ -29,7 +29,7 @@ class TestPySocketRenderer:
         renderer = py_socket.PySocketRenderer()
         source_b64 = util.convert_to_base64(b"print('hello')")
         rendered = renderer.render_operation_command(config.OperationCode.EXEC_FILE, source_b64)
-        assert rendered == f"execute_source(decode_base64({source_b64!r}).decode('utf-8'))"
+        assert rendered == "execute_source(\"print('hello')\")"
 
     def test_renderer__render_exec_file__binary_payload__renders_binary_execution_with_cleanup(self) -> None:
         """Verify EXEC_FILE opcode with non-UTF8 binary renders execute_binary call with cleanup."""
@@ -67,7 +67,7 @@ class TestPySocketRenderer:
         renderer = py_socket.PySocketRenderer()
         module_b64 = util.convert_to_base64(b"x = 42\nprint(x)")
         rendered = renderer.render_operation_command(config.OperationCode.LOAD_MODULE, module_b64)
-        assert rendered == f"execute_source(decode_base64({module_b64!r}).decode('utf-8'))"
+        assert rendered == "execute_source('x = 42\\nprint(x)')"
 
     def test_renderer__render_exec_code__wraps_in_execute_source(self) -> None:
         """Verify EXEC_CODE opcode wraps code in execute_source call."""
@@ -80,7 +80,7 @@ class TestPySocketRenderer:
         py_shebang = "#!/usr/bin/env python\nprint('hello')"
         assert renderer.render_operation_command(config.OperationCode.EXEC_CODE, py_shebang) == f"execute_source({py_shebang!r})"
 
-        assert renderer.render_operation_command(config.OperationCode.EXEC_CODE) == "execute_source('')"
+        assert renderer.render_operation_command(config.OperationCode.EXEC_CODE) is None
 
     def test_renderer__render_exec_command__wraps_command_in_execute_system_command(self) -> None:
         """Verify EXEC_COMMAND deterministically wraps commands in execute_system_command."""
@@ -95,13 +95,13 @@ class TestPySocketRenderer:
         assert renderer.render_operation_command(config.OperationCode.EXEC_COMMAND, cmd) == expected
 
         cmd_quotes = "echo 'hello world' \"nested\""
-        expected_quotes = f"execute_system_command({util.quote(cmd_quotes)})"
+        expected_quotes = f"execute_system_command({cmd_quotes!r})"
         assert renderer.render_operation_command(config.OperationCode.EXEC_COMMAND, cmd_quotes) == expected_quotes
 
     def test_renderer__render_exec_command_empty__returns_empty_execute_system_command_call(self) -> None:
-        """Verify EXEC_COMMAND with empty or missing arguments returns empty execute_system_command call."""
+        """Verify EXEC_COMMAND with missing arguments returns None and empty string wraps empty call."""
 
         renderer = py_socket.PySocketRenderer()
 
-        assert renderer.render_operation_command(config.OperationCode.EXEC_COMMAND) == "execute_system_command('')"
+        assert renderer.render_operation_command(config.OperationCode.EXEC_COMMAND) is None
         assert renderer.render_operation_command(config.OperationCode.EXEC_COMMAND, "") == "execute_system_command('')"

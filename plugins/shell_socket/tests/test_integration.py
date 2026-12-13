@@ -3,9 +3,9 @@
 import base64
 import subprocess
 
-import declusor_shell_socket as shell_socket
-
 from declusor import config, contract, transport
+
+import declusor_shell_socket as shell_socket
 
 
 class TestShellSocketIntegration:

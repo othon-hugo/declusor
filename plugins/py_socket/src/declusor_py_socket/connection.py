@@ -6,11 +6,8 @@ from collections.abc import Generator, Mapping
 
 from declusor import config, contract, util
 
-from .renderer import PySocketRenderer
-
 __all__ = [
     "PySocketConnection",
-    "PySocketRenderer",
 ]
 
 
@@ -100,24 +97,24 @@ class PySocketConnection(contract.IConnection):
 
         self._transport.timeout = value
 
-    def prepare_helpers_payload(self) -> bytes:
-        """Prepare the helper library bundle in the negotiated encoding.
+    def prepare_libraries_payload(self) -> bytes:
+        """Prepare the standard library bundle in the negotiated encoding.
 
         If the remote agent is bytecode-compatible, compiles the concatenated
-        helpers and serializes them using marshal. Otherwise, encodes the raw
-        helpers as UTF-8 source code for target-side in-memory compilation.
+        libraries and serializes them using marshal. Otherwise, encodes the raw
+        libraries as UTF-8 source code for target-side in-memory compilation.
         """
 
-        raw_helpers = b"\n\n".join(self._files.load_all_helpers().values())
-        helpers_source = raw_helpers.decode("utf-8", errors="replace")
+        raw_libraries = b"\n\n".join(self._files.load_all_libraries().values())
+        libraries_source = raw_libraries.decode("utf-8", errors="replace")
 
         if self._is_bytecode_compatible:
             try:
-                return util.lang.python.compile_and_serialize(helpers_source, "<helpers>")
-            except SyntaxError:
-                pass
+                return util.lang.python.compile_and_serialize(libraries_source, "<libraries>")
+            except SyntaxError as error:
+                raise config.ConnectionError(f"Failed to compile standard libraries (<libraries>): {error}") from error
 
-        return helpers_source.encode("utf-8")
+        return libraries_source.encode("utf-8")
 
     def send_python_payload(self, source: str, filename: str = "<remote>") -> None:
         """Send a Python payload in the negotiated desired encoding.
@@ -129,10 +126,11 @@ class PySocketConnection(contract.IConnection):
         if self._is_bytecode_compatible:
             try:
                 payload = util.lang.python.compile_and_serialize(source, filename)
-                self.write(payload)
-                return
-            except SyntaxError:
-                pass
+            except SyntaxError as error:
+                raise config.ConnectionError(f"Failed to compile Python payload ({filename}): {error}") from error
+
+            self.write(payload)
+            return
 
         self.write(source.encode("utf-8"))
 
@@ -140,7 +138,7 @@ class PySocketConnection(contract.IConnection):
         """Perform the Python agent initialization handshake.
 
         Negotiates Python bytecode compatibility with the remote client, transmits
-        the helper bundle in the negotiated desired encoding (precompiled marshaled
+        the library bundle in the negotiated desired encoding (precompiled marshaled
         bytecode if compatible, UTF-8 source otherwise), and verifies the client ACK token.
         """
 
@@ -154,32 +152,53 @@ class PySocketConnection(contract.IConnection):
             self.close()
             raise config.ConnectionHandshakeError("Failed establishing transport session.", expected_ack=self._expected_ack) from error
 
-        # Step 0: Transmit Stage 1 payload if staged launcher strategy
-        if self._stage1_payload is not None:
-            if len(self._stage1_payload) > self._max_tlv_frame_size:
-                self.close()
+        self._send_stage1_payload()
+        self._receive_client_metadata()
 
-                raise config.ConnectionHandshakeError(
-                    f"Stage 1 payload exceeds maximum size of {self._max_tlv_frame_size} bytes.",
-                    expected_ack=self._expected_ack,
-                )
+        try:
+            libraries_payload = self.prepare_libraries_payload()
+        except config.ConnectionError as error:
+            self.close()
+            raise config.ConnectionHandshakeError(str(error), expected_ack=self._expected_ack) from error
 
-            stage_frame = struct.pack(">I", len(self._stage1_payload)) + self._stage1_payload
+        self.write(libraries_payload)
+        self._verify_client_ack()
 
-            try:
-                self._transport.write(stage_frame)
-            except (config.ConnectionClosed, config.ConnectionTimeoutError, config.ConnectionError) as error:
-                self.close()
+        self._state = contract.ConnectionState.CONNECTED
 
-                raise config.ConnectionHandshakeError(
-                    "Failed delivering Stage 1 script during handshake.",
-                    expected_ack=self._expected_ack,
-                ) from error
+        with self._lock:
+            self._active_commands = 0
+            self._command_ready.clear()
 
-        # Step 1: Read client runtime metadata TLV frame (channel 1)
+    def _send_stage1_payload(self) -> None:
+        """Transmit Stage-1 bootstrap payload when operating in staged mode."""
+
+        if self._stage1_payload is None:
+            return
+
+        if len(self._stage1_payload) > self._max_tlv_frame_size:
+            self.close()
+            raise config.ConnectionHandshakeError(
+                f"Stage 1 payload exceeds maximum size of {self._max_tlv_frame_size} bytes.",
+                expected_ack=self._expected_ack,
+            )
+
+        stage_frame = struct.pack(">I", len(self._stage1_payload)) + self._stage1_payload
+
+        try:
+            self._transport.write(stage_frame)
+        except (config.ConnectionClosed, config.ConnectionTimeoutError, config.ConnectionError) as error:
+            self.close()
+            raise config.ConnectionHandshakeError(
+                "Failed delivering Stage 1 script during handshake.",
+                expected_ack=self._expected_ack,
+            ) from error
+
+    def _receive_client_metadata(self) -> None:
+        """Read and parse client runtime metadata TLV frame."""
+
         try:
             header = self._transport.read_exact(5)
-
             _, length = struct.unpack(">BI", header)
 
             if length > self._max_tlv_frame_size:
@@ -188,16 +207,15 @@ class PySocketConnection(contract.IConnection):
             raw_meta = self._transport.read_exact(length) if length > 0 else b"{}"
             metadata = json.loads(raw_meta.decode("utf-8", errors="replace"))
 
-            match metadata:
-                case dict():
-                    self._client_runtime = metadata
-                    self._is_bytecode_compatible = util.lang.python.check_bytecode_compatibility(
-                        metadata.get("magic", ""),
-                        metadata.get("version", []),
-                        metadata.get("implementation", "CPython"),
-                    )
-                case _:
-                    self._is_bytecode_compatible = False
+            if isinstance(metadata, dict):
+                self._client_runtime = metadata
+                self._is_bytecode_compatible = util.lang.python.check_bytecode_compatibility(
+                    metadata.get("magic", ""),
+                    metadata.get("version", []),
+                    metadata.get("implementation", "CPython"),
+                )
+            else:
+                self._is_bytecode_compatible = False
         except (config.ConnectionClosed, config.ConnectionTimeoutError, config.ConnectionError) as error:
             self.close()
             raise config.ConnectionHandshakeError(
@@ -211,11 +229,9 @@ class PySocketConnection(contract.IConnection):
                 expected_ack=self._expected_ack,
             ) from error
 
-        # Step 2: Transmit helper libraries in the negotiated desired encoding
-        helpers_payload = self.prepare_helpers_payload()
-        self.write(helpers_payload)
+    def _verify_client_ack(self) -> None:
+        """Read and verify the 32-byte client acknowledgment token."""
 
-        # Step 3: Read and verify 32-byte client ACK token
         expected_ack = self._expected_ack
 
         try:
@@ -236,12 +252,6 @@ class PySocketConnection(contract.IConnection):
                 "Failed waiting for client ACK during session initialization.",
                 expected_ack=expected_ack,
             ) from error
-
-        self._state = contract.ConnectionState.CONNECTED
-
-        with self._lock:
-            self._active_commands = 0
-            self._command_ready.clear()
 
     def write(self, data: bytes, /) -> None:
         """Send a command payload to the remote Python agent over the STDIN bus."""
@@ -331,7 +341,12 @@ class PySocketConnection(contract.IConnection):
 
         return self
 
-    def __exit__(self, *_: object) -> None:
+    def __exit__(
+        self,
+        exc_type: object,
+        exc_val: object,
+        exc_tb: object,
+    ) -> None:
         """Exit context manager, closing connection transport."""
 
         self.close()

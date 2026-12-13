@@ -3,6 +3,3 @@
 shell=bash
 external-sources=true
 source-path=SCRIPTDIR
-
-# Keep the project-specific exceptions explicit and narrow.
-disable=SC2012,SC2015,SC2086

@@ -60,9 +60,6 @@ class PySocketPlugin(contract.IPluginExtension[PySocketConfig]):
     )
     """Set of supported launcher delivery kinds."""
 
-    supported_transport_layers: frozenset[config.TransportLayer] = frozenset({})
-    """Set of supported transport layer protocols."""
-
     @classmethod
     def configure_parser(cls, parser: contract.IArgumentParser, /) -> None:
         """Register py_socket-specific command-line arguments."""
@@ -152,9 +149,10 @@ class PySocketRuntime(contract.IPluginRuntime):
         rendered_bytes = self._processor.render_launcher(
             self._plugin_config.host,
             self._plugin_config.port,
-            self._expected_ack,
+            acknowledge=self._expected_ack,
             kind=kind,
-            transport_layers=self._plugin_config.transport_layers,
+            transport_layer=self._plugin_config.transport_layer,
+            transport_key=self._plugin_config.transport_key,
         )
 
         wrapper = self.STAGED_WRAPPER_TEMPLATE if kind is config.LauncherKind.STAGED else self.DEFAULT_WRAPPER_TEMPLATE
@@ -173,9 +171,10 @@ class PySocketRuntime(contract.IPluginRuntime):
             stageless_bytes = self._processor.render_launcher(
                 self._plugin_config.host,
                 self._plugin_config.port,
-                self._expected_ack,
+                acknowledge=self._expected_ack,
                 kind=config.LauncherKind.STAGELESS,
-                transport_layers=self._plugin_config.transport_layers,
+                transport_layer=self._plugin_config.transport_layer,
+                transport_key=self._plugin_config.transport_key,
             )
             stage1_payload = bytes.fromhex(stageless_bytes.decode("ascii"))
 
@@ -189,10 +188,25 @@ class PySocketRuntime(contract.IPluginRuntime):
         )
 
 
-class PySocketProcessor(contract.IPluginProcessor):
+def _resolve_transport_key_hex(
+    transport_layer: config.TransportLayer,
+    transport_key: bytes | None,
+) -> str:
+    """Return hex-encoded active transport key for the selected transport layer."""
+
+    if transport_layer is config.TransportLayer.XOR:
+        return (transport_key if transport_key is not None else config.DEFAULT_XOR_KEY).hex()
+
+    if transport_layer is config.TransportLayer.HMAC:
+        return (transport_key if transport_key is not None else config.DEFAULT_HMAC_KEY).hex()
+
+    return (transport_key or b"").hex()
+
+
+class PySocketProcessor(core.AssetProcessor):
     """Filesystem adapter for Python client templates, libraries and payloads.
 
-    Resolves launchers, helpers and modules from the plugin's own self-contained
+    Resolves launchers, libraries and modules from the plugin's own self-contained
     assets directory, with support for user-specified overlay directories.
     """
 
@@ -204,35 +218,28 @@ class PySocketProcessor(contract.IPluginProcessor):
     ) -> None:
         """Initialize asset processor with filesystem paths and permitted extensions."""
 
-        self._filesystem = filesystem
-        self._library_extensions = library_extensions
-        self._module_extensions = module_extensions
-
-    @property
-    def filesystem(self) -> contract.PluginFilesystem:
-        """The plugin filesystem layout exposing asset directories."""
-
-        return self._filesystem
-
-    @property
-    def helpers(self) -> bytes:
-        """Concatenated bootstrap helper libraries sent to the client during handshake."""
-
-        all_helpers = self.load_all_helpers()
-
-        return b"\n\n".join(all_helpers.values())
+        super().__init__(
+            filesystem,
+            library_extensions=library_extensions,
+            module_extensions=module_extensions,
+            library_separator=b"\n\n",
+        )
 
     def render_launcher(
         self,
         host: str,
         port: int,
-        acknowledge: bytes,
         /,
         *,
+        acknowledge: bytes = b"",
         kind: config.LauncherKind = config.LauncherKind.STAGELESS,
-        transport_layers: tuple[str, ...] = (),
+        transport_layer: config.TransportLayer = config.DEFAULT_TRANSPORT_LAYER,
+        transport_key: bytes | None = None,
     ) -> bytes:
         """Read, interpolate, sanitize, and return client launcher script."""
+
+        transport_name = transport_layer.value
+        transport_key_hex = _resolve_transport_key_hex(transport_layer, transport_key)
 
         if kind is config.LauncherKind.STAGED:
             stager_path = self._filesystem.launchers / "py_socket_stager.py"
@@ -248,6 +255,8 @@ class PySocketProcessor(contract.IPluginProcessor):
                 PORT=str(port),
                 DECLUSOR_HOST=host,
                 DECLUSOR_PORT=str(port),
+                DECLUSOR_TRANSPORT=transport_name,
+                DECLUSOR_TRANSPORT_KEY=transport_key_hex,
             )
 
             return rendered.strip().encode("utf-8")
@@ -270,11 +279,10 @@ class PySocketProcessor(contract.IPluginProcessor):
             DECLUSOR_ACK=hex_ack,
             DECLUSOR_CH_EXIT=str(int(config.ChannelType.PROCESS_EXIT)),
             DECLUSOR_CH_STDOUT=str(int(config.ChannelType.STDOUT)),
-            DECLUSOR_CH_STDERR=str(int(config.ChannelType.STDERR)),
-            DECLUSOR_CH_STDIN=str(int(config.ChannelType.STDIN)),
-            DECLUSOR_CH_SIGNAL=str(int(config.ChannelType.SIGNAL)),
             DECLUSOR_CH_HEARTBEAT=str(int(config.ChannelType.HEARTBEAT)),
             DECLUSOR_MAX_TLV_FRAME_SIZE=str(config.MAX_TLV_FRAME_SIZE),
+            DECLUSOR_TRANSPORT=transport_name,
+            DECLUSOR_TRANSPORT_KEY=transport_key_hex,
         )
 
         sanitized = lang.python.sanitize_source(rendered)
@@ -282,74 +290,22 @@ class PySocketProcessor(contract.IPluginProcessor):
 
         return encoded.encode("ascii")
 
-    def find_helper(self, helper_name: str, /) -> Path | None:
-        """Resolve a single helper library by name or relative path."""
-
-        helper_path = (self._filesystem.helpers / helper_name).resolve()
-
-        if helper_path.is_file():
-            return helper_path
-
-        for ext in self._library_extensions:
-            candidate = (self._filesystem.helpers / f"{helper_name}{ext}").resolve()
-
-            if candidate.is_file():
-                return candidate
-
-        return None
-
     def find_module(self, module_name: str, /) -> Path | None:
         """Resolve an on-demand module by name or relative path."""
 
         clean_name = module_name.removeprefix("modules/").removeprefix(f"modules{os.sep}")
-        module_path = (self._filesystem.modules / clean_name).resolve()
+        return super().find_module(clean_name)
 
-        if module_path.is_file():
-            return module_path
+    def load_library(self, library_path: Path | str, /) -> bytes:
+        """Load a single library by path or name."""
 
-        for ext in self._module_extensions:
-            candidate = (self._filesystem.modules / f"{clean_name}{ext}").resolve()
-
-            if candidate.is_file():
-                return candidate
-
-        return None
-
-    def load_helper(self, helper_path: Path | str, /) -> bytes:
-        """Load a single helper library by path or name."""
-
-        path = Path(helper_path)
-        path = (self._filesystem.helpers / path).resolve() if not path.is_absolute() else path.resolve()
-
-        if not util.validate_file_relative(path, self._filesystem.helpers):
-            raise config.InvalidOperation(f"Helper path {str(helper_path)!r} is outside permitted directory.")
-
-        return util.load_file(path)
-
-    def load_all_helpers(self) -> Mapping[str, bytes]:
-        """Load all valid Python helper libraries."""
-
-        if not self._filesystem.helpers.exists():
-            return {}
-
-        helpers: dict[str, bytes] = {}
-
-        for file in sorted(self._filesystem.helpers.iterdir()):
-            if file.is_file() and util.validate_file_extension(file, self._library_extensions):
-                helpers[file.name] = util.load_file(file)
-
-        return helpers
+        path = Path(library_path)
+        resolved = (self._filesystem.libraries / path).resolve() if not path.is_absolute() else path.resolve()
+        return super().load_library(resolved)
 
     def load_module(self, module_path: Path | str, /) -> bytes:
         """Load one operator-selected module from the modules directory."""
 
         path = Path(module_path)
-        path = (self._filesystem.modules / path).resolve() if not path.is_absolute() else path.resolve()
-
-        if not util.validate_file_relative(path, self._filesystem.modules):
-            raise config.InvalidOperation(f"Module path {str(module_path)!r} is outside the permitted modules directory.")
-
-        if not util.validate_file_extension(path, self._module_extensions):
-            raise config.InvalidOperation(f"Module {path.name!r} has an unsupported extension. Allowed: {self._module_extensions}")
-
-        return util.load_file(path)
+        resolved = (self._filesystem.modules / path).resolve() if not path.is_absolute() else path.resolve()
+        return super().load_module(resolved)

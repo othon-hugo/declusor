@@ -12,11 +12,6 @@
 # Diagnostics & Capability Discovery
 # =============================================================================
 
-# Silently swallow internal helper errors so nothing leaks to the operator
-err() {
-    return 0
-}
-
 # Check if a command or binary is available in the current environment
 have() {
     command -v "$1" >/dev/null 2>&1
@@ -76,7 +71,11 @@ hash_value() {
 
     while [ $# -gt 0 ]; do
         case "$1" in
-            -a) algo="$2"; shift 2 ;;
+            -a)
+                [ $# -ge 2 ] || return 1
+                algo="$2"
+                shift 2
+                ;;
             *) break ;;
         esac
     done
@@ -95,7 +94,7 @@ hash_value() {
         elif have openssl; then
             openssl dgst "-$algo" 2>/dev/null | awk '{print $NF}'
         elif have python3; then
-            python3 -c "import sys, hashlib; print(hashlib.new('$algo', sys.stdin.buffer.read()).hexdigest())" 2>/dev/null
+            python3 -c 'import sys, hashlib; print(hashlib.new(sys.argv[1], sys.stdin.buffer.read()).hexdigest())' "$algo" 2>/dev/null
         elif [ "$algo" = "md5" ] && have md5; then
             md5 -q 2>/dev/null
         fi
@@ -181,7 +180,13 @@ extract_archive() {
         if have tar; then
             tar -xzf - -C "$dest" 2>/dev/null || { decompress_gzip | tar -xf - -C "$dest" 2>/dev/null; }
         elif have python3; then
-            python3 -c 'import sys, io, tarfile; tar = tarfile.open(fileobj=io.BytesIO(sys.stdin.buffer.read()), mode="r:gz"); tar.extractall(sys.argv[1]); tar.close()' "$dest" 2>/dev/null
+            python3 -c '
+import inspect, io, sys, tarfile
+tar = tarfile.open(fileobj=io.BytesIO(sys.stdin.buffer.read()), mode="r:gz")
+kw = {"filter": "data"} if "filter" in inspect.signature(tar.extractall).parameters else {}
+tar.extractall(sys.argv[1], **kw)
+tar.close()
+' "$dest" 2>/dev/null
         else
             return 1
         fi
@@ -190,7 +195,13 @@ extract_archive() {
         if have tar; then
             tar -xzf "$src" -C "$dest" 2>/dev/null || { decompress_gzip < "$src" | tar -xf - -C "$dest" 2>/dev/null; }
         elif have python3; then
-            python3 -c 'import sys, tarfile; tar = tarfile.open(sys.argv[1], "r:gz"); tar.extractall(sys.argv[2]); tar.close()' "$src" "$dest" 2>/dev/null
+            python3 -c '
+import inspect, sys, tarfile
+tar = tarfile.open(sys.argv[1], "r:gz")
+kw = {"filter": "data"} if "filter" in inspect.signature(tar.extractall).parameters else {}
+tar.extractall(sys.argv[2], **kw)
+tar.close()
+' "$src" "$dest" 2>/dev/null
         else
             return 1
         fi
@@ -259,7 +270,7 @@ execute_source() {
         code="$(cat 2>/dev/null)"
     fi
 
-    eval "$code" 2>/dev/null
+    eval "$code"
 }
 
 # Make a target binary executable, invoke it with arguments, and optionally unlink it
@@ -277,7 +288,7 @@ execute_binary() {
 
     chmod +x "$filepath" 2>/dev/null
 
-    "$filepath" "$@" 2>/dev/null
+    "$filepath" "$@"
     local rc=$?
 
     [ $cleanup -eq 1 ] && remove_file "$filepath"
@@ -296,9 +307,9 @@ fetch_url() {
 
     while [ $# -gt 0 ]; do
         case "$1" in
-            -X) method="$2"; shift 2 ;;
-            -H) header="$2"; shift 2 ;;
-            -t) timeout="$2"; shift 2 ;;
+            -X) [ $# -ge 2 ] || return 1; method="$2"; shift 2 ;;
+            -H) [ $# -ge 2 ] || return 1; header="$2"; shift 2 ;;
+            -t) [ $# -ge 2 ] || return 1; timeout="$2"; shift 2 ;;
             *) break ;;
         esac
     done
@@ -306,56 +317,31 @@ fetch_url() {
     local url="${1:-}" target="${2:-}"
     [ -n "$url" ] || return 1
 
-    if [ -n "$target" ]; then
-        if have curl; then
-            if [ -n "$header" ]; then
-                curl -sSL -X "$method" -H "$header" --max-time "$timeout" "$url" -o "$target" 2>/dev/null
-            else
-                curl -sSL -X "$method" --max-time "$timeout" "$url" -o "$target" 2>/dev/null
-            fi
-        elif have wget; then
-            if [ -n "$header" ]; then
-                wget -q --method="$method" --header="$header" -T "$timeout" -O "$target" "$url" 2>/dev/null
-            else
-                wget -q --method="$method" -T "$timeout" -O "$target" "$url" 2>/dev/null
-            fi
-        elif have python3; then
-            python3 -c '
+    if have curl; then
+        local -a curl_args=(-sSL -X "$method" --max-time "$timeout")
+        [ -n "$header" ] && curl_args+=(-H "$header")
+        [ -n "$target" ] && curl_args+=(-o "$target")
+        curl "${curl_args[@]}" "$url" 2>/dev/null
+    elif have wget; then
+        local -a wget_args=(-q "--method=$method" -T "$timeout" -O "${target:--}")
+        [ -n "$header" ] && wget_args+=("--header=$header")
+        wget "${wget_args[@]}" "$url" 2>/dev/null
+    elif have python3; then
+        python3 -c '
 import sys, urllib.request
 url, target, method, hdr, to = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4], float(sys.argv[5])
 headers = dict([hdr.split(": ", 1)]) if ": " in hdr else {}
 req = urllib.request.Request(url, headers=headers, method=method)
-with urllib.request.urlopen(req, timeout=to) as r, open(target, "wb") as f:
-    f.write(r.read())
-' "$url" "$target" "$method" "$header" "$timeout" 2>/dev/null
-        else
-            return 1
-        fi
-    else
-        if have curl; then
-            if [ -n "$header" ]; then
-                curl -sSL -X "$method" -H "$header" --max-time "$timeout" "$url" 2>/dev/null
-            else
-                curl -sSL -X "$method" --max-time "$timeout" "$url" 2>/dev/null
-            fi
-        elif have wget; then
-            if [ -n "$header" ]; then
-                wget -q --method="$method" --header="$header" -T "$timeout" -O- "$url" 2>/dev/null
-            else
-                wget -q --method="$method" -T "$timeout" -O- "$url" 2>/dev/null
-            fi
-        elif have python3; then
-            python3 -c '
-import sys, urllib.request
-url, method, hdr, to = sys.argv[1], sys.argv[2], sys.argv[3], float(sys.argv[4])
-headers = dict([hdr.split(": ", 1)]) if ": " in hdr else {}
-req = urllib.request.Request(url, headers=headers, method=method)
 with urllib.request.urlopen(req, timeout=to) as r:
-    sys.stdout.buffer.write(r.read())
-' "$url" "$method" "$header" "$timeout" 2>/dev/null
-        else
-            return 1
-        fi
+    data = r.read()
+if target:
+    with open(target, "wb") as f:
+        f.write(data)
+else:
+    sys.stdout.buffer.write(data)
+' "$url" "$target" "$method" "$header" "$timeout" 2>/dev/null
+    else
+        return 1
     fi
 }
 
@@ -458,10 +444,11 @@ get_current_user() {
 }
 
 CURRENT_USER="$(get_current_user)"
-    
-# Resolves the current effective username via a multi-tier fallback chain, defaulting to the numeric EUID.
+export CURRENT_USER
+
+# Runs find from an optional search root while pruning volatile pseudo-filesystems.
 run_safe_find() {
-    command -v find >/dev/null 2>&1 || return 127
+    have find || return 127
 
     # Treat the first argument as the search root unless it starts a find expression.
     local root="/"
@@ -474,6 +461,25 @@ run_safe_find() {
 
     # Strip trailing slashes (except "/") so -path comparisons remain consistent.
     [ "$root" != "/" ] && root="${root%/}"
+
+    # Hoist leading global options before the prune expression for GNU/BSD find compatibility.
+    local -a global_opts=()
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            -maxdepth|-mindepth)
+                [ $# -ge 2 ] || break
+                global_opts+=("$1" "$2")
+                shift 2
+                ;;
+            -xdev|-mount|-follow|-L|-H|-P)
+                global_opts+=("$1")
+                shift
+                ;;
+            *)
+                break
+                ;;
+        esac
+    done
 
     # Baseline pseudo-filesystems and loopback/volatile paths that stall or pollute scans.
     local -a prune_expr=(
@@ -497,7 +503,7 @@ run_safe_find() {
         esac
     done
 
-    local -a cmd=(find "$root" '(' "${prune_expr[@]}" ')' -prune)
+    local -a cmd=(find "$root" "${global_opts[@]}" '(' "${prune_expr[@]}" ')' -prune)
 
     if [ $# -gt 0 ]; then
         cmd+=(-o '(' "$@" ')')
@@ -546,13 +552,14 @@ list_perms() {
     local target="${1:-.}"
     local find_printf_pattern='%-12M %u:%-10g %p\n'
 
+    [ -e "$target" ] || return 0
 
     if find . -prune -printf '' >/dev/null 2>&1; then
         find "$target" -maxdepth 1 -printf "$find_printf_pattern" 2>/dev/null
     elif have stat; then
-        stat -c '%A %U:%G %n' "$target"/* 2>/dev/null || stat -f '%Sp %Su:%Sg %N' "$target"/* 2>/dev/null
+        find "$target" -maxdepth 1 -exec stat -c '%A %U:%G %n' {} + 2>/dev/null || find "$target" -maxdepth 1 -exec stat -f '%Sp %Su:%Sg %N' {} + 2>/dev/null
     else
-        find "$target" -maxdepth 1 -mindepth 1 -exec ls -ld {} + 2>/dev/null | awk '{print $1, $3":"$4, $9}'
+        find "$target" -maxdepth 1 -mindepth 1 -exec ls -ld {} + 2>/dev/null | awk '{perm=$1; owner=$3; grp=$4; sub(/^([^[:space:]]+[[:space:]]+){8}/, ""); print perm, owner":"grp, $0}'
     fi
 }
 
@@ -564,7 +571,7 @@ format_perms() {
         if have stat; then
             stat -c '%A;%U:%G;%n' "$path" 2>/dev/null || stat -f '%Sp;%Su:%Sg;%N' "$path" 2>/dev/null
         else
-            ls -ld "$path" 2>/dev/null | awk '{print $1 ";" $3 ":" $4 ";" $NF}'
+            find "$path" -maxdepth 0 -exec ls -ld {} + 2>/dev/null | awk -v p="$path" '{print $1 ";" $3 ":" $4 ";" p}'
         fi
     done
 }
@@ -579,14 +586,19 @@ _column_fallback() {
 
     while [ $# -gt 0 ]; do
         case "$1" in
-            -s) sep="$2"; shift 2 ;;
+            -s) [ $# -ge 2 ] || break; sep="$2"; shift 2 ;;
             -s*) sep="${1#-s}"; shift ;;
             -t) shift ;;
             *) shift ;;
         esac
     done
 
-    awk -F"$sep" '{
+    awk -v raw_sep="$sep" '
+    BEGIN {
+        gsub(/[][().*+?^$\\|{}]/, "\\\\&", raw_sep)
+        FS = raw_sep
+    }
+    {
         for (i=1; i<=NF; i++) {
             if (length($i) > w[i]) w[i] = length($i)
             row[NR, i] = $i

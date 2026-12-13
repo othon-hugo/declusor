@@ -20,14 +20,14 @@ class TestPySocketConformance(testing.PluginConformanceTestSuite[py_socket.plugi
         launcher = tmp_path / "py_socket_client.py"
         launcher.write_text("# py_socket test launcher")
 
-        helpers = tmp_path / "helpers"
-        helpers.mkdir(exist_ok=True)
+        libraries = tmp_path / "libraries"
+        libraries.mkdir(exist_ok=True)
 
         modules = tmp_path / "modules"
         modules.mkdir(exist_ok=True)
 
         return {
             "launcher_path": launcher,
-            "helpers_dir": helpers,
+            "libraries_dir": libraries,
             "modules_dir": modules,
         }

@@ -1,94 +1,94 @@
-"""Unit tests verifying ShellSocketProcessor asset resolution, helpers, and modules."""
+"""Unit tests verifying ShellSocketProcessor asset resolution, libraries, and modules."""
 
 from pathlib import Path
 
-import declusor_shell_socket as shell_socket
 import pytest
-
 from declusor import config, contract
+
+import declusor_shell_socket as shell_socket
 
 
 class TestShellSocketProcessor:
     """Tests for ShellSocketProcessor asset loading, traversal prevention, and stager rendering."""
 
-    def test_load_all_helpers__valid_directory__returns_mapping(self, tmp_path: Path) -> None:
-        """Verify load_all_helpers loads all valid shell helper scripts into a mapping."""
+    def test_load_all_libraries__valid_directory__returns_mapping(self, tmp_path: Path) -> None:
+        """Verify load_all_libraries loads all valid shell library scripts into a mapping."""
 
-        helpers = tmp_path / "helpers"
-        helpers.mkdir(parents=True)
-        (helpers / "common.sh").write_bytes(b"echo common")
-        (helpers / "network.sh").write_bytes(b"echo network")
-        (helpers / "ignored.txt").write_bytes(b"ignored")
+        libraries = tmp_path / "libraries"
+        libraries.mkdir(parents=True)
+        (libraries / "common.sh").write_bytes(b"echo common")
+        (libraries / "network.sh").write_bytes(b"echo network")
+        (libraries / "ignored.txt").write_bytes(b"ignored")
 
         fs = contract.PluginFilesystem.from_root(tmp_path)
         processor = shell_socket.ShellSocketProcessor(fs)
 
-        loaded = processor.load_all_helpers()
+        loaded = processor.load_all_libraries()
 
         assert loaded == {
             "common.sh": b"echo common",
             "network.sh": b"echo network",
         }
 
-    def test_load_all_helpers__missing_directory__returns_empty_mapping(self, tmp_path: Path) -> None:
-        """Verify load_all_helpers returns empty dictionary when helpers directory does not exist."""
+    def test_load_all_libraries__missing_directory__returns_empty_mapping(self, tmp_path: Path) -> None:
+        """Verify load_all_libraries returns empty dictionary when libraries directory does not exist."""
 
         fs = contract.PluginFilesystem.from_root(tmp_path)
         processor = shell_socket.ShellSocketProcessor(fs)
 
-        assert processor.load_all_helpers() == {}
+        assert processor.load_all_libraries() == {}
 
-    def test_load_helper__valid_name__returns_file_bytes(self, tmp_path: Path) -> None:
-        """Verify load_helper loads a specific helper library by name."""
+    def test_load_library__valid_name__returns_file_bytes(self, tmp_path: Path) -> None:
+        """Verify load_library loads a specific library by name."""
 
-        helpers = tmp_path / "helpers"
-        helpers.mkdir(parents=True)
-        (helpers / "std.sh").write_bytes(b"echo std")
+        libraries = tmp_path / "libraries"
+        libraries.mkdir(parents=True)
+        (libraries / "std.sh").write_bytes(b"echo std")
 
         fs = contract.PluginFilesystem.from_root(tmp_path)
         processor = shell_socket.ShellSocketProcessor(fs)
 
-        assert processor.load_helper("std.sh") == b"echo std"
+        assert processor.load_library("std.sh") == b"echo std"
 
-    def test_load_helper__relative_path_traversal__raises_invalid_operation(self, tmp_path: Path) -> None:
-        """Verify load_helper rejects relative dot-dot path traversal attempts."""
+    def test_load_library__relative_path_traversal__raises_invalid_operation(self, tmp_path: Path) -> None:
+        """Verify load_library rejects relative dot-dot path traversal attempts."""
 
-        helpers = tmp_path / "helpers"
-        helpers.mkdir(parents=True)
+        libraries = tmp_path / "libraries"
+        libraries.mkdir(parents=True)
         (tmp_path / "secret.sh").write_bytes(b"secret")
 
         fs = contract.PluginFilesystem.from_root(tmp_path)
         processor = shell_socket.ShellSocketProcessor(fs)
 
-        with pytest.raises(config.InvalidOperation, match="outside permitted directory"):
-            processor.load_helper("../secret.sh")
+        with pytest.raises(config.StorageValidationError, match="escapes library directory"):
+            processor.load_library("../secret.sh")
 
-    def test_load_helper__absolute_path_traversal__raises_invalid_operation(self, tmp_path: Path) -> None:
-        """Verify load_helper rejects absolute path outside the permitted helpers directory."""
+    def test_load_library__absolute_path_traversal__raises_invalid_operation(self, tmp_path: Path) -> None:
+        """Verify load_library rejects absolute path outside the permitted libraries directory."""
 
-        helpers = tmp_path / "helpers"
-        helpers.mkdir(parents=True)
+        libraries = tmp_path / "libraries"
+        libraries.mkdir(parents=True)
         secret_file = tmp_path / "secret.sh"
         secret_file.write_bytes(b"secret")
 
         fs = contract.PluginFilesystem.from_root(tmp_path)
         processor = shell_socket.ShellSocketProcessor(fs)
 
-        with pytest.raises(config.InvalidOperation, match="outside permitted directory"):
-            processor.load_helper(str(secret_file))
+        with pytest.raises(config.StorageValidationError, match="escapes library directory"):
+            processor.load_library(str(secret_file))
 
-    def test_helpers__concatenates_all_helpers(self, tmp_path: Path) -> None:
-        """Verify helpers property concatenates all helper library scripts."""
+    def test_libraries__concatenates_all_libraries(self, tmp_path: Path) -> None:
+        """Verify libraries property concatenates all standard library scripts."""
 
-        helpers = tmp_path / "helpers"
-        helpers.mkdir(parents=True)
-        (helpers / "a.sh").write_bytes(b"echo a")
-        (helpers / "b.sh").write_bytes(b"echo b")
+        libraries = tmp_path / "libraries"
+        libraries.mkdir(parents=True)
+        (libraries / "a.sh").write_bytes(b"echo a")
+        (libraries / "b.sh").write_bytes(b"echo b")
 
         fs = contract.PluginFilesystem.from_root(tmp_path)
         processor = shell_socket.ShellSocketProcessor(fs)
 
-        assert processor.helpers == b"echo a\necho b"
+        assert processor.libraries == b"echo a\necho b"
 
     def test_load_module__valid_name__returns_file_bytes(self, tmp_path: Path) -> None:
         """Verify load_module reads modules from the designated modules directory."""
@@ -113,10 +113,10 @@ class TestShellSocketProcessor:
         fs = contract.PluginFilesystem.from_root(tmp_path)
         processor = shell_socket.ShellSocketProcessor(fs)
 
-        with pytest.raises(config.InvalidOperation, match="outside the permitted modules directory"):
+        with pytest.raises(config.StorageValidationError, match="escapes module directory"):
             processor.load_module("../outside.sh")
 
-        with pytest.raises(config.InvalidOperation, match="outside the permitted modules directory"):
+        with pytest.raises(config.StorageValidationError, match="escapes module directory"):
             processor.load_module(str(outside_file))
 
     def test_load_module__unauthorized_extension__raises_invalid_operation(self, tmp_path: Path) -> None:
@@ -129,24 +129,24 @@ class TestShellSocketProcessor:
         fs = contract.PluginFilesystem.from_root(tmp_path)
         processor = shell_socket.ShellSocketProcessor(fs)
 
-        with pytest.raises(config.InvalidOperation, match="unsupported extension"):
+        with pytest.raises(config.StorageValidationError, match="Unsupported module file extension"):
             processor.load_module("outside.txt")
 
     def test_render_launcher__valid_parameters__substitutes_template_variables(self, tmp_path: Path) -> None:
-        """Verify render_launcher formats launcher script template with host, port, and hex ACK."""
+        """Verify render_launcher formats launcher script template with host and port."""
 
         launchers = tmp_path / "launchers"
         launchers.mkdir(parents=True)
         launcher = launchers / "shell_socket_client.sh"
-        launcher.write_text("connect $DECLUSOR_HOST $DECLUSOR_PORT $DECLUSOR_ACK", encoding="utf-8")
+        launcher.write_text("connect $DECLUSOR_HOST $DECLUSOR_PORT", encoding="utf-8")
 
         fs = contract.PluginFilesystem.from_root(tmp_path)
         processor = shell_socket.ShellSocketProcessor(fs)
 
-        rendered = processor.render_launcher("127.0.0.1", 9000, b"\x01\x02")
+        rendered = processor.render_launcher("127.0.0.1", 9000)
         decoded = bytes.fromhex(rendered.decode("ascii")).decode("utf-8")
 
-        assert decoded == "connect 127.0.0.1 9000 \\x01\\x02"
+        assert decoded == "connect 127.0.0.1 9000"
 
     def test_render_launcher__staged_kind__substitutes_stager_template(self, tmp_path: Path) -> None:
         """Verify render_launcher formats stager script template with host and port."""
@@ -159,7 +159,7 @@ class TestShellSocketProcessor:
         fs = contract.PluginFilesystem.from_root(tmp_path)
         processor = shell_socket.ShellSocketProcessor(fs)
 
-        rendered = processor.render_launcher("127.0.0.1", 9000, b"\x01\x02", kind=config.LauncherKind.STAGED)
+        rendered = processor.render_launcher("127.0.0.1", 9000, acknowledge=b"\x01\x02", kind=config.LauncherKind.STAGED)
 
         assert rendered == b"connect 127.0.0.1 9000"
 

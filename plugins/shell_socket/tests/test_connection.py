@@ -4,10 +4,10 @@ import threading
 import time
 from pathlib import Path
 
-import declusor_shell_socket as shell_socket
 import pytest
-
 from declusor import config, contract, testing
+
+import declusor_shell_socket as shell_socket
 
 from .conftest import ShellConnectionFactory
 
@@ -97,11 +97,11 @@ class TestShellSocketConnectionLifecycle:
         assert conn.is_closed
         assert trans.is_closed
 
-    def test_handshake__with_ephemeral_envelope__sends_helpers_and_transitions(
+    def test_handshake__with_ephemeral_envelope__sends_libraries_and_transitions(
         self,
         make_shell_connection: ShellConnectionFactory,
     ) -> None:
-        """Verify handshake sends helpers and waits for dynamic envelope."""
+        """Verify handshake sends libraries and waits for dynamic envelope."""
 
         conn, trans = make_shell_connection(
             default_nonce="fixed_handshake_nonce",
@@ -184,7 +184,7 @@ class TestShellSocketConnectionLifecycle:
         launchers.mkdir(exist_ok=True)
         launcher = launchers / "shell_socket_client.sh"
         launcher.write_text("$HOST:$PORT", encoding="utf-8")
-        (tmp_path / "helpers").mkdir(exist_ok=True)
+        (tmp_path / "libraries").mkdir(exist_ok=True)
         (tmp_path / "modules").mkdir(exist_ok=True)
 
         trans = testing.DummyTransport(peer_address="127.0.0.1:9000")
@@ -302,7 +302,7 @@ class TestShellSocketConnectionIO:
         launchers = tmp_path / "launchers"
         launchers.mkdir(exist_ok=True)
         (launchers / "shell_socket_client.sh").write_text("$HOST:$PORT", encoding="utf-8")
-        (tmp_path / "helpers").mkdir(exist_ok=True)
+        (tmp_path / "libraries").mkdir(exist_ok=True)
         (tmp_path / "modules").mkdir(exist_ok=True)
 
         trans = testing.DummyTransport(peer_address="127.0.0.1:9000")

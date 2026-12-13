@@ -6,7 +6,7 @@ from pathlib import Path
 
 
 def _std_sh_path() -> Path:
-    return Path(__file__).parent.parent / "assets" / "helpers" / "std.sh"
+    return Path(__file__).parent.parent / "assets" / "libraries" / "std.sh"
 
 
 def _run_in_std(command: str) -> subprocess.CompletedProcess[str]:
@@ -176,3 +176,35 @@ class TestShellSocketStdHelpersCompression:
         assert proc2.returncode == 0
         assert (dest_dir / "sample.txt").read_text() == "sample content"
         assert (dest_dir / "nested" / "nested.txt").read_text() == "nested content"
+
+
+class TestShellSocketStdHelpersInspection:
+    """Unit tests for user resolution and safe filesystem discovery in std.sh."""
+
+    def test_get_current_user__returns_non_empty_user_and_exports_current_user(self) -> None:
+        """Verify get_current_user resolves the active username and CURRENT_USER is exported."""
+
+        proc = _run_in_std('printf "%s|%s" "$(get_current_user)" "$CURRENT_USER"')
+
+        assert proc.returncode == 0
+        resolved, exported = proc.stdout.strip().split("|")
+        assert resolved != ""
+        assert exported == resolved
+
+    def test_run_safe_find__custom_root_with_maxdepth__respects_depth_without_warnings(self, tmp_path: Path) -> None:
+        """Verify run_safe_find hoists -maxdepth before -prune and returns matching paths cleanly."""
+
+        shallow = tmp_path / "shallow.txt"
+        nested_dir = tmp_path / "level1" / "level2"
+        nested_dir.mkdir(parents=True)
+        deep = nested_dir / "deep.txt"
+        shallow.write_text("ok")
+        deep.write_text("hidden")
+
+        proc = _run_in_std(f'run_safe_find "{tmp_path}" -maxdepth 1 -type f')
+
+        assert proc.returncode == 0
+        assert proc.stderr == ""
+        found = [line.strip() for line in proc.stdout.splitlines() if line.strip()]
+        assert str(shallow) in found
+        assert str(deep) not in found

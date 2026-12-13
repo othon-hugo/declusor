@@ -43,8 +43,8 @@ class TestPySocketInteractiveShell(testing.InteractiveShellTestSuite[py_socket.P
         launchers.mkdir(parents=True, exist_ok=True)
         (launchers / "py_socket_client.py").write_text("# py_socket client launcher", encoding="utf-8")
 
-        helpers = tmp_path / "helpers"
-        helpers.mkdir(parents=True, exist_ok=True)
+        libraries = tmp_path / "libraries"
+        libraries.mkdir(parents=True, exist_ok=True)
 
         modules = tmp_path / "modules"
         modules.mkdir(parents=True, exist_ok=True)

@@ -80,9 +80,9 @@ sequenceDiagram
     Note over Server,Client: Stage 1: Handshake & Identity Verification
     Client->>Transport: Outbound TCP Connection Established
     Server->>Server: Generate Handshake Nonce H0
-    Server->>Transport: H0 + \x00 + helpers + \x00
-    Transport->>Client: Deliver helpers payload
-    Client->>Client: eval helpers in-memory (std.sh)
+    Server->>Transport: H0 + \x00 + libraries + \x00
+    Transport->>Client: Deliver libraries payload
+    Client->>Client: eval libraries in-memory (std.sh)
     Client->>Transport: printf '__DECLUSOR_EOF_%s__\n' "$nonce"
     Transport->>Server: Read until __DECLUSOR_EOF_H0__
     Server->>Server: Transition to CONNECTED state

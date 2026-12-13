@@ -5,7 +5,7 @@
 ## Capabilities
 
 - Native Bash socket transport for Linux and compatible POSIX environments.
-- In-memory bootstrap and helper delivery.
+- In-memory bootstrap and library delivery.
 - Ephemeral per-command delimiters for streamed output.
 - Command execution, code/module operations, uploads, and interactive shells.
 
@@ -51,7 +51,7 @@ The wire protocol uses ephemeral envelopes over a Bash `/dev/tcp` stream. See [P
 | `src/declusor_shell_socket/connection.py` | Connection and stream I/O                          |
 | `src/declusor_shell_socket/renderer.py`   | Operation rendering                                |
 | `assets/launchers/`                       | Remote bootstrap and client payloads               |
-| `assets/helpers/`                         | Remote helper scripts                              |
+| `assets/libraries/`                       | Remote standard library scripts                    |
 | `assets/modules/`                         | Optional remote modules                            |
 
 ## Development and validation

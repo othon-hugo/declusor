@@ -3,10 +3,10 @@
 import dataclasses
 from pathlib import Path
 
-import declusor_shell_socket as shell_socket
 import pytest
-
 from declusor import config, contract, testing
+
+import declusor_shell_socket as shell_socket
 
 
 class TestShellSocketPluginConfig:

@@ -6,8 +6,8 @@
 # Available Utilities & Binaries
 (
     for tool in curl wget ssh scp rsync tar gzip base64 jq git ftp; do
-        if have "$tool"; then
-            printf '%-12s %s\n' "$tool" "$(command -v "$tool" 2>/dev/null)"
+        if tool_path="$(command -v "$tool" 2>/dev/null)"; then
+            printf '%-12s %s\n' "$tool" "$tool_path"
         fi
     done
 ) | label "Available Utilities & Binaries"
@@ -15,21 +15,21 @@
 # Security & Diagnostic Utilities
 (
     for tool in nmap nc netcat ncat telnet socat tcpdump wireshark tshark gdb strace ltrace openssl; do
-        have "$tool" && command -v "$tool" 2>/dev/null
+        command -v "$tool" 2>/dev/null
     done
 ) | label "Security & Diagnostic Utilities"
 
 # Compilers & Language Runtimes
 (
     for tool in gcc g++ clang make cmake python python3 perl ruby php java go rustc node npm; do
-        have "$tool" && command -v "$tool" 2>/dev/null
+        command -v "$tool" 2>/dev/null
     done
 ) | label "Compilers & Language Runtimes"
 
 # Container & Virtualization Tooling
 (
     for tool in docker podman kubectl crictl ctr lxc virsh systemd-detect-virt; do
-        have "$tool" && command -v "$tool" 2>/dev/null
+        command -v "$tool" 2>/dev/null
     done
 ) | label "Container & Virtualization Tooling"
 

@@ -41,7 +41,7 @@ class TestPySocketConnectionLifecycle:
             conn.handshake()
 
         assert dummy_trans.write_history == []
-        assert dummy_trans._incoming == [b"12345"]
+        assert list(dummy_trans._incoming) == [b"12345"]
 
     def test_handshake__oversized_stage1_payload__closes_connection(self, dummy_file_store: testing.DummyPluginFileStore) -> None:
         """Reject oversized staged payloads and release the transport immediately."""
@@ -65,7 +65,7 @@ class TestPySocketConnectionLifecycle:
         self,
         dummy_file_store: testing.DummyPluginFileStore,
     ) -> None:
-        """Verify PySocketConnection transmits marshaled helpers when client bytecode is compatible."""
+        """Verify PySocketConnection transmits marshaled libraries when client bytecode is compatible."""
 
         dummy_trans = testing.DummyTransport()
         ack = b"\xab" * 32
@@ -80,10 +80,10 @@ class TestPySocketConnectionLifecycle:
         assert conn.is_bytecode_compatible is True
         assert conn.client_runtime is not None
 
-        raw_helpers = b"\n\n".join(dummy_file_store.load_all_helpers().values())
-        expected_helpers = lang.python.compile_and_serialize(raw_helpers.decode("utf-8"), "<helpers>")
-        expected_helpers_frame = struct.pack(">BI", config.ChannelType.STDIN, len(expected_helpers)) + expected_helpers
-        assert dummy_trans.write_history == [expected_helpers_frame]
+        raw_libraries = b"\n\n".join(dummy_file_store.load_all_libraries().values())
+        expected_libraries = lang.python.compile_and_serialize(raw_libraries.decode("utf-8"), "<libraries>")
+        expected_libraries_frame = struct.pack(">BI", config.ChannelType.STDIN, len(expected_libraries)) + expected_libraries
+        assert dummy_trans.write_history == [expected_libraries_frame]
 
     def test_handshake__staged_payload_present__transmits_length_prefixed_stage1_before_handshake(
         self,
@@ -146,11 +146,11 @@ class TestPySocketConnectionLifecycle:
         assert conn.is_closed
         assert dummy_trans.is_closed
 
-    def test_handshake__when_bytecode_incompatible__transmits_source_helpers(
+    def test_handshake__when_bytecode_incompatible__transmits_source_libraries(
         self,
         dummy_file_store: testing.DummyPluginFileStore,
     ) -> None:
-        """Verify PySocketConnection transmits UTF-8 source helpers when bytecode is incompatible."""
+        """Verify PySocketConnection transmits UTF-8 source libraries when bytecode is incompatible."""
 
         dummy_trans = testing.DummyTransport()
         ack = b"\xab" * 32
@@ -165,9 +165,9 @@ class TestPySocketConnectionLifecycle:
         assert conn.state == contract.ConnectionState.CONNECTED
         assert conn.is_bytecode_compatible is False
 
-        raw_helpers = b"\n\n".join(dummy_file_store.load_all_helpers().values())
-        expected_helpers_frame = struct.pack(">BI", config.ChannelType.STDIN, len(raw_helpers)) + raw_helpers
-        assert dummy_trans.write_history == [expected_helpers_frame]
+        raw_libraries = b"\n\n".join(dummy_file_store.load_all_libraries().values())
+        expected_libraries_frame = struct.pack(">BI", config.ChannelType.STDIN, len(raw_libraries)) + raw_libraries
+        assert dummy_trans.write_history == [expected_libraries_frame]
 
     def test_handshake__after_initialization__resets_active_commands_and_is_idle(
         self,
@@ -404,7 +404,7 @@ class TestPySocketConnectionIO:
 
         assert conn.is_closed
         assert dummy_trans.is_closed
-        assert dummy_trans._incoming == [b"12345"]
+        assert list(dummy_trans._incoming) == [b"12345"]
 
     def test_write__sends_tlv_frame(
         self,

@@ -4,10 +4,10 @@ import threading
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 
-import declusor_shell_socket as shell_socket
 import pytest
-
 from declusor import config, contract, testing
+
+import declusor_shell_socket as shell_socket
 
 
 class TestShellSocketInteractiveShell(testing.InteractiveShellTestSuite[shell_socket.ShellSocketConnection, shell_socket.ShellSocketProcessor]):
@@ -42,8 +42,8 @@ class TestShellSocketInteractiveShell(testing.InteractiveShellTestSuite[shell_so
         launchers.mkdir(parents=True, exist_ok=True)
         (launchers / "shell_socket_client.sh").write_text("$HOST:$PORT", encoding="utf-8")
 
-        helpers = tmp_path / "helpers"
-        helpers.mkdir(parents=True, exist_ok=True)
+        libraries = tmp_path / "libraries"
+        libraries.mkdir(parents=True, exist_ok=True)
         modules = tmp_path / "modules"
         modules.mkdir(parents=True, exist_ok=True)
 

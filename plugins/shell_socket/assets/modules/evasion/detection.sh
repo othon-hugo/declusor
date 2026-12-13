@@ -7,7 +7,6 @@
 EDR_KEYWORDS="carbon|crowdstrike|cylance|sentinel|defender|symantec|mcafee|kaspersky|sophos|trendmicro|eset|bitdefender|fireeye|tanium|cb-defense|falcon|elastic|auditd|sysmon|falco|ossec|wazuh"
 
 # Active Security Processes
-# shellcheck disable=SC2009
 ( list_processes | grep -iE "$EDR_KEYWORDS" | grep -v grep ) | label "Active Security & Monitoring Processes"
 
 # Loaded Kernel Modules

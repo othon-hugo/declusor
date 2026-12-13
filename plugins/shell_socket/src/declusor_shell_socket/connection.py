@@ -56,6 +56,7 @@ class ShellSocketConnection(contract.IConnection):
 
         self._nonce_queue: deque[str] = deque()
         self._nonce_ready = util.TaskEvent()
+        self._lock = util.TaskLock()
 
         self._state = initial_state
         self._stage1_payload = stage1_payload
@@ -77,7 +78,8 @@ class ShellSocketConnection(contract.IConnection):
     def current_nonce(self) -> str | None:
         """The active ephemeral nonce for the current or most recent command."""
 
-        return self._current_nonce
+        with self._lock:
+            return self._current_nonce
 
     @property
     def timeout(self) -> float | None:
@@ -95,10 +97,13 @@ class ShellSocketConnection(contract.IConnection):
     def delim(self) -> bytes:
         """Delimiter sequence marking end of output for the active command nonce."""
 
-        if not self._current_nonce:
+        with self._lock:
+            nonce = self._current_nonce
+
+        if not nonce:
             raise config.ConnectionError("No active command nonce.")
 
-        return f"__DECLUSOR_EOF_{self._current_nonce}__".encode("ascii")
+        return f"__DECLUSOR_EOF_{nonce}__".encode("ascii")
 
     def handshake(self) -> None:
         """Perform the client initialization handshake."""
@@ -120,10 +125,10 @@ class ShellSocketConnection(contract.IConnection):
                 self.close()
                 raise config.ConnectionHandshakeError("Failed transmitting Stage 1 launcher payload.") from error
 
-        helpers_payload = b"\n".join(self._files.load_all_helpers().values())
+        libraries_payload = b"\n".join(self._files.load_all_libraries().values())
 
         try:
-            self.write(helpers_payload)
+            self.write(libraries_payload)
 
             for _ in self.read():
                 pass
@@ -146,34 +151,36 @@ class ShellSocketConnection(contract.IConnection):
         except (config.ConnectionClosed, config.ConnectionTimeoutError, config.ConnectionError) as error:
             raise config.ConnectionError(f"Failed to write to connection: {error}") from error
 
-        self._nonce_queue.append(active_nonce)
-        self._current_nonce = active_nonce
-        self._nonce_ready.set()
+        with self._lock:
+            self._nonce_queue.append(active_nonce)
+            self._current_nonce = active_nonce
+            self._nonce_ready.set()
 
     def read(self) -> Generator[bytes, None, None]:
         """Stream response chunks from the client until the ephemeral envelope delimiter."""
 
         self.ensure_can_perform_io()
 
-        if not self._nonce_queue:
+        with self._lock:
+            has_nonce = bool(self._nonce_queue)
+
+        if not has_nonce:
             self._nonce_ready.wait(timeout=0.1)
             self.ensure_can_perform_io()
 
+        with self._lock:
             if not self._nonce_queue:
                 return
 
-        nonce = self._nonce_queue.popleft()
+            nonce = self._nonce_queue.popleft()
 
-        if not self._nonce_queue:
-            self._nonce_ready.clear()
+            if not self._nonce_queue:
+                self._nonce_ready.clear()
 
-        self._current_nonce = nonce
+            self._current_nonce = nonce
 
         delim = self.delim
         delim_len = len(delim)
-
-        if not delim:
-            raise ValueError("Delimiter cannot be empty.")
 
         buffer = self._read_buffer
 
@@ -191,7 +198,8 @@ class ShellSocketConnection(contract.IConnection):
                 elif buffer.startswith(b"\n"):
                     del buffer[:1]
 
-                self._current_nonce = self._nonce_queue[0] if self._nonce_queue else None
+                with self._lock:
+                    self._current_nonce = self._nonce_queue[0] if self._nonce_queue else None
                 return
 
             keep_len = delim_len - 1
@@ -219,7 +227,12 @@ class ShellSocketConnection(contract.IConnection):
 
         return self
 
-    def __exit__(self, *_: object) -> None:
+    def __exit__(
+        self,
+        exc_type: object,
+        exc_val: object,
+        exc_tb: object,
+    ) -> None:
         """Exit context manager, closing connection transport."""
 
         self.close()
@@ -231,5 +244,6 @@ class ShellSocketConnection(contract.IConnection):
             return
 
         self._state = contract.ConnectionState.CLOSED
-        self._nonce_ready.set()
+        with self._lock:
+            self._nonce_ready.set()
         self._transport.close()

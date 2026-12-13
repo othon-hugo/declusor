@@ -3,10 +3,10 @@
 from pathlib import Path
 from typing import Protocol
 
-import declusor_shell_socket as shell_socket
 import pytest
-
 from declusor import config, contract, testing
+
+import declusor_shell_socket as shell_socket
 
 
 class ShellConnectionFactory(Protocol):
@@ -16,7 +16,6 @@ class ShellConnectionFactory(Protocol):
         self,
         transport_connection: testing.DummyTransport | None = None,
         ack: bytes = b"ack",
-        framing_mode: config.FramingMode = config.FramingMode.EPHEMERAL_ENVELOPE,
         default_nonce: str | None = "test_nonce",
         buffer_size: int = shell_socket.ShellSocketConnection.DEFAULT_BUFFER_SIZE,
         timeout: float | None = config.DEFAULT_CONNECTION_TIMEOUT,
@@ -32,7 +31,6 @@ def make_shell_connection(tmp_path: Path) -> ShellConnectionFactory:
     def _create_connection(
         transport_connection: testing.DummyTransport | None = None,
         ack: bytes = b"ack",
-        framing_mode: config.FramingMode = config.FramingMode.EPHEMERAL_ENVELOPE,
         default_nonce: str | None = "test_nonce",
         buffer_size: int = shell_socket.ShellSocketConnection.DEFAULT_BUFFER_SIZE,
         timeout: float | None = config.DEFAULT_CONNECTION_TIMEOUT,
@@ -44,8 +42,8 @@ def make_shell_connection(tmp_path: Path) -> ShellConnectionFactory:
         launcher = launchers / "shell_socket_client.sh"
         launcher.write_text("$HOST:$PORT", encoding="utf-8")
 
-        helpers = tmp_path / "helpers"
-        helpers.mkdir(exist_ok=True)
+        libraries = tmp_path / "libraries"
+        libraries.mkdir(exist_ok=True)
         modules = tmp_path / "modules"
         modules.mkdir(exist_ok=True)
 

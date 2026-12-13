@@ -11,7 +11,7 @@ import pytest
 
 
 def _load_std_helper_module() -> ModuleType:
-    helper_path = Path(__file__).parent.parent / "assets" / "helpers" / "std.py"
+    helper_path = Path(__file__).parent.parent / "assets" / "libraries" / "std.py"
     spec = importlib.util.spec_from_file_location("py_socket_helper_std", helper_path)
     assert spec is not None
     assert spec.loader is not None
@@ -132,12 +132,15 @@ class TestPySocketStdHelpersStorage:
         assert std_helpers.fetch_url("http://127.0.0.1:65534/nonexistent", timeout=0.1) == b""
 
     def test_run_command_fallback_execution(self) -> None:
-        """Verify run_command executes the first available command and returns stdout."""
-        result = std_helpers.run_command(["nonexistent_cmd_xyz", "python3 --version", "echo fallback"])
+        """Verify run_command executes argv directly and run_command_fallbacks tries candidates."""
+        direct = std_helpers.run_command(["python3", "--version"])
+        assert direct.startswith("Python ")
+
+        result = std_helpers.run_command_fallbacks(["nonexistent_cmd_xyz", "python3 --version", "echo fallback"])
         assert result != ""
 
         # Returns empty string when all candidates fail
-        assert std_helpers.run_command(["cmd_invalid_1", "cmd_invalid_2"]) == ""
+        assert std_helpers.run_command_fallbacks(["cmd_invalid_1", "cmd_invalid_2"]) == ""
 
 
 class TestPySocketStdHelpersExecution:

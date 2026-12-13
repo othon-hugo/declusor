@@ -4,7 +4,6 @@
 # -----------------------------------------------------------------------------
 
 import shutil
-from contextlib import suppress
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
@@ -37,15 +36,13 @@ tools = [
     ("Archive/Crypto", "openssl", "openssl"),
 ]
 
-with suppress(Exception):
-    results: list[list[str]] = []
+results: list[list[str]] = []
 
-    for category, name, binary in tools:
-        path = shutil.which(binary)
+for category, name, binary in tools:
+    path = shutil.which(binary)
+    if path:
+        results.append([category, name, binary, path])
 
-        if path:
-            results.append([category, name, binary, path])
-
-    if results:
-        headers = ["Category", "Tool", "Binary", "Path"]
-        label("Available Utilities & Toolchains", format_table(headers, results))
+if results:
+    headers = ["Category", "Tool", "Binary", "Path"]
+    label("Available Utilities & Toolchains", format_table(headers, results))

@@ -11,7 +11,7 @@ Every plugin is an autonomous package that implements the contracts defined in `
 | `IConnection`        | Manages the framed read/write protocol and lifecycle state (`ConnectionState`).                     |
 | `IPluginExtension`   | Declares route registrations, registers CLI flags, validates configuration, and builds the runtime. |
 | `IPluginRuntime`     | Produces `LauncherDelivery` and instantiates the `IConnection` for an accepted socket.              |
-| `IPluginProcessor`   | Loads initialization helpers, bootstrap templates, and on-demand capability modules.                |
+| `IPluginProcessor`   | Loads initialization libraries, bootstrap templates, and on-demand capability modules.              |
 | `IOperationRenderer` | Renders command payloads for operations (`EXEC_COMMAND`, `EXEC_CODE`, `LOAD_MODULE`, `STORE_FILE`). |
 
 ## How Plugins are Discovered
@@ -43,7 +43,7 @@ Declusor discovers plugins at runtime across **three tiers**:
 
 ```bash
 mkdir -p my_plugin/src/declusor_my_plugin
-mkdir -p my_plugin/assets/{launchers,helpers,modules}
+mkdir -p my_plugin/assets/{launchers,libraries,modules}
 mkdir -p my_plugin/tests
 touch my_plugin/pyproject.toml my_plugin/README.md
 touch my_plugin/src/declusor_my_plugin/{__init__.py,plugin.py,connection.py,renderer.py}
@@ -62,7 +62,7 @@ my_plugin/
 │       └── connection.py     # IConnection and IOperationRenderer implementation
 ├── assets/                   # Bundled stagers and libraries
 │   ├── launchers/
-│   ├── helpers/
+│   ├── libraries/
 │   └── modules/
 └── tests/                    # Contract conformance and unit tests
     └── test_conformance.py

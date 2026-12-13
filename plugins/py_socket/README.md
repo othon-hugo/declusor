@@ -8,7 +8,7 @@ The host-side implementation in `src/declusor_py_socket` follows the current Dec
 
 - Python socket transport for Linux, macOS, and Windows targets.
 - Chunked TLV framing with separate output, error, control, and exit channels.
-- In-memory client bootstrap and helper/module delivery.
+- In-memory client bootstrap and library/module delivery.
 - Command execution, code evaluation, uploads, and interactive shells.
 
 ## Compatibility
@@ -53,7 +53,7 @@ The wire protocol uses chunked TLV frames over TCP. See [PROTOCOL.md](PROTOCOL.m
 | `src/declusor_py_socket/connection.py` | Connection and framed I/O                          |
 | `src/declusor_py_socket/renderer.py`   | Operation rendering                                |
 | `assets/launchers/`                    | Remote bootstrap and client payloads               |
-| `assets/helpers/`                      | Remote helper modules                              |
+| `assets/libraries/`                    | Remote standard library modules                    |
 | `assets/modules/`                      | Optional remote capability modules                 |
 
 ## Development and validation

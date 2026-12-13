@@ -1,8 +1,8 @@
 """Unit tests verifying ShellSocketRenderer opcode translation into Bash syntax."""
 
-import declusor_shell_socket as shell_socket
-
 from declusor import config, util
+
+import declusor_shell_socket as shell_socket
 
 
 class TestShellSocketRenderer:
@@ -83,13 +83,13 @@ class TestShellSocketRenderer:
         renderer = shell_socket.ShellSocketRenderer()
         assert renderer.render_operation_command(config.OperationCode.EXEC_FILE) is None
 
-    def test_renderer__render_payload_execution__invalid_base64__falls_back_to_execute_source(self) -> None:
-        """Verify payload execution with invalid base64 string safely falls back to execute_source."""
+    def test_renderer__render_payload_execution__invalid_base64__falls_back_to_execute_binary(self) -> None:
+        """Verify payload execution with invalid base64 string safely falls back to execute_binary."""
 
         renderer = shell_socket.ShellSocketRenderer()
         invalid_b64 = "!!!not_valid_b64!!!"
         rendered = renderer.render_operation_command(config.OperationCode.EXEC_FILE, invalid_b64)
-        assert rendered == f'execute_source "$(decode_b64 {util.quote(invalid_b64)})"'
+        assert rendered == f'execute_binary --cleanup "$(decode_b64 {util.quote(invalid_b64)} | store_file)"'
 
     def test_renderer__render_store_file__without_arguments__returns_none(self) -> None:
         """Verify STORE_FILE without arguments returns None."""
@@ -120,7 +120,7 @@ class TestShellSocketRenderer:
 
         cmd = "echo hello && ls -la /tmp"
         assert renderer.render_operation_command(config.OperationCode.EXEC_COMMAND, cmd) == cmd
-        assert renderer.render_operation_command(config.OperationCode.EXEC_COMMAND) == ""
+        assert renderer.render_operation_command(config.OperationCode.EXEC_COMMAND) is None
 
     def test_renderer__render_exec_command__trailing_newlines__strips_newlines(self) -> None:
         """Verify EXEC_COMMAND strips trailing CRLF and LF newlines."""
@@ -136,7 +136,7 @@ class TestShellSocketRenderer:
 
         code = "VAR='value'; echo $VAR"
         assert renderer.render_operation_command(config.OperationCode.EXEC_CODE, code) == code
-        assert renderer.render_operation_command(config.OperationCode.EXEC_CODE) == ""
+        assert renderer.render_operation_command(config.OperationCode.EXEC_CODE) is None
 
     def test_renderer__render_exec_code__trailing_newlines__strips_newlines(self) -> None:
         """Verify EXEC_CODE strips trailing CRLF and LF newlines."""

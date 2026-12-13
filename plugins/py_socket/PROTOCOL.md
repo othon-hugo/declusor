@@ -74,18 +74,18 @@ sequenceDiagram
     participant Transport as TCP Transport
     participant Client as Python Client Agent
 
-    Note over Server,Client: Stage 1: Handshake, Compatibility Negotiation & Helper Delivery
+    Note over Server,Client: Stage 1: Handshake, Compatibility Negotiation & Library Delivery
     Client->>Transport: Outbound TCP Connection Established
     Client->>Transport: STDOUT Frame [channel=0x01, len=M, payload=Runtime Metadata JSON]
     Transport->>Server: Read metadata frame & evaluate is_bytecode_compatible
     alt Bytecode Compatible (Matching Runtimes)
-        Server->>Transport: STDIN Frame [channel=0x03, len=N, payload=Marshaled Bytecode Helpers]
-        Transport->>Client: Deliver helpers
-        Client->>Client: marshal.loads(helpers) & exec in _SESSION_SCOPE
+        Server->>Transport: STDIN Frame [channel=0x03, len=N, payload=Marshaled Bytecode Libraries]
+        Transport->>Client: Deliver libraries
+        Client->>Client: marshal.loads(libraries) & exec in _SESSION_SCOPE
     else Bytecode Incompatible (Cross-Version Fallback)
-        Server->>Transport: STDIN Frame [channel=0x03, len=N, payload=UTF-8 Source Helpers]
-        Transport->>Client: Deliver helpers
-        Client->>Client: compile(helpers, "<helpers>", "exec") & exec in _SESSION_SCOPE
+        Server->>Transport: STDIN Frame [channel=0x03, len=N, payload=UTF-8 Source Libraries]
+        Transport->>Client: Deliver libraries
+        Client->>Client: compile(libraries, "<libraries>", "exec") & exec in _SESSION_SCOPE
     end
     Client->>Transport: Raw Client ACK Token (32-byte SHA-256)
     Transport->>Server: Read exact 32 bytes & verify

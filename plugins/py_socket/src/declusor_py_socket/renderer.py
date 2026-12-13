@@ -1,13 +1,12 @@
 """Python socket client operation renderer translating opcodes to Python syntax."""
 
-from dataclasses import dataclass, field
-from typing import Final
+from dataclasses import dataclass
 
-from declusor import config, contract, util
+from declusor import core
 
 
 @dataclass(frozen=True)
-class PySocketRenderer(contract.IOperationRenderer):
+class PySocketRenderer(core.BaseOperationRenderer):
     """Translates OperationCode values to Python function call syntax.
 
     Composes primitive helper calls (storage, execution, encoding) into
@@ -15,93 +14,40 @@ class PySocketRenderer(contract.IOperationRenderer):
     is pure data — it never performs I/O.
     """
 
-    _supported_operations: Final[frozenset[config.OperationCode]] = field(
-        default_factory=lambda: frozenset(
-            {
-                config.OperationCode.EXEC_COMMAND,
-                config.OperationCode.EXEC_CODE,
-                config.OperationCode.EXEC_FILE,
-                config.OperationCode.STORE_FILE,
-                config.OperationCode.LOAD_MODULE,
-            }
-        )
-    )
-    """Set of operation codes supported by this renderer."""
-
-    def __post_init__(self) -> None:
-        """Freeze supported operations into an immutable frozenset."""
-
-        object.__setattr__(self, "_supported_operations", frozenset(self._supported_operations))
-
-    @property
-    def supported_operations(self) -> frozenset[config.OperationCode]:
-        """Set of supported operation codes."""
-
-        return self._supported_operations
-
-    def render_operation_command(self, opcode: "config.OperationCode", /, *args: object) -> str | None:
-        """Build the Python execution statement for a given operation code."""
-
-        if opcode not in self._supported_operations:
-            return None
-
-        match opcode:
-            case config.OperationCode.EXEC_COMMAND:
-                return self.render_exec_command(*args)
-            case config.OperationCode.EXEC_CODE:
-                return self.render_exec_code(*args)
-            case config.OperationCode.STORE_FILE:
-                return self.render_store_file(*args)
-            case config.OperationCode.EXEC_FILE | config.OperationCode.LOAD_MODULE:
-                return self.render_payload_execution(*args)
-            case _:
-                return None
-
-    @staticmethod
-    def render_exec_command(*args: object) -> str:
+    def render_exec_command(self, command: str) -> str:
         """Render system command execution statement."""
 
-        command = str(args[0]).rstrip("\r\n") if args else ""
+        cleaned = command.rstrip("\r\n")
 
-        return f"execute_system_command({util.quote(command)})"
+        return f"execute_system_command({cleaned!r})"
 
-    @staticmethod
-    def render_exec_code(*args: object) -> str:
+    def render_exec_code(self, code: str) -> str:
         """Render Python source code execution statement."""
-
-        code = args[0] if args else ""
 
         return f"execute_source({code!r})"
 
-    @staticmethod
-    def render_store_file(*args: object) -> str | None:
+    def render_store_file(self, data_b64: str, target_path: str | None = None) -> str:
         """Render file storage statement decoding base64 payload."""
 
-        if not args:
-            return None
+        if target_path:
+            return f"store_file(decode_base64({data_b64!r}), {target_path!r})"
 
-        src_data_b64 = args[0]
+        return f"store_file(decode_base64({data_b64!r}))"
 
-        if len(args) > 1 and args[1]:
-            return f"store_file(decode_base64({src_data_b64!r}), {args[1]!r})"
+    def render_source_execution(self, source_code: str, *args: str) -> str:
+        """Render in-memory Python source execution statement."""
 
-        return f"store_file(decode_base64({src_data_b64!r}))"
+        if args:
+            argv = ["<remote>", *args]
+            return f"import sys; sys.argv = {argv!r}; execute_source({source_code!r})"
 
-    @staticmethod
-    def render_payload_execution(*args: object) -> str | None:
-        """Render executable payload statement detecting script vs binary."""
+        return f"execute_source({source_code!r})"
 
-        if not args:
-            return None
+    def render_binary_execution(self, data_b64: str, *args: str) -> str:
+        """Render encoded binary execution statement with ephemeral cleanup."""
 
-        src_data_b64 = str(args[0])
+        if args:
+            extra = ", " + ", ".join(repr(arg) for arg in args)
+            return f"execute_binary(store_file(decode_base64({data_b64!r})){extra}, cleanup=True)"
 
-        try:
-            raw_bytes = util.convert_base64_to_bytes(src_data_b64)
-            raw_bytes.decode("utf-8")
-
-            return f"execute_source(decode_base64({src_data_b64!r}).decode('utf-8'))"
-        except UnicodeDecodeError:
-            return f"execute_binary(store_file(decode_base64({src_data_b64!r})), cleanup=True)"
-        except Exception:
-            return f"execute_source(decode_base64({src_data_b64!r}).decode('utf-8'))"
+        return f"execute_binary(store_file(decode_base64({data_b64!r})), cleanup=True)"
