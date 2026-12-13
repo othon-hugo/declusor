@@ -5,7 +5,8 @@ from typing import Final
 
 REPO_ROOT: Final[Path] = Path(__file__).resolve().parents[3]
 PYPROJECT_PATH: Final[Path] = REPO_ROOT / "pyproject.toml"
-CI_WORKFLOW_PATH: Final[Path] = REPO_ROOT / ".github" / "workflows" / "ci.yml"
+WORKFLOWS_DIR: Final[Path] = REPO_ROOT / ".github" / "workflows"
+CI_WORKFLOW_PATH: Final[Path] = WORKFLOWS_DIR / "ci.yml"
 SRC_ROOT: Final[Path] = REPO_ROOT / "src" / "declusor"
 TESTS_ROOT: Final[Path] = REPO_ROOT / "tests"
 UNIT_ROOT: Final[Path] = TESTS_ROOT / "unit"

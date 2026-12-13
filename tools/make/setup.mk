@@ -64,6 +64,6 @@ _package-plugins:
 		fi
 
 clean: ## Remove build artifacts and tool caches
-	rm -rf build/ dist/ $(CI_VENV)/ .pytest_cache/ .mypy_cache/ .ruff_cache/
+	rm -rf build/ dist/ $(RELEASE_DIR)/ $(CI_VENV)/ .pytest_cache/ .mypy_cache/ .ruff_cache/
 	find . -type d \( -name "__pycache__" -o -name "*.egg-info" \) -prune -exec rm -rf {} + 2>/dev/null || true
 	find plugins -mindepth 2 -maxdepth 2 -type d -name "dist" -exec rm -rf {} + 2>/dev/null || true

@@ -7,7 +7,7 @@ from invariants.layers import check_layer_import_boundaries, check_no_self_names
 from invariants.parity import check_unit_test_parity
 from invariants.tests import check_class_based_tests, check_core_test_plugin_isolation
 
-from .config import CI_WORKFLOW_PATH, PYPROJECT_PATH, SRC_ROOT, TESTS_ROOT, UNIT_ROOT
+from .config import PYPROJECT_PATH, SRC_ROOT, TESTS_ROOT, UNIT_ROOT, WORKFLOWS_DIR
 
 
 def run_all_checks() -> list[str]:
@@ -21,7 +21,7 @@ def run_all_checks() -> list[str]:
         *check_zero_runtime_dependencies(PYPROJECT_PATH, SRC_ROOT),
         *check_class_based_tests(TESTS_ROOT),
         *check_package_readmes(SRC_ROOT),
-        *check_ci_make_only(CI_WORKFLOW_PATH),
+        *check_ci_make_only(WORKFLOWS_DIR),
     ]
 
 
