@@ -28,6 +28,8 @@ jobs:
             shared:
               - 'src/**'
               - 'tests/**'
+              - 'tools/**'
+              - 'docs/**'
               - 'conftest.py'
               - 'pyproject.toml'
               - 'uv.lock'
@@ -62,8 +64,8 @@ jobs:
       - name: Install dependencies
         run: make install
 
-      - name: Run checks
-        run: make check
+      - name: Run static quality and invariant checks
+        run: make check-static TARGET=declusor
 
   kernel-tests:
     name: Kernel tests
@@ -97,7 +99,7 @@ jobs:
           enable-cache: true
           cache-dependency-glob: "uv.lock"
       - name: Install shellcheck
-        run: sudo apt-get update && sudo apt-get install --yes shellcheck
+        run: make install-shellcheck
       - run: make install
       - run: make check TARGET=plugins PLUGIN=shell_socket
       - run: make check TARGET=plugin-assets PLUGIN=shell_socket
@@ -135,18 +137,8 @@ jobs:
           enable-cache: true
           cache-dependency-glob: "uv.lock"
       - run: make package TARGET=all
-      - name: Install built distributions in a clean environment
-        run: |
-          uv venv .ci-venv
-          uv pip install --python .ci-venv/bin/python 'pytest>=8.3.4,<9' dist/*.whl plugins/*/dist/*.whl
-      - name: Verify installed plugin discovery
-        run: |
-          .ci-venv/bin/python -c '
-          from declusor import app
-          names = app.create_terminal_application().plugin_manager.names()
-          assert {"shell_socket", "py_socket"}.issubset(names), names
-          print(names)
-          '
+      - name: Verify built distributions in a clean environment
+        run: make verify-distributions
 
   ci-status:
     name: CI status
@@ -160,6 +152,9 @@ jobs:
       - distributions
     runs-on: ubuntu-latest
     steps:
+      - name: Checkout repository
+        if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')
+        uses: actions/checkout@v5
       - name: Fail when a required job failed or was cancelled
         if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')
-        run: exit 1
+        run: make ci-fail
