@@ -1,6 +1,6 @@
 """XOR stream encryption transport layer decorator."""
 
-from declusor import contract, util
+from declusor import config, contract, util
 
 
 class XorTransport(contract.ITransportLayer):
@@ -28,16 +28,19 @@ class XorTransport(contract.ITransportLayer):
 
         super().__init__(transport)
 
-        self._key = key
+        self._key = bytes(key)
         self._write_offset = 0
         self._read_offset = 0
 
-    def read(self, max_bytes: int = 4096, /) -> bytes:
+    def read(self, max_bytes: int = config.DEFAULT_BUFFER_SIZE, /) -> bytes:
         """Read and decrypt bytes from the underlying transport.
 
         Returns:
             Decrypted bytes chunk, or empty bytes on EOF.
         """
+
+        if max_bytes <= 0:
+            raise ValueError(f"max_bytes must be positive, got {max_bytes}.")
 
         chunk = self._transport.read(max_bytes)
 

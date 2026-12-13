@@ -24,8 +24,11 @@ class TcpListener(contract.ITransportListener):
             ConnectionError: If binding or listening fails.
         """
 
-        if not 0 <= port <= 65535:
-            raise ValueError(f"Port must be between 0 and 65535, got {port}.")
+        if not isinstance(host, str) or not host.strip():
+            raise ValueError("Host cannot be empty.")
+
+        if not config.MIN_PORT <= port <= config.MAX_PORT:
+            raise ValueError(f"Port must be between {config.MIN_PORT} and {config.MAX_PORT}, got {port}.")
 
         if backlog <= 0:
             raise ValueError(f"Backlog must be positive, got {backlog}.")
@@ -113,13 +116,17 @@ class TcpListener(contract.ITransportListener):
         if self._closed:
             raise config.ConnectionClosed("Cannot accept on closed listener.")
 
-        self._socket.settimeout(timeout)
-
         try:
+            self._socket.settimeout(timeout)
             client_sock, _ = self._socket.accept()
+
             return SocketTransport(client_sock)
         except TimeoutError as err:
-            raise config.ConnectionTimeoutError(f"Timed out after {timeout}s waiting for incoming connection.") from err
+            raise config.ConnectionTimeoutError(
+                f"Timed out after {timeout}s waiting for incoming connection.",
+                timeout=timeout,
+                operation="accept",
+            ) from err
         except OSError as err:
             if self._closed:
                 raise config.ConnectionClosed("Listener was closed.") from err

@@ -4,7 +4,7 @@ import hashlib
 import hmac
 import secrets
 import struct
-from typing import Final, Literal
+from typing import Final, Literal, NoReturn
 
 from declusor import config, contract
 
@@ -21,6 +21,16 @@ class HmacTransport(contract.ITransportLayer):
 
     _HANDSHAKE_MAGIC: Final[bytes] = b"DECLHMAC1"
     _HANDSHAKE_NONCE_SIZE: Final[int] = 32
+    _HANDSHAKE_PREFIX_SIZE: Final[int] = len(_HANDSHAKE_MAGIC) + 1
+    _MSG_INITIATOR: Final[bytes] = b"I"
+    _MSG_RESPONDER: Final[bytes] = b"R"
+    _MSG_PROOF: Final[bytes] = b"P"
+    _MSG_ACK: Final[bytes] = b"A"
+    _LABEL_RESPONSE: Final[bytes] = b"response"
+    _LABEL_PROOF: Final[bytes] = b"proof"
+    _LABEL_ACK: Final[bytes] = b"ack"
+    _LABEL_INITIATOR_FRAME: Final[bytes] = b"initiator-frame"
+    _LABEL_RESPONDER_FRAME: Final[bytes] = b"responder-frame"
     _TAG_SIZE: Final[int] = hashlib.sha256().digest_size
     _FRAME_HEADER: Final[struct.Struct] = struct.Struct(">8sQI")
     _FRAME_MAGIC: Final[bytes] = b"DHMACFR1"
@@ -78,6 +88,9 @@ class HmacTransport(contract.ITransportLayer):
         if max_bytes <= 0:
             raise ValueError(f"max_bytes must be positive, got {max_bytes}.")
 
+        if self.is_closed:
+            raise config.ConnectionClosed("Cannot read from a closed HMAC transport.")
+
         if not self._established:
             raise config.ConnectionError("HMAC transport has not been established.")
 
@@ -111,6 +124,9 @@ class HmacTransport(contract.ITransportLayer):
     def write(self, data: bytes, /) -> None:
         """Authenticate and send one payload frame."""
 
+        if self.is_closed:
+            raise config.ConnectionClosed("Cannot read from a closed HMAC transport.")
+
         if not self._established:
             raise config.ConnectionError("HMAC transport has not been established.")
 
@@ -127,50 +143,45 @@ class HmacTransport(contract.ITransportLayer):
 
     def _establish_initiator(self) -> None:
         initiator_nonce = secrets.token_bytes(self._HANDSHAKE_NONCE_SIZE)
-        self._transport.write(self._HANDSHAKE_MAGIC + b"I" + initiator_nonce)
+        self._transport.write(self._HANDSHAKE_MAGIC + self._MSG_INITIATOR + initiator_nonce)
 
-        response = self._transport.read_exact(len(self._HANDSHAKE_MAGIC) + 1 + self._HANDSHAKE_NONCE_SIZE + self._TAG_SIZE)
+        response = self._transport.read_exact(self._HANDSHAKE_PREFIX_SIZE + self._HANDSHAKE_NONCE_SIZE + self._TAG_SIZE)
 
-        if (
-            response[: len(self._HANDSHAKE_MAGIC)] != self._HANDSHAKE_MAGIC
-            or response[len(self._HANDSHAKE_MAGIC) : len(self._HANDSHAKE_MAGIC) + 1] != b"R"
-        ):
+        if response[: self._HANDSHAKE_PREFIX_SIZE] != self._HANDSHAKE_MAGIC + self._MSG_RESPONDER:
             raise config.ConnectionError("Invalid HMAC responder handshake.")
 
-        offset = len(self._HANDSHAKE_MAGIC) + 1
-
-        responder_nonce = response[offset : offset + self._HANDSHAKE_NONCE_SIZE]
-        received_tag = response[offset + self._HANDSHAKE_NONCE_SIZE :]
+        responder_nonce = response[self._HANDSHAKE_PREFIX_SIZE : self._HANDSHAKE_PREFIX_SIZE + self._HANDSHAKE_NONCE_SIZE]
+        received_tag = response[self._HANDSHAKE_PREFIX_SIZE + self._HANDSHAKE_NONCE_SIZE :]
 
         transcript = initiator_nonce + responder_nonce
 
-        if not hmac.compare_digest(received_tag, self._tag(b"response", transcript)):
+        if not hmac.compare_digest(received_tag, self._tag(self._LABEL_RESPONSE, transcript)):
             raise config.ConnectionError("HMAC responder authentication failed.")
 
-        self._transport.write(self._HANDSHAKE_MAGIC + b"P" + self._tag(b"proof", transcript))
-        confirmation = self._transport.read_exact(len(self._HANDSHAKE_MAGIC) + 1 + self._TAG_SIZE)
+        self._transport.write(self._HANDSHAKE_MAGIC + self._MSG_PROOF + self._tag(self._LABEL_PROOF, transcript))
+        confirmation = self._transport.read_exact(self._HANDSHAKE_PREFIX_SIZE + self._TAG_SIZE)
 
-        if confirmation != self._HANDSHAKE_MAGIC + b"A" + self._tag(b"ack", transcript):
+        if confirmation != self._HANDSHAKE_MAGIC + self._MSG_ACK + self._tag(self._LABEL_ACK, transcript):
             raise config.ConnectionError("Invalid HMAC server confirmation.")
 
     def _establish_responder(self) -> None:
-        hello = self._transport.read_exact(len(self._HANDSHAKE_MAGIC) + 1 + self._HANDSHAKE_NONCE_SIZE)
+        hello = self._transport.read_exact(self._HANDSHAKE_PREFIX_SIZE + self._HANDSHAKE_NONCE_SIZE)
 
-        if hello[: len(self._HANDSHAKE_MAGIC)] != self._HANDSHAKE_MAGIC or hello[len(self._HANDSHAKE_MAGIC) : len(self._HANDSHAKE_MAGIC) + 1] != b"I":
+        if hello[: self._HANDSHAKE_PREFIX_SIZE] != self._HANDSHAKE_MAGIC + self._MSG_INITIATOR:
             raise config.ConnectionError("Invalid HMAC initiator handshake.")
 
-        initiator_nonce = hello[len(self._HANDSHAKE_MAGIC) + 1 :]
+        initiator_nonce = hello[self._HANDSHAKE_PREFIX_SIZE :]
         responder_nonce = secrets.token_bytes(self._HANDSHAKE_NONCE_SIZE)
         transcript = initiator_nonce + responder_nonce
 
-        self._transport.write(self._HANDSHAKE_MAGIC + b"R" + responder_nonce + self._tag(b"response", transcript))
+        self._transport.write(self._HANDSHAKE_MAGIC + self._MSG_RESPONDER + responder_nonce + self._tag(self._LABEL_RESPONSE, transcript))
 
-        proof = self._transport.read_exact(len(self._HANDSHAKE_MAGIC) + 1 + self._TAG_SIZE)
+        proof = self._transport.read_exact(self._HANDSHAKE_PREFIX_SIZE + self._TAG_SIZE)
 
-        if proof != self._HANDSHAKE_MAGIC + b"P" + self._tag(b"proof", transcript):
+        if proof != self._HANDSHAKE_MAGIC + self._MSG_PROOF + self._tag(self._LABEL_PROOF, transcript):
             raise config.ConnectionError("HMAC initiator authentication failed.")
 
-        self._transport.write(self._HANDSHAKE_MAGIC + b"A" + self._tag(b"ack", transcript))
+        self._transport.write(self._HANDSHAKE_MAGIC + self._MSG_ACK + self._tag(self._LABEL_ACK, transcript))
 
     def _tag(self, label: bytes, *parts: bytes) -> bytes:
         digest = hmac.new(self._key, digestmod=hashlib.sha256)
@@ -185,13 +196,13 @@ class HmacTransport(contract.ITransportLayer):
     def _send_label(self) -> bytes:
         """Return the direction label for locally sent frames."""
 
-        return b"initiator-frame" if self._role == "initiator" else b"responder-frame"
+        return self._LABEL_INITIATOR_FRAME if self._role == "initiator" else self._LABEL_RESPONDER_FRAME
 
     @property
     def _receive_label(self) -> bytes:
         """Return the direction label for remotely sent frames."""
 
-        return b"responder-frame" if self._role == "initiator" else b"initiator-frame"
+        return self._LABEL_RESPONDER_FRAME if self._role == "initiator" else self._LABEL_INITIATOR_FRAME
 
     def _send_label_tag(self, header: bytes, payload: bytes) -> bytes:
         """Calculate the tag for a locally sent frame."""
@@ -205,6 +216,6 @@ class HmacTransport(contract.ITransportLayer):
 
         return chunk
 
-    def _fail_protocol(self, message: str) -> None:
+    def _fail_protocol(self, message: str) -> NoReturn:
         self.close()
         raise config.ConnectionError(message)

@@ -1,4 +1,4 @@
-"""Transport package providing network listeners, socket transports, and composable stream decorators."""
+"""Transport package providing network listeners, socket transports, and selectable transport layers."""
 
 from declusor.config import (
     ConnectionClosed,
@@ -6,14 +6,11 @@ from declusor.config import (
     ConnectionTimeoutError,
 )
 
+from .factory import (
+    wrap_transport,
+)
 from .hmac_transport import (
     HmacTransport,
-)
-from .pipeline import (
-    TransportLayerFactory,
-    TransportLayerRegistry,
-    TransportPipeline,
-    default_transport_registry,
 )
 from .socket_transport import (
     SocketTransport,
@@ -30,11 +27,8 @@ __all__ = [
     "ConnectionError",
     "ConnectionTimeoutError",
     "HmacTransport",
-    "default_transport_registry",
     "SocketTransport",
     "TcpListener",
-    "TransportLayerFactory",
-    "TransportLayerRegistry",
-    "TransportPipeline",
+    "wrap_transport",
     "XorTransport",
 ]
