@@ -4,9 +4,11 @@ from abc import ABC, abstractmethod
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
+from string import Template
+from types import MappingProxyType
 from typing import TYPE_CHECKING, Protocol
 
-from declusor import config, util
+from declusor import config
 
 if TYPE_CHECKING:
     from .connection import IConnection
@@ -25,8 +27,12 @@ class IEntryPoint(Protocol):
     def name(self) -> str:
         """Entry point identifier."""
 
+        ...
+
     def load(self) -> PluginExtensionType:
         """Load and return the registered plugin extension class."""
+
+        ...
 
 
 @dataclass(frozen=True)
@@ -60,7 +66,7 @@ class PluginConfig[T: ParsedArguments]:
     """Filesystem paths used by the selected client runtime."""
 
     mode: config.ExecutionMode = config.DEFAULT_EXECUTION_MODE
-    """Application execution mode (e.g. CLI, API, MCP, HTTP)."""
+    """Application execution mode (e.g. CLI)."""
 
     timeout: float | None = None
     """Default network socket operation timeout in seconds."""
@@ -77,8 +83,11 @@ class PluginConfig[T: ParsedArguments]:
     launcher_wrapper: str | None = None
     """Optional shell invocation wrapper template."""
 
-    transport_layers: tuple[str, ...] = ()
-    """Ordered sequence of transport layer names to wrap around accepted transports."""
+    transport_layer: config.TransportLayer = config.DEFAULT_TRANSPORT_LAYER
+    """Selected transport layer protocol to apply to accepted client transports."""
+
+    transport_key: bytes | None = None
+    """Optional pre-shared key bytes for XOR or HMAC transport layers."""
 
 
 @dataclass(frozen=True)
@@ -97,8 +106,8 @@ class PluginFilesystem:
     modules: Path
     """Directory containing payload modules."""
 
-    helpers: Path
-    """Directory containing reusable client helper libraries."""
+    libraries: Path
+    """Directory containing reusable client standard libraries."""
 
     @classmethod
     def from_root(cls, root: Path, /) -> "PluginFilesystem":
@@ -134,7 +143,7 @@ class PluginFilesystem:
             assets=assets,
             launchers=assets / "launchers",
             modules=assets / "modules",
-            helpers=assets / "helpers",
+            libraries=assets / "libraries",
         )
 
 
@@ -168,20 +177,11 @@ class IPluginExtension[T: ParsedArguments](ABC):
     options_type: type[T]
     """The concrete TypedDict class for this plugin's parsed options."""
 
-    routes: "RouteTable" = {}
+    routes: "RouteTable" = MappingProxyType({})
     """Routes provided by this plugin, keyed by their command names."""
 
     supported_launcher_kinds: frozenset[config.LauncherKind] = frozenset({config.LauncherKind.STAGELESS})
     """Set of launcher delivery kinds supported by this client plugin."""
-
-    supported_transport_layers: frozenset[config.TransportLayer | str] = frozenset()
-    """Set of transport layer types supported by this client plugin."""
-
-    @classmethod
-    def reset(cls) -> None:
-        """Reset any mutable class-level state used by test doubles."""
-
-        return None
 
     @classmethod
     @abstractmethod
@@ -199,11 +199,10 @@ class IPluginExtension[T: ParsedArguments](ABC):
     def extract_options(cls, raw: Mapping[str, object], /) -> T:
         """Construct plugin-specific typed options from the parsed namespace dict.
 
-        Called by the application parser after it has stripped all standard
-        keys (``host``, ``port``, ``plugin``, ``mode``, ``assets_dir``,
-        ``plugin_dir``).  The remaining key-value pairs correspond to the
-        arguments registered by ``configure_parser`` and are passed here as a
-        plain ``Mapping[str, object]``.
+        Called by the application parser after it has stripped all
+        framework-owned CLI keys.  The remaining key-value pairs correspond to
+        the arguments registered by ``configure_parser`` and are passed here as
+        a plain ``Mapping[str, object]``.
 
         The plugin is the sole authority on converting this mapping into its
         own statically typed ``T`` — no ``Any`` is required at the call site.
@@ -327,7 +326,7 @@ class LauncherDelivery:
         if self.wrapper_template is None:
             return self.text
 
-        return util.format_template(self.wrapper_template, DECLUSOR_SCRIPT=self.text)
+        return Template(self.wrapper_template).safe_substitute(DECLUSOR_SCRIPT=self.text)
 
     def __str__(self) -> str:
         """Return the decoded script text or wrapped command for string formatting and CLI output."""
@@ -374,23 +373,23 @@ class IPluginProcessor(ABC):
     """File-access interface for plugin-specific assets.
 
     Provides the application layer with a transport-agnostic handle to load
-    launcher scripts, helper libraries, and on-demand modules without knowing
+    launcher scripts, standard libraries, and on-demand modules without knowing
     the concrete filesystem layout of each plugin.
     """
 
     @property
     @abstractmethod
     def filesystem(self) -> PluginFilesystem:
-        """Plugin filesystem layout exposing launcher, helper, and module asset directories."""
+        """Plugin filesystem layout exposing launcher, library, and module asset directories."""
 
         raise NotImplementedError
 
     @abstractmethod
-    def load_all_helpers(self) -> Mapping[str, bytes]:
-        """Load all helper libraries as a mapping from helper filename to raw content.
+    def load_all_libraries(self) -> Mapping[str, bytes]:
+        """Load all standard libraries as a mapping from library filename to raw content.
 
         Returns:
-            Mapping associating helper filenames with their byte contents.
+            Mapping associating library filenames with their byte contents.
         """
 
         raise NotImplementedError
@@ -409,14 +408,14 @@ class IPluginProcessor(ABC):
         raise NotImplementedError
 
     @abstractmethod
-    def find_helper(self, helper_name: str, /) -> Path | None:
-        """Resolve a helper library by name within the plugin's helper repository.
+    def find_library(self, library_name: str, /) -> Path | None:
+        """Resolve a standard library by name within the plugin's library repository.
 
         Args:
-            helper_name: Helper library identifier or relative path to resolve.
+            library_name: Library identifier or relative path to resolve.
 
         Returns:
-            Resolved Path to the helper file if found, None otherwise.
+            Resolved Path to the library file if found, None otherwise.
         """
 
         raise NotImplementedError
@@ -435,14 +434,14 @@ class IPluginProcessor(ABC):
         raise NotImplementedError
 
     @abstractmethod
-    def load_helper(self, helper_path: Path, /) -> bytes:
-        """Read and return raw bytes from a validated helper library path.
+    def load_library(self, library_path: Path, /) -> bytes:
+        """Read and return raw bytes from a validated library path.
 
         Args:
-            helper_path: Validated path to the target helper file.
+            library_path: Validated path to the target library file.
 
         Returns:
-            Raw binary content of the helper library file.
+            Raw binary content of the library file.
         """
 
         raise NotImplementedError
@@ -452,20 +451,22 @@ class IPluginProcessor(ABC):
         self,
         host: str,
         port: int,
-        acknowledge: bytes,
         /,
         *,
+        acknowledge: bytes = b"",
         kind: config.LauncherKind = config.LauncherKind.STAGELESS,
-        transport_layers: tuple[str, ...] = (),
+        transport_layer: config.TransportLayer = config.DEFAULT_TRANSPORT_LAYER,
+        transport_key: bytes | None = None,
     ) -> bytes:
         """Read and render the client bootstrap script for the requested launcher kind.
 
         Args:
             host: Host address embedded in the client script.
             port: Port embedded in the client script.
-            acknowledge: Client acknowledgment bytes embedded in the script.
+            acknowledge: Optional client acknowledgment bytes embedded in the script.
             kind: Launcher strategy kind (STAGED or STAGELESS).
-            transport_layers: Optional sequence of active transport layer protocol names.
+            transport_layer: Active transport layer protocol for the client connection.
+            transport_key: Optional pre-shared key bytes for XOR or HMAC transport layers.
 
         Returns:
             The rendered client bootstrap script as bytes.

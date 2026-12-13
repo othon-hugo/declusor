@@ -3,11 +3,13 @@
 import importlib.metadata
 import inspect
 import warnings
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Iterable, Sequence
 from pathlib import Path
 from typing import Protocol, cast
 
 from declusor import config, contract, util
+
+from .routes import normalize_and_validate_routes
 
 
 class _EntryPointsLoader(Protocol):
@@ -109,13 +111,9 @@ class PluginManager(PluginRegistry):
 
         name = candidate.name
 
-        match name:
-            case str() if name.strip():
-                pass
-            case _:
-                raise config.PluginValidationError(f"Plugin class {candidate.__name__!r} must define a non-empty string 'name'.")
+        if not isinstance(name, str) or not name.strip():
+            raise config.PluginValidationError(f"Plugin class {candidate.__name__!r} must define a non-empty string 'name'.")
 
-        # Check for unimplemented abstract methods
         if inspect.isabstract(candidate):
             abstract_methods = candidate.__abstractmethods__
 
@@ -123,40 +121,7 @@ class PluginManager(PluginRegistry):
                 f"Plugin class {candidate.__name__!r} has unimplemented abstract methods: {', '.join(sorted(abstract_methods))}"
             )
 
-        routes = candidate.routes
-
-        match routes:
-            case Mapping():
-                pass
-            case _:
-                raise config.PluginValidationError(
-                    f"Plugin class {candidate.__name__!r} must define 'routes' as a mapping of names to RouteRegistration values."
-                )
-
-        normalized_routes: set[str] = set()
-
-        for route, registration in routes.items():
-            match route, registration:
-                case str(), contract.RouteRegistration() if route.strip():
-                    normalized_route = route.strip()
-
-                    if normalized_route in {"help", "exit"}:
-                        raise config.PluginValidationError(
-                            f"Plugin class {candidate.__name__!r} cannot override protected route {normalized_route!r}."
-                        )
-
-                    if normalized_route in normalized_routes:
-                        raise config.PluginValidationError(
-                            f"Plugin class {candidate.__name__!r} defines duplicate normalized route {normalized_route!r}."
-                        )
-
-                    normalized_routes.add(normalized_route)
-                case str(), _ if not route.strip():
-                    raise config.PluginValidationError(f"Plugin class {candidate.__name__!r} must define non-empty string route names.")
-                case str(), _:
-                    raise config.PluginValidationError(f"Plugin class {candidate.__name__!r} route {route.strip()!r} must be a RouteRegistration.")
-                case _:
-                    raise config.PluginValidationError(f"Plugin class {candidate.__name__!r} must define non-empty string route names.")
+        normalize_and_validate_routes(candidate.routes, owner_label=f"Plugin class {candidate.__name__!r}")
 
     def register[T: contract.ParsedArguments](
         self,
@@ -231,13 +196,17 @@ class PluginManager(PluginRegistry):
             plugin_class = util.import_plugin_from_file(
                 item.name,
                 plugin_file,
-                contract.IPluginExtension,  # type: ignore[type-abstract]
+                contract.IPluginExtension,
             )
 
-            if plugin_class:
+            if plugin_class is not None:
                 try:
-                    self.register(plugin_class, source=f"{source_label}:{item.name}", allow_override=allow_override)
-                    loaded_names.append(plugin_class.name)
+                    self.register(
+                        cast(contract.PluginExtensionType, plugin_class),
+                        source=f"{source_label}:{item.name}",
+                        allow_override=allow_override,
+                    )
+                    loaded_names.append(cast(contract.PluginExtensionType, plugin_class).name)
                 except (config.PluginValidationError, ValueError) as error:
                     warnings.warn(
                         f"Skipped plugin {item.name!r} from {source_label}: {type(error).__name__}: {error}",
@@ -282,9 +251,18 @@ class PluginManager(PluginRegistry):
         for entry_point in discovered:
             try:
                 candidate = entry_point.load()
+            except Exception as error:
+                warnings.warn(
+                    f"Skipped entry-point plugin {entry_point.name!r}: {type(error).__name__}: {error}",
+                    config.DeclusorWarning,
+                    stacklevel=2,
+                )
+                continue
+
+            try:
                 self.register(candidate, source=f"entry_point:{entry_point.name}", allow_override=allow_override)
                 loaded_names.append(candidate.name)
-            except Exception as error:
+            except (config.PluginValidationError, ValueError) as error:
                 warnings.warn(
                     f"Skipped entry-point plugin {entry_point.name!r}: {type(error).__name__}: {error}",
                     config.DeclusorWarning,

@@ -2,6 +2,8 @@
 
 from declusor import command, contract
 
+from ._parsing import parse_typed_arguments
+
 
 class LoadArguments(contract.ControllerArguments):
     """Arguments for remote module loading."""
@@ -14,9 +16,9 @@ def call_load(
     session: contract.SessionContext,
     req: contract.IControllerRequest[LoadArguments],
 ) -> contract.ControllerResult:
-    """Load a selected module from ``data/modules`` on the remote system."""
+    """Load a selected module from the active plugin's module repository on the remote system."""
 
-    arguments, _ = req.parse_arguments({"module": str})
+    arguments, _ = parse_typed_arguments(req, LoadArguments)
 
     dto = command.LoadModuleDTO(module_name=arguments["module"])
     session.execute(command.LoadModule(dto))

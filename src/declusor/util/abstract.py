@@ -1,3 +1,5 @@
+"""Shared structural protocols for stateless utility primitives."""
+
 from typing import Protocol, runtime_checkable
 
 

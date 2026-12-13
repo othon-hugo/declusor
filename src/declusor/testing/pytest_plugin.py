@@ -142,7 +142,7 @@ def dummy_app() -> doubles.DummyApplication:
     """Provide a fresh doubles.DummyApplication with doubles.DummyPlugin registered."""
 
     declusor_app = doubles.DummyApplication()
-    declusor_app.register_plugin(doubles.DummyPlugin)
+    declusor_app.plugin_manager.register(doubles.DummyPlugin)
 
     return declusor_app
 

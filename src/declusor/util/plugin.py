@@ -51,15 +51,15 @@ def find_plugin_entry(plugin_dir: Path, /) -> Path | None:
     return None
 
 
-def import_plugin_from_file[T](
+def import_plugin_from_file(
     module_name: str,
     file_path: Path,
-    expected_type: type[T],
+    expected_type: type[object],
     /,
     *,
     module_search_path: MutableSequence[str] | None = None,
     module_registry: MutableMapping[str, ModuleType] | None = None,
-) -> type[T] | None:
+) -> type[object] | None:
     """Dynamically import a module or package from file and extract a subclass of ``expected_type``.
 
     Args:
@@ -90,31 +90,32 @@ def import_plugin_from_file[T](
     previous_module = active_module_registry.get(full_module_name)
 
     try:
-        spec = importlib.util.spec_from_file_location(
-            full_module_name,
-            file_path,
-            submodule_search_locations=search_locations,
-        )
+        try:
+            spec = importlib.util.spec_from_file_location(
+                full_module_name,
+                file_path,
+                submodule_search_locations=search_locations,
+            )
 
-        if not spec or not spec.loader:
+            if not spec or not spec.loader:
+                return None
+
+            module = importlib.util.module_from_spec(spec)
+            active_module_registry[full_module_name] = module
+            spec.loader.exec_module(module)
+        except Exception as error:
+            warnings.warn(
+                f"Failed to import plugin candidate {file_path}: {type(error).__name__}: {error}",
+                config.DeclusorWarning,
+                stacklevel=2,
+            )
             return None
-
-        module = importlib.util.module_from_spec(spec)
-        active_module_registry[full_module_name] = module
-        spec.loader.exec_module(module)
 
         for _, obj in inspect.getmembers(module, inspect.isclass):
             is_plugin_module = obj.__module__ == full_module_name or obj.__module__.startswith(f"{full_module_name}.")
 
             if is_plugin_module and issubclass(obj, expected_type) and obj is not expected_type:
                 return obj
-    except Exception as error:
-        warnings.warn(
-            f"Failed to import plugin candidate {file_path}: {type(error).__name__}: {error}",
-            config.DeclusorWarning,
-            stacklevel=2,
-        )
-        return None
     finally:
         if previous_module is None:
             active_module_registry.pop(full_module_name, None)

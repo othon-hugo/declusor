@@ -1,8 +1,49 @@
 """Official route registrations, controller bindings, and default route table declarations."""
 
+from collections.abc import Mapping
 from types import MappingProxyType
 
 from declusor import config, contract, controller
+
+
+def normalize_and_validate_routes(
+    routes: object,
+    /,
+    *,
+    owner_label: str = "Plugin",
+    protected: frozenset[str] = config.PROTECTED_ROUTES,
+    allow_protected: bool = False,
+) -> dict[str, contract.RouteRegistration]:
+    """Validate and normalize a route mapping into stripped route names.
+
+    Checks protected-route overrides *after* stripping whitespace so padded
+    names like ``" help "`` are caught consistently.
+    """
+
+    if not isinstance(routes, Mapping):
+        raise config.PluginValidationError(f"{owner_label} must define 'routes' as a mapping of names to RouteRegistration values.")
+
+    normalized: dict[str, contract.RouteRegistration] = {}
+
+    for route, registration in routes.items():
+        if not isinstance(route, str) or not route.strip():
+            raise config.PluginValidationError(f"{owner_label} must define non-empty string route names.")
+
+        clean_route = route.strip()
+
+        if not isinstance(registration, contract.RouteRegistration):
+            raise config.PluginValidationError(f"{owner_label} route {clean_route!r} must be a RouteRegistration.")
+
+        if not allow_protected and clean_route in protected:
+            raise config.PluginValidationError(f"{owner_label} cannot override protected route {clean_route!r}.")
+
+        if clean_route in normalized:
+            raise config.PluginValidationError(f"{owner_label} defines duplicate normalized route {clean_route!r}.")
+
+        normalized[clean_route] = registration
+
+    return normalized
+
 
 OFFICIAL_ROUTES: contract.RouteTable = MappingProxyType(
     {

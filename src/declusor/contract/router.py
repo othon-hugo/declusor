@@ -53,7 +53,7 @@ class IRouter(ABC):
         """All currently registered route names.
 
         Returns:
-            A tuple of route name strings in registration order.
+            A sequence of route name strings in registration order.
         """
 
         raise NotImplementedError
@@ -95,7 +95,7 @@ class IRouter(ABC):
                 with *route*.
 
         Raises:
-            ValueError: If *route* is already registered.
+            config.DuplicateRouteError: If *route* is already registered.
         """
 
         raise NotImplementedError

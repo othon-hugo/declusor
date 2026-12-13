@@ -1,16 +1,26 @@
 """Deterministic in-memory transport test doubles."""
 
 import queue
+from collections import deque
 from collections.abc import Sequence
 
 from declusor import config, contract
+
+
+def _take_chunk(buffer: bytearray, max_bytes: int) -> bytes:
+    """Slice and remove up to ``max_bytes`` from the front of ``buffer``."""
+
+    chunk = bytes(buffer[:max_bytes])
+    del buffer[:max_bytes]
+
+    return chunk
 
 
 class DummyTransport(contract.ITransport):
     """In-memory test double for ITransport.
 
     Records written bytes and replays pre-configured incoming chunks without
-    network socket interaction. Allows simulating errors on next read or write.
+    network socket interaction. Allows simulating errors on establish, read, or write.
     """
 
     def __init__(
@@ -25,7 +35,7 @@ class DummyTransport(contract.ITransport):
         self._peer_address = peer_address
         self._closed = False
         self._timeout: float | None = None
-        self._incoming: list[bytes] = []
+        self._incoming: deque[bytes] = deque()
 
         if incoming_data:
             self._incoming.append(incoming_data)
@@ -34,8 +44,10 @@ class DummyTransport(contract.ITransport):
 
         self._written = bytearray()
         self._write_history: list[bytes] = []
+        self._simulated_establish_error: Exception | None = None
         self._simulated_read_error: Exception | None = None
         self._simulated_write_error: Exception | None = None
+        self.establish_called: bool = False
 
     @property
     def is_closed(self) -> bool:
@@ -73,16 +85,15 @@ class DummyTransport(contract.ITransport):
 
         return list(self._write_history)
 
-    @property
-    def unread_incoming(self) -> bytes:
-        """Return all queued incoming bytes that have not yet been consumed."""
-
-        return b"".join(self._incoming)
-
     def push_incoming(self, data: bytes, /) -> None:
         """Enqueue incoming data for subsequent read calls."""
 
         self._incoming.append(data)
+
+    def simulate_error_on_establish(self, error: Exception, /) -> None:
+        """Configure an exception to be raised on the next establish call."""
+
+        self._simulated_establish_error = error
 
     def simulate_error_on_next_read(self, error: Exception, /) -> None:
         """Configure an exception to be raised on the next read call."""
@@ -93,6 +104,19 @@ class DummyTransport(contract.ITransport):
         """Configure an exception to be raised on the next write call."""
 
         self._simulated_write_error = error
+
+    def establish(self) -> None:
+        """Record transport establishment or raise configured error."""
+
+        if self._closed:
+            raise config.ConnectionClosed("Cannot establish closed transport.")
+
+        self.establish_called = True
+
+        if self._simulated_establish_error is not None:
+            err = self._simulated_establish_error
+            self._simulated_establish_error = None
+            raise err
 
     def read(self, max_bytes: int = config.DEFAULT_BUFFER_SIZE, /) -> bytes:
         """Read queued incoming bytes."""
@@ -108,12 +132,12 @@ class DummyTransport(contract.ITransport):
         if not self._incoming:
             return b""
 
-        chunk = self._incoming.pop(0)
+        chunk = self._incoming.popleft()
 
         if len(chunk) <= max_bytes:
             return chunk
 
-        self._incoming.insert(0, chunk[max_bytes:])
+        self._incoming.appendleft(chunk[max_bytes:])
 
         return chunk[:max_bytes]
 
@@ -191,9 +215,7 @@ class MemoryTransport(contract.ITransport):
             raise config.ConnectionClosed("Cannot read from closed transport.")
 
         if self._leftover:
-            chunk = bytes(self._leftover[:max_bytes])
-            del self._leftover[:max_bytes]
-            return chunk
+            return _take_chunk(self._leftover, max_bytes)
 
         if self._peer_closed:
             return b""
@@ -202,6 +224,9 @@ class MemoryTransport(contract.ITransport):
             data = self._inbox.get(block=True, timeout=self._timeout)
         except queue.Empty as err:
             raise config.ConnectionTimeoutError(f"Timed out waiting for memory transport read after {self._timeout}s.") from err
+
+        if self._closed:
+            raise config.ConnectionClosed("Transport was closed while reading.")
 
         if data is None:
             self._peer_closed = True
@@ -226,13 +251,14 @@ class MemoryTransport(contract.ITransport):
         self._outbox.put(data)
 
     def close(self) -> None:
-        """Close this endpoint and signal EOF to the peer."""
+        """Close this endpoint, wake blocked readers, and signal EOF to the peer."""
 
         if self._closed:
             return
 
         self._closed = True
         self._outbox.put(None)
+        self._inbox.put(None)
 
 
 def create_memory_transport_pair(
@@ -263,12 +289,12 @@ class MemoryTransportListener(contract.ITransportListener):
 
         self._endpoint = endpoint
         self._closed = False
-        self._queue: queue.Queue[contract.ITransport] = queue.Queue()
+        self._queue: queue.Queue[contract.ITransport | None] = queue.Queue()
         self.accepted_count: int = 0
 
         if incoming_transports is not None:
-            for t in incoming_transports:
-                self.enqueue_transport(t)
+            for item in incoming_transports:
+                self.enqueue_transport(item)
 
     @property
     def local_endpoint(self) -> str:
@@ -284,6 +310,9 @@ class MemoryTransportListener(contract.ITransportListener):
 
     def enqueue_transport(self, transport: contract.ITransport, /) -> None:
         """Enqueue an accepted transport for accept() to return."""
+
+        if self._closed:
+            raise config.ConnectionClosed("Cannot enqueue transport on closed listener.")
 
         self._queue.put(transport)
 
@@ -307,12 +336,21 @@ class MemoryTransportListener(contract.ITransportListener):
 
         try:
             transport = self._queue.get(block=True, timeout=timeout)
-            self.accepted_count += 1
-            return transport
         except queue.Empty as err:
             raise config.ConnectionTimeoutError(f"Timed out after {timeout}s waiting for incoming connection.") from err
 
+        if transport is None or self._closed:
+            raise config.ConnectionClosed("Listener was closed while waiting for connection.")
+
+        self.accepted_count += 1
+
+        return transport
+
     def close(self) -> None:
-        """Close the listener idempotently."""
+        """Close the listener idempotently and wake any blocked accept() caller."""
+
+        if self._closed:
+            return
 
         self._closed = True
+        self._queue.put(None)

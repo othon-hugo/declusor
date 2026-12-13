@@ -101,10 +101,9 @@ class StorageValidationError(StorageError):
     def __init__(self, message: str, *, path: str | Path | None = None) -> None:
         """Initialize storage validation error with failure message and optional path context."""
 
-        self.path = Path(path) if path is not None else None
         self.description = message
 
-        super().__init__(message, path=self.path)
+        super().__init__(message, path=path)
 
 
 class CommandError(DeclusorException):
@@ -137,18 +136,6 @@ class CommandValidationError(CommandError):
         self.value = value
 
         super().__init__(description, command_name=command_name)
-
-
-class ControllerError(DeclusorException):
-    """Raised when an error occurs during controller dispatch, parameter extraction, or execution."""
-
-    def __init__(self, description: str, /, *, controller_name: str | None = None) -> None:
-        """Initialize controller error with failure description and optional controller name."""
-
-        self.description = description
-        self.controller_name = controller_name
-
-        super().__init__(f"controller error: {self.description}")
 
 
 class ParserError(DeclusorException):

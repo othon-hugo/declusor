@@ -1,5 +1,6 @@
 """In-memory socket double simulating network stream byte transfers."""
 
+from collections import deque
 from typing import Self
 
 
@@ -17,7 +18,7 @@ class DummySocket:
         """Initialize socket double with simulated incoming bytes and peer address."""
 
         self._incoming: bytearray = bytearray(incoming_bytes)
-        self.recv_chunks: list[bytes] = []
+        self.recv_chunks: deque[bytes] = deque()
         self._sent: bytearray = bytearray()
         self.peer_name: tuple[str, int] = peer_name
         self.fileno_val: int = fileno_val
@@ -28,12 +29,17 @@ class DummySocket:
         self.recv_calls: list[int] = []
         self.close_calls: int = 0
         self.shutdown_calls: list[int] = []
-        self.shutdown_called: bool = False
         self.settimeout_calls: list[float | None] = []
         self.sendall_error: BaseException | None = None
         self.send_error: BaseException | None = None
         self.recv_error: BaseException | None = None
         self.shutdown_error: BaseException | None = None
+
+    @property
+    def shutdown_called(self) -> bool:
+        """Return True if shutdown() has been invoked at least once."""
+
+        return bool(self.shutdown_calls)
 
     @property
     def sent_bytes(self) -> bytes:
@@ -60,7 +66,7 @@ class DummySocket:
             raise self.recv_error
 
         if self.recv_chunks:
-            return self.recv_chunks.pop(0)
+            return self.recv_chunks.popleft()
 
         chunk = bytes(self._incoming[:bufsize])
 
@@ -112,7 +118,6 @@ class DummySocket:
             raise self.shutdown_error
 
         self.shutdown_calls.append(how)
-        self.shutdown_called = True
 
     def gettimeout(self) -> float | None:
         """Return configured socket timeout."""

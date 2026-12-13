@@ -32,6 +32,7 @@ from .doubles import (
 )
 from .factories import (
     create_dummy_controller_request,
+    create_dummy_filesystem,
     create_dummy_plugin_config,
     create_test_session,
 )
@@ -60,6 +61,7 @@ __all__ = [
     "PluginConformanceTestSuite",
     "assert_conforms_to_client_plugin",
     "create_dummy_controller_request",
+    "create_dummy_filesystem",
     "create_dummy_plugin_config",
     "create_memory_transport_pair",
     "create_test_session",

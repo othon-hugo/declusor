@@ -4,22 +4,19 @@ from dataclasses import dataclass
 
 from declusor import config, contract, util
 
-from .base import BaseStreamCommand
+from .base import BaseStreamCommand, render_encoded_command
 
 
 @dataclass(frozen=True)
 class LoadModuleDTO:
     """Data transfer object containing parameters for loading a client module.
 
-    Encapsulates and validates the name of the module to load from the client's
-    module repository.
-
     Raises:
-        CommandValidationError: If ``module_name`` is empty or consists solely of whitespace.
+        config.CommandValidationError: If ``module_name`` is empty or consists solely of whitespace.
     """
 
     module_name: str
-    """Non-empty module identifier or relative path (e.g. ``discovery/sysinfo``)."""
+    """Non-empty module identifier or relative path (e.g. ``discovery/system``)."""
 
     def __post_init__(self) -> None:
         """Validate module name invariant to ensure non-empty stripped identifier."""
@@ -35,44 +32,21 @@ class LoadModuleDTO:
 
 
 class LoadModule(BaseStreamCommand):
-    """Load an operator-selected module into the remote client.
+    """Load an operator-selected module into the remote client."""
 
-    Retrieves module payload from the active session's client file store,
-    encodes and renders it via the client profile's ``LOAD_MODULE`` operation,
-    transmits it across the network connection, and streams the client response.
-    """
-
-    def __init__(self, dto: LoadModuleDTO) -> None:
-        """Initialize LoadModule with validated module parameters.
-
-        Args:
-            dto: Validated DTO containing the clean module identifier.
-        """
+    def __init__(self, dto: LoadModuleDTO, /) -> None:
+        """Initialize LoadModule with validated module parameters."""
 
         super().__init__()
         self._dto = dto
 
     def send_request(self, session: contract.SessionContext, /) -> None:
-        """Send the rendered module payload to the remote client.
+        """Send the rendered module payload to the remote client."""
 
-        Args:
-            session: Active session providing connection transport and file store.
+        session.connection.write(self._payload(session))
 
-        Raises:
-            config.CommandError: If the session plugin processor is unavailable.
-            config.InvalidOperation: If the module is not found, attempts path traversal, or cannot be rendered.
-            config.ConnectionClosed: If the connection is closed.
-            config.ConnectionTimeoutError: If a transport operation times out.
-            config.ConnectionError: If the connection is not ready or a write fails.
-        """
-
-        session.connection.write(self._payload(session).encode())
-
-    def _payload(self, session: contract.SessionContext, /) -> str:
+    def _payload(self, session: contract.SessionContext, /) -> bytes:
         """Load module from plugin assets and render using the active renderer."""
-
-        if session.plugin is None:
-            raise config.CommandError("Client file store is not configured for this session.")
 
         module_path = session.plugin.find_module(self._dto.module_name)
 
@@ -85,12 +59,9 @@ class LoadModule(BaseStreamCommand):
         module_bytes = session.plugin.load_module(module_path)
         module_b64 = util.convert_to_base64(module_bytes)
 
-        rendered = session.connection.renderer.render_operation_command(
+        return render_encoded_command(
+            session.connection.renderer,
             config.OperationCode.LOAD_MODULE,
             module_b64,
+            error_message="Failed to generate script data for module loading.",
         )
-
-        if not rendered:
-            raise config.InvalidOperation("Failed to generate script data for module loading.")
-
-        return rendered

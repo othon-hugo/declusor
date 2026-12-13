@@ -52,15 +52,7 @@ class LauncherKind(StrEnum):
             ValueError: If the string does not match any valid launcher kind.
         """
 
-        normalized = value.strip().lower()
-
-        for member in cls:
-            if member.value == normalized:
-                return member
-
-        choices = ", ".join(repr(m.value) for m in cls)
-
-        raise ValueError(f"Invalid launcher kind: {value!r}. Valid choices: {choices}")
+        return _parse_str_enum(cls, value, "launcher kind")
 
 
 class ExecutionMode(StrEnum):
@@ -74,7 +66,7 @@ class ExecutionMode(StrEnum):
         """Parse execution mode from string in a case-insensitive manner.
 
         Args:
-            value: Mode name (e.g. 'cli', 'api', 'mcp', 'http').
+            value: Mode name (e.g. 'cli').
 
         Returns:
             Matching ExecutionMode member.
@@ -83,15 +75,7 @@ class ExecutionMode(StrEnum):
             ValueError: If the string does not match any valid execution mode.
         """
 
-        normalized = value.strip().lower()
-
-        for mode in cls:
-            if mode.value == normalized:
-                return mode
-
-        valid_modes = ", ".join(repr(m.value) for m in cls)
-
-        raise ValueError(f"Invalid execution mode: {value!r}. Choose from: {valid_modes}")
+        return _parse_str_enum(cls, value, "execution mode")
 
 
 class ExitCode(IntEnum):
@@ -156,13 +140,32 @@ class RouteCompletionMode(StrEnum):
 
 
 class TransportLayer(StrEnum):
-    """Recognized composable transport layer decorators."""
+    """Recognized transport layer protocols for client connections."""
+
+    TCP = "tcp"
+    """Plain TCP byte-stream transport without additional framing or obfuscation."""
 
     XOR = "xor"
     """Symmetric XOR obfuscation transport stream cipher layer."""
 
     HMAC = "hmac"
-    """HMAC-SHA256 integrity and authentication layer available through the API."""
+    """HMAC-SHA256 integrity and authentication layer."""
+
+    @classmethod
+    def from_string(cls, value: str, /) -> "TransportLayer":
+        """Parse transport layer from string in a case-insensitive manner.
+
+        Args:
+            value: Transport layer identifier ('tcp', 'xor', or 'hmac').
+
+        Returns:
+            Matching TransportLayer member.
+
+        Raises:
+            ValueError: If the string does not match any valid transport layer.
+        """
+
+        return _parse_str_enum(cls, value, "transport layer")
 
 
 class OperationCode(StrEnum):
@@ -182,19 +185,6 @@ class OperationCode(StrEnum):
 
     LOAD_MODULE = "LOAD_MODULE"
     """Load an on-demand payload module into the active client's memory or runtime environment."""
-
-
-class FramingMode(StrEnum):
-    """Enumeration of transport stream framing strategies."""
-
-    SENTINEL = "sentinel"
-    """Delimits frames using fixed sentinel byte sequences (e.g. newline or magic marker)."""
-
-    CHUNKED_TLV = "chunked_tlv"
-    """Binary Type-Length-Value chunk framing with explicit channel and length headers."""
-
-    EPHEMERAL_ENVELOPE = "ephemeral_envelope"
-    """Wraps frames in dynamically generated per-command boundary envelopes."""
 
 
 class ChannelType(IntEnum):
@@ -217,3 +207,17 @@ class ChannelType(IntEnum):
 
     HEARTBEAT = 5
     """Periodic liveness probe frames verifying connection health."""
+
+
+def _parse_str_enum[E: StrEnum](enum_cls: type[E], value: str, label: str, /) -> E:
+    """Parse a StrEnum member from a case-insensitive string value."""
+
+    normalized = value.strip().lower()
+
+    for member in enum_cls:
+        if member.value == normalized:
+            return member
+
+    choices = ", ".join(repr(member.value) for member in enum_cls)
+
+    raise ValueError(f"Invalid {label}: {value!r}. Choose from: {choices}")

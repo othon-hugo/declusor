@@ -15,7 +15,7 @@ class DummyPluginFileStore(contract.IPluginProcessor):
         script_template: str = "#!/bin/sh\n# Host: {host}:{port}\n# Ack: {acknowledge}",
         library_bytes: bytes = b"dummy_library_payload",
         modules: dict[str, bytes] | None = None,
-        helpers_map: dict[str, bytes] | None = None,
+        libraries_map: dict[str, bytes] | None = None,
         filesystem: contract.PluginFilesystem | None = None,
     ) -> None:
         """Initialize in-memory plugin file store double with mock assets and filesystem."""
@@ -23,17 +23,15 @@ class DummyPluginFileStore(contract.IPluginProcessor):
         self.script_template: str = script_template
         self.library_bytes: bytes = library_bytes
         self.modules: dict[str, bytes] = dict(modules) if modules is not None else {}
-        self.helpers_map: dict[str, bytes] = dict(helpers_map) if helpers_map is not None else {"default.sh": library_bytes}
+        self.libraries_map: dict[str, bytes] = dict(libraries_map) if libraries_map is not None else {"default.sh": library_bytes}
         self.missing_modules: set[str] = set()
-        self.missing_helpers: set[str] = set()
         self.load_module_calls: list[str] = []
-        self.load_helper_calls: list[str] = []
-        self.load_all_helpers_calls: int = 0
-        self.render_calls: list[tuple[str, int, bytes]] = []
+        self.load_library_calls: list[str] = []
+        self.load_all_libraries_calls: int = 0
+        self.render_calls: list[tuple[str, int, bytes, config.LauncherKind]] = []
         self.load_library_error: BaseException | None = None
         self.load_module_error: BaseException | None = None
         self.find_module_error: BaseException | None = None
-        self.find_helper_error: BaseException | None = None
         self.render_error: BaseException | None = None
 
         if filesystem is not None:
@@ -44,7 +42,7 @@ class DummyPluginFileStore(contract.IPluginProcessor):
                 root=root,
                 assets=root,
                 launchers=root / "launchers",
-                helpers=root / "helpers",
+                libraries=root / "libraries",
                 modules=root / "modules",
             )
 
@@ -63,18 +61,21 @@ class DummyPluginFileStore(contract.IPluginProcessor):
         self,
         host: str,
         port: int,
-        acknowledge: bytes,
         /,
         *,
+        acknowledge: bytes = b"",
         kind: config.LauncherKind = config.LauncherKind.STAGELESS,
-        transport_layers: tuple[str, ...] = (),
+        transport_layer: config.TransportLayer = config.DEFAULT_TRANSPORT_LAYER,
+        transport_key: bytes | None = None,
     ) -> bytes:
         """Render client script from configured template as bytes."""
+
+        del transport_layer, transport_key
 
         if self.render_error is not None:
             raise self.render_error
 
-        self.render_calls.append((host, port, acknowledge))
+        self.render_calls.append((host, port, acknowledge, kind))
         rendered_str = self.script_template.format(host=host, port=port, acknowledge=acknowledge.hex())
 
         return rendered_str.encode("utf-8")
@@ -97,42 +98,31 @@ class DummyPluginFileStore(contract.IPluginProcessor):
 
         return (self._filesystem.modules / clean_name).resolve()
 
-    def find_helper(self, helper_name: str, /) -> Path | None:
-        """Return path to requested helper library."""
+    def find_library(self, library_name: str, /) -> Path | None:
+        """Return path to requested standard library."""
 
-        if self.find_helper_error is not None:
-            raise self.find_helper_error
+        return (self._filesystem.libraries / library_name).resolve()
 
-        if helper_name in self.missing_helpers:
-            return None
-
-        return (self._filesystem.helpers / helper_name).resolve()
-
-    def load_helper(self, helper_path: Path | str, /) -> bytes:
-        """Return configured helper library payload."""
+    def load_library(self, library_path: Path | str, /) -> bytes:
+        """Return configured standard library payload."""
 
         if self.load_library_error is not None:
             raise self.load_library_error
 
-        path_obj = Path(helper_path)
-        try:
-            rel_name = path_obj.relative_to(self._filesystem.helpers).as_posix()
-        except ValueError:
-            rel_name = path_obj.as_posix()
+        rel_name = self._relative_asset_name(library_path, self._filesystem.libraries)
+        self.load_library_calls.append(rel_name)
 
-        self.load_helper_calls.append(rel_name)
+        return self.libraries_map.get(rel_name, self.library_bytes)
 
-        return self.helpers_map.get(rel_name, self.library_bytes)
-
-    def load_all_helpers(self) -> Mapping[str, bytes]:
-        """Return all configured helper libraries."""
+    def load_all_libraries(self) -> Mapping[str, bytes]:
+        """Return all configured standard libraries."""
 
         if self.load_library_error is not None:
             raise self.load_library_error
 
-        self.load_all_helpers_calls += 1
+        self.load_all_libraries_calls += 1
 
-        return dict(self.helpers_map)
+        return dict(self.libraries_map)
 
     def load_module(self, module_path: Path | str, /) -> bytes:
         """Return configured or synthesised module payload."""
@@ -140,12 +130,7 @@ class DummyPluginFileStore(contract.IPluginProcessor):
         if self.load_module_error is not None:
             raise self.load_module_error
 
-        path_obj = Path(module_path)
-        try:
-            rel_name = path_obj.relative_to(self._filesystem.modules).as_posix()
-        except ValueError:
-            rel_name = path_obj.as_posix()
-
+        rel_name = self._relative_asset_name(module_path, self._filesystem.modules)
         self.load_module_calls.append(rel_name)
 
         if rel_name in self.modules:
@@ -158,3 +143,13 @@ class DummyPluginFileStore(contract.IPluginProcessor):
             raise FileNotFoundError(f"Module {rel_name!r} not found in DummyPluginFileStore.")
 
         return f"module_bytes:{rel_name}".encode()
+
+    @staticmethod
+    def _relative_asset_name(asset_path: Path | str, base_dir: Path) -> str:
+        """Return POSIX path relative to base_dir when contained, otherwise full POSIX path."""
+
+        path_obj = Path(asset_path)
+        try:
+            return path_obj.relative_to(base_dir).as_posix()
+        except ValueError:
+            return path_obj.as_posix()

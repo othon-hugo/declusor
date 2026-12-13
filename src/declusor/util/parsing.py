@@ -8,7 +8,7 @@ from typing import Final, NoReturn, Protocol, Union, get_args, get_origin
 
 from declusor import config
 
-UNION_TYPES = (Union, types.UnionType)
+UNION_TYPES: Final = (Union, types.UnionType)
 
 type SupportedType = type[str] | type[int]
 """Primitive types accepted as command-line arguments."""
@@ -19,8 +19,8 @@ type ArgumentType = SupportedType | types.UnionType | object
 type ArgumentDefinitions = Mapping[str, ArgumentType]
 """Mapping of argument names to their expected types."""
 
-type ParsedArguments = dict[str, object]
-"""Extracted argument-value pairs resulting from parsing."""
+type ParsedCommandArguments = dict[str, object]
+"""Extracted argument-value pairs resulting from command parsing."""
 
 
 class _HelpFormatterFactory(Protocol):
@@ -35,9 +35,6 @@ class Parser(ArgumentParser):
     MAX_HELP_POSITION: Final[int] = 64
     """Maximum character offset for aligning option help messages in formatting output."""
 
-    _max_help_position: Final[int] = MAX_HELP_POSITION
-    """Legacy alias for MAX_HELP_POSITION."""
-
     def __init__(self, /, prog: str | None = None, usage: str | None = None, description: str | None = None, add_help: bool = True) -> None:
         """Initialize custom argument parser with customized help formatter."""
 
@@ -50,11 +47,6 @@ class Parser(ArgumentParser):
             formatter_class=formatter_class,
             add_help=add_help,
         )
-
-    def add_argument(self, *name_or_flags: str, **kwargs: object) -> object:  # type: ignore[override]
-        """Register a command-line argument with arbitrary keyword arguments."""
-
-        return super().add_argument(*name_or_flags, **kwargs)  # type: ignore[arg-type]
 
     def error(self, message: str) -> NoReturn:
         """Overrides the default ArgumentParser error behavior."""
@@ -70,10 +62,7 @@ class Parser(ArgumentParser):
     def _default_formatter_factory(cls, *, prog: str) -> HelpFormatter:
         """Construct a HelpFormatter configured with max_help_position."""
 
-        formatter = HelpFormatter(prog, max_help_position=cls.MAX_HELP_POSITION)
-        formatter._max_help_position = cls.MAX_HELP_POSITION
-
-        return formatter
+        return HelpFormatter(prog, max_help_position=cls.MAX_HELP_POSITION)
 
 
 def build_command_parser(definitions: ArgumentDefinitions) -> Parser:
@@ -89,7 +78,6 @@ def build_command_parser(definitions: ArgumentDefinitions) -> Parser:
         InvalidOperation: If an argument type is not supported.
     """
 
-    supported_types: set[SupportedType] = {str, int}
     parser: Parser = Parser(add_help=False)
 
     for arg_name, raw_type in definitions.items():
@@ -107,21 +95,22 @@ def build_command_parser(definitions: ArgumentDefinitions) -> Parser:
             if len(non_none_args) == 1:
                 target_type = non_none_args[0]
 
-        if target_type not in supported_types:
+        if target_type is str:
+            converter: SupportedType = str
+        elif target_type is int:
+            converter = int
+        else:
             raise config.InvalidOperation(f"Argument type {target_type!r} for {arg_name!r} is not supported.")
 
-        kwargs: dict[str, object] = {"type": target_type}
-
         if is_optional:
-            kwargs["nargs"] = "?"
-            kwargs["default"] = None
-
-        parser.add_argument(arg_name, **kwargs)
+            parser.add_argument(arg_name, type=converter, nargs="?", default=None)
+        else:
+            parser.add_argument(arg_name, type=converter)
 
     return parser
 
 
-def parse_command_arguments(line: str, definitions: ArgumentDefinitions, allow_unknown: bool = False) -> tuple[ParsedArguments, list[str]]:
+def parse_command_arguments(line: str, definitions: ArgumentDefinitions, allow_unknown: bool = False) -> tuple[ParsedCommandArguments, list[str]]:
     """Parses command arguments from a string based on provided definitions.
 
     Args:

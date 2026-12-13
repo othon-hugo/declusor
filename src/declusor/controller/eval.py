@@ -2,6 +2,8 @@
 
 from declusor import command, contract
 
+from ._parsing import parse_typed_arguments
+
 
 class EvalArguments(contract.ControllerArguments):
     """Arguments for evaluating native client runtime code."""
@@ -16,7 +18,7 @@ def call_eval(
 ) -> contract.ControllerResult:
     """Execute native client runtime code directly on the remote agent."""
 
-    arguments, _ = req.parse_arguments({"code": str})
+    arguments, _ = parse_typed_arguments(req, EvalArguments)
 
     dto = command.EvaluateCodeDTO(code=arguments["code"])
     session.execute(command.EvaluateCode(dto))

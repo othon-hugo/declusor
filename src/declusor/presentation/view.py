@@ -1,9 +1,15 @@
 """Terminal view implementations and stream-isolated console output formatters."""
 
+import io
 import sys
-from typing import BinaryIO, TextIO
+from typing import BinaryIO, Final, TextIO, cast
 
 from declusor import contract
+
+_ERROR_PREFIX: Final[str] = "error: "
+_WARNING_PREFIX: Final[str] = "warning: "
+_INFO_PREFIX: Final[str] = "info: "
+_SUCCESS_PREFIX: Final[str] = "success: "
 
 
 class TerminalView(contract.IView):
@@ -19,64 +25,57 @@ class TerminalView(contract.IView):
 
         self._stdout: TextIO = stdout if stdout is not None else sys.stdout
         self._stderr: TextIO = stderr if stderr is not None else sys.stderr
-        self._buffer: BinaryIO = buffer if buffer is not None else sys.stdout.buffer
+        self._buffer: BinaryIO = self._resolve_binary_buffer(buffer=buffer, stdout=stdout)
 
     def write_message(self, message: str, /) -> None:
-        """Display a plain informational message to standard output.
+        """Display a plain informational message to standard output."""
 
-        Args:
-            message: The message string to display.
-        """
-
-        self._stdout.write(message + "\n")
-        self._stdout.flush()
+        self._write_line(self._stdout, message)
 
     def write_error(self, message: str | BaseException, /) -> None:
-        """Display an error message to standard error with 'error: ' prefix.
+        """Display an error message to standard error with 'error: ' prefix."""
 
-        Args:
-            message: Error description or exception to display.
-        """
-
-        self._stderr.write(f"error: {message}\n")
-        self._stderr.flush()
+        self._write_line(self._stderr, f"{_ERROR_PREFIX}{message}")
 
     def write_warning(self, message: str | BaseException, /) -> None:
-        """Display a warning message to standard error with 'warning: ' prefix.
+        """Display a warning message to standard error with 'warning: ' prefix."""
 
-        Args:
-            message: Warning description or exception to display.
-        """
-
-        self._stderr.write(f"warning: {message}\n")
-        self._stderr.flush()
+        self._write_line(self._stderr, f"{_WARNING_PREFIX}{message}")
 
     def write_info(self, message: str, /) -> None:
-        """Display an informational notice to standard output with 'info: ' prefix.
+        """Display an informational notice to standard output with 'info: ' prefix."""
 
-        Args:
-            message: Informational text to display.
-        """
-
-        self._stdout.write(f"info: {message}\n")
-        self._stdout.flush()
+        self._write_line(self._stdout, f"{_INFO_PREFIX}{message}")
 
     def write_success(self, message: str, /) -> None:
-        """Display a success notice to standard output with 'success: ' prefix.
+        """Display a success notice to standard output with 'success: ' prefix."""
 
-        Args:
-            message: Success text to display.
-        """
-
-        self._stdout.write(f"success: {message}\n")
-        self._stdout.flush()
+        self._write_line(self._stdout, f"{_SUCCESS_PREFIX}{message}")
 
     def write_binary_data(self, data: bytes, /) -> None:
-        """Write raw binary data to standard output buffer.
-
-        Args:
-            data: Binary payload to write verbatim.
-        """
+        """Write raw binary data to standard output buffer."""
 
         self._buffer.write(data)
         self._buffer.flush()
+
+    @staticmethod
+    def _write_line(stream: TextIO, text: str) -> None:
+        """Write a single newline-terminated line and flush the target stream."""
+
+        stream.write(f"{text}\n")
+        stream.flush()
+
+    @staticmethod
+    def _resolve_binary_buffer(*, buffer: BinaryIO | None, stdout: TextIO | None) -> BinaryIO:
+        """Resolve the binary stream backing raw output writes."""
+
+        if buffer is not None:
+            return buffer
+
+        if isinstance(stdout, io.TextIOWrapper):
+            return cast(BinaryIO, stdout.buffer)
+
+        if isinstance(sys.stdout, io.TextIOWrapper):
+            return cast(BinaryIO, sys.stdout.buffer)
+
+        return io.BytesIO()

@@ -4,6 +4,8 @@ import secrets
 from collections.abc import Iterable
 from pathlib import Path
 
+from declusor import config
+
 
 def validate_file_extension(file: str | Path, allowed_extensions: Iterable[str]) -> bool:
     """Check if a file extension is in the set of allowed extensions.
@@ -41,15 +43,21 @@ def validate_file_relative(filepath: str | Path, base_dir: str | Path) -> bool:
     return filepath.is_relative_to(base_dir)
 
 
-def generate_nonce(nbytes: int = 16) -> str:
+def generate_nonce(nbytes: int = config.DEFAULT_NONCE_BYTES) -> str:
     """Generate a cryptographically secure hexadecimal nonce token.
 
     Args:
-        nbytes: Number of random bytes to generate (default: 16, producing a
-            32-character hex string).
+        nbytes: Positive number of random bytes to generate (default: 16,
+            producing a 32-character hex string).
 
     Returns:
         Hexadecimal string token.
+
+    Raises:
+        ValueError: If ``nbytes`` is not positive.
     """
+
+    if nbytes <= 0:
+        raise ValueError(f"nbytes must be positive, got {nbytes}.")
 
     return secrets.token_hex(nbytes)

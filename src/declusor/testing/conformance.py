@@ -30,9 +30,8 @@ def assert_conforms_to_client_plugin[T: contract.ParsedArguments](
     assert inspect.isclass(plugin_cls), f"{plugin_cls!r} must be a class."
     assert issubclass(plugin_cls, contract.IPluginExtension), f"{plugin_cls!r} must subclass contract.IPluginExtension."
 
-    plugin_cls.reset()
-
     # Invariant 1: Metadata presence
+
     assert isinstance(plugin_cls.name, str) and plugin_cls.name.strip(), "plugin.name must be a non-empty string."
     assert isinstance(plugin_cls.description, str), "plugin.description must be a string."
     assert isinstance(plugin_cls.version, str), "plugin.version must be a string."
@@ -40,38 +39,43 @@ def assert_conforms_to_client_plugin[T: contract.ParsedArguments](
     assert isinstance(plugin_cls.routes, Mapping), "plugin.routes must be a mapping."
     assert isinstance(plugin_cls.supported_launcher_kinds, frozenset), "plugin.supported_launcher_kinds must be a frozenset."
     assert len(plugin_cls.supported_launcher_kinds) > 0, "plugin.supported_launcher_kinds cannot be empty."
+
     for kind in plugin_cls.supported_launcher_kinds:
         assert isinstance(kind, config.LauncherKind), f"Invalid launcher kind in supported_launcher_kinds: {kind!r}."
 
-    assert isinstance(plugin_cls.supported_transport_layers, frozenset), "plugin.supported_transport_layers must be a frozenset."
-    for layer in plugin_cls.supported_transport_layers:
-        assert isinstance(layer, (config.TransportLayer, str)), f"Invalid transport layer in supported_transport_layers: {layer!r}."
-
     normalized_routes: set[str] = set()
+
     for route, registration in plugin_cls.routes.items():
         assert isinstance(route, str) and route.strip(), "plugin.routes must use non-empty string names."
+
         normalized_route = route.strip()
+
         assert normalized_route not in {"help", "exit"}, f"plugin.routes cannot override protected route {normalized_route!r}."
         assert normalized_route not in normalized_routes, f"plugin.routes contains duplicate normalized route {normalized_route!r}."
         assert isinstance(registration, contract.RouteRegistration), f"plugin.routes[{normalized_route!r}] must be RouteRegistration."
+
         normalized_routes.add(normalized_route)
 
     # Invariant 2: Parser configuration
+
     parser = util.Parser(prog="test")
     plugin_cls.configure_parser(parser)
 
     # Invariant 3: Config construction via extract_options and build_config
+
     options = plugin_cls.extract_options(sample_options or {})
 
     if tmp_path is not None:
         filesystem = contract.PluginFilesystem.from_root(tmp_path)
         filesystem.launchers.mkdir(parents=True, exist_ok=True)
-        filesystem.helpers.mkdir(parents=True, exist_ok=True)
+        filesystem.libraries.mkdir(parents=True, exist_ok=True)
         filesystem.modules.mkdir(parents=True, exist_ok=True)
+
         for ext in (".py", ".sh", ".bash", ".ps1", ".bat", ""):
             (filesystem.launchers / f"{plugin_cls.name}_client{ext}").write_text("# client")
             (filesystem.launchers / f"{plugin_cls.name}_stager{ext}").write_text("# stager")
             (filesystem.launchers / f"{plugin_cls.name}{ext}").write_text("# client")
+
         plugin_config = plugin_cls.build_config("127.0.0.1", 9000, options, filesystem=filesystem)
     else:
         plugin_config = plugin_cls.build_config("127.0.0.1", 9000, options)
@@ -83,9 +87,11 @@ def assert_conforms_to_client_plugin[T: contract.ParsedArguments](
     assert plugin_config.options_type == plugin_cls.options_type
 
     # Invariant 4: Validation
+
     plugin_cls.validate(plugin_config)
 
     # Invariant 5: Runtime creation
+
     for kind in plugin_cls.supported_launcher_kinds:
         kind_config = dataclasses.replace(plugin_config, launcher_kind=kind)
         plugin_cls.validate(kind_config)
@@ -96,17 +102,23 @@ def assert_conforms_to_client_plugin[T: contract.ParsedArguments](
         assert kind_runtime.launcher.kind == kind, f"runtime.launcher.kind ({kind_runtime.launcher.kind}) must match requested kind ({kind})."
 
     runtime = plugin_cls.build_runtime(plugin_config)
+
     assert isinstance(runtime, contract.IPluginRuntime), f"build_runtime must return IPluginRuntime, got {type(runtime)}."
     assert isinstance(runtime.launcher, contract.LauncherDelivery), "runtime.launcher must return a LauncherDelivery instance."
     assert isinstance(runtime.processor, contract.IPluginProcessor), "runtime.processor must implement IPluginProcessor."
-    all_helpers = runtime.processor.load_all_helpers()
-    assert isinstance(all_helpers, Mapping), "runtime.processor.load_all_helpers() must return a Mapping."
+
+    all_libraries = runtime.processor.load_all_libraries()
+
+    assert isinstance(all_libraries, Mapping), "runtime.processor.load_all_libraries() must return a Mapping."
 
     # Invariant 6: Connection instantiation and behavioral lifecycle
     dummy_transport = doubles.DummyTransport()
     connection = runtime.create_connection(dummy_transport)
+
     assert isinstance(connection, contract.IConnection), f"create_connection must return IConnection, got {type(connection)}."
+
     initial_state = connection.state
+
     assert initial_state in (contract.ConnectionState.CREATED, contract.ConnectionState.CONNECTED), (
         f"Initial state must be CREATED or CONNECTED, got {initial_state}."
     )
@@ -121,6 +133,7 @@ def assert_conforms_to_client_plugin[T: contract.ParsedArguments](
         assert len(dummy_transport.written_bytes) > 0, "Transport must record bytes after connection.write()."
 
     connection.close()
+
     assert connection.state == contract.ConnectionState.CLOSED, f"Connection state after close() must be CLOSED, got {connection.state}."
     assert dummy_transport.is_closed, "Transport must be closed after connection.close()."
 
@@ -171,7 +184,6 @@ class PluginConformanceTestSuite[T: contract.ParsedArguments]:
         assert isinstance(plugin_class.routes, Mapping)
         assert isinstance(plugin_class.supported_launcher_kinds, frozenset)
         assert len(plugin_class.supported_launcher_kinds) > 0
-        assert isinstance(plugin_class.supported_transport_layers, frozenset)
 
     def test_configure_parser_callable(self, plugin_class: type[contract.IPluginExtension[T]]) -> None:
         """Verify configure_parser accepts a Parser without error."""
@@ -275,7 +287,9 @@ class InteractiveShellTestSuite[TConnection: contract.IConnection, TProcessor: c
         """Verify plugin declares a 'shell' route wired to controller.call_shell."""
 
         assert "shell" in plugin_class.routes, f"Plugin {plugin_class.name} must declare a 'shell' route."
+
         registration = plugin_class.routes["shell"]
+
         assert registration.controller is controller.call_shell, (
             f"Plugin {plugin_class.name} 'shell' route controller must be controller.call_shell, got {registration.controller}."
         )
@@ -330,6 +344,7 @@ class InteractiveShellTestSuite[TConnection: contract.IConnection, TProcessor: c
             assert any(banner in msg for msg in view.messages), f"Banner {banner!r} missing from view messages."
 
             accumulated_output = b"".join(view.binary_data)
+
             assert b"alpha_output_ok" in accumulated_output, "Output from first interactive command was not received."
             assert b"beta_output_ok" in accumulated_output, "Output from second interactive command was not received."
 
@@ -337,14 +352,13 @@ class InteractiveShellTestSuite[TConnection: contract.IConnection, TProcessor: c
                 assert delimiter not in accumulated_output, f"Forbidden delimiter {delimiter!r} leaked into view."
 
             assert not view.errors, f"Unexpected view errors occurred: {view.errors}"
-            assert not cmd._task_pool.errors, f"Unexpected task pool errors: {cmd._task_pool.errors}"
+            assert not cmd.errors, f"Unexpected task pool errors: {cmd.errors}"
 
             stop_responder.set()
             responder_thread.join(timeout=2.0)
             assert not responder_thread.is_alive(), "Responder thread failed to terminate."
 
-            for thread in cmd._task_pool._threads:
-                assert not thread.is_alive(), f"Task pool thread {thread.name} remained alive."
+            assert not cmd.is_running, "Interactive shell background tasks remained alive."
 
             assert connection.timeout == initial_timeout, (
                 f"Connection timeout was not restored (expected {initial_timeout}, got {connection.timeout})."
@@ -381,13 +395,12 @@ class InteractiveShellTestSuite[TConnection: contract.IConnection, TProcessor: c
             session.execute(cmd)
 
             assert not view.errors, f"Unexpected view errors occurred: {view.errors}"
-            assert not cmd._task_pool.errors, f"Unexpected task pool errors: {cmd._task_pool.errors}"
+            assert not cmd.errors, f"Unexpected task pool errors: {cmd.errors}"
             assert connection.state == contract.ConnectionState.CONNECTED, f"Connection state changed unexpectedly: {connection.state}"
             assert connection.timeout == initial_timeout, (
                 f"Connection timeout was not restored (expected {initial_timeout}, got {connection.timeout})."
             )
-            for thread in cmd._task_pool._threads:
-                assert not thread.is_alive(), f"Task pool thread {thread.name} remained alive."
+            assert not cmd.is_running, "Interactive shell background tasks remained alive."
         finally:
             client_transport.close()
             server_transport.close()
@@ -407,7 +420,7 @@ class InteractiveShellTestSuite[TConnection: contract.IConnection, TProcessor: c
         cmd = command.LaunchShell(command.LaunchShellDTO())
         input_source = doubles.DisconnectAwareInputSource(
             inputs=["long_running_task\n"],
-            stop_event=cmd._stop_event,
+            stop_event=cmd.stop_event,
             timeout=3.0,
         )
         session = contract.SessionContext(
@@ -428,14 +441,13 @@ class InteractiveShellTestSuite[TConnection: contract.IConnection, TProcessor: c
             session.execute(cmd)
 
             assert not view.errors, f"Unexpected view errors occurred: {view.errors}"
-            assert not cmd._task_pool.errors, f"Unexpected task pool errors: {cmd._task_pool.errors}"
-            assert cmd._stop_event.is_set(), "Stop event was not set upon remote client disconnect."
+            assert not cmd.errors, f"Unexpected task pool errors: {cmd.errors}"
+            assert cmd.stop_event.is_set(), "Stop event was not set upon remote client disconnect."
 
             disconnect_thread.join(timeout=2.0)
             assert not disconnect_thread.is_alive(), "Disconnect thread failed to terminate."
 
-            for thread in cmd._task_pool._threads:
-                assert not thread.is_alive(), f"Task pool thread {thread.name} remained alive."
+            assert not cmd.is_running, "Interactive shell background tasks remained alive."
 
             assert connection.timeout == initial_timeout, (
                 f"Connection timeout was not restored (expected {initial_timeout}, got {connection.timeout})."

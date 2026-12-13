@@ -4,6 +4,8 @@ from dataclasses import dataclass
 
 from declusor import config, contract, util
 
+from .base import render_encoded_command, suspend_timeout
+
 
 @dataclass(frozen=True)
 class LaunchShellDTO:
@@ -23,11 +25,7 @@ class LaunchShell(contract.ICommand):
     """
 
     def __init__(self, dto: LaunchShellDTO, /) -> None:
-        """Initialize the interactive shell command.
-
-        Args:
-            dto: Optional configuration DTO for the shell session.
-        """
+        """Initialize the interactive shell command."""
 
         super().__init__()
 
@@ -35,12 +33,32 @@ class LaunchShell(contract.ICommand):
         self._stop_event = util.TaskEvent()
         self._task_pool = util.TaskPool(self._stop_event)
 
-    def send_request(self, session: contract.SessionContext, /) -> None:
-        """Start the background task that streams remote client output to the view.
+    @property
+    def stop_event(self) -> util.TaskEvent:
+        """Cooperative stop event signaled when the interactive shell terminates."""
 
-        Args:
-            session: Active session context providing connection and view.
-        """
+        return self._stop_event
+
+    @property
+    def is_running(self) -> bool:
+        """Return True if any background shell streaming task is currently active."""
+
+        return self._task_pool.is_running
+
+    @property
+    def errors(self) -> list[Exception]:
+        """Return exceptions captured by background shell streaming tasks."""
+
+        return self._task_pool.errors
+
+    def send_request(self, session: contract.SessionContext, /) -> None:
+        """Validate session input availability and start the background output streamer."""
+
+        if session.input is None:
+            raise config.InvalidOperation("Interactive shell requires an active input source.")
+
+        self._stop_event.clear()
+        self._task_pool = util.TaskPool(self._stop_event)
 
         output_streamer = self._create_shell_output_handler(
             session.connection,
@@ -51,13 +69,10 @@ class LaunchShell(contract.ICommand):
         self._task_pool.start_all()
 
     def read_response(self, session: contract.SessionContext, /) -> None:
-        """Forward operator input from the input source to the remote client until interrupted.
-
-        Args:
-            session: Active session context providing connection, view, and input source.
-        """
+        """Forward operator input from the input source to the remote client until interrupted."""
 
         if session.input is None:
+            self._shutdown_tasks()
             raise config.InvalidOperation("Interactive shell requires an active input source.")
 
         input_forwarder = self._create_shell_input_handler(
@@ -75,8 +90,18 @@ class LaunchShell(contract.ICommand):
         except EOFError:
             session.view.write_message("[interactive shell terminated]")
         finally:
-            self._task_pool.stop()
-            self._task_pool.wait_all(timeout=2.0)
+            self._shutdown_tasks()
+
+        for error in self._task_pool.errors:
+            session.view.write_error(error)
+
+    def _shutdown_tasks(self) -> None:
+        """Signal and drain background shell streaming threads."""
+
+        self._task_pool.stop()
+
+        for _ in self._task_pool.return_all(config.SHELL_SHUTDOWN_TIMEOUT_SECONDS):
+            pass
 
     def _create_shell_input_handler(
         self,
@@ -84,15 +109,7 @@ class LaunchShell(contract.ICommand):
         input_source: contract.IInputSource,
         /,
     ) -> util.TaskHandler:
-        """Return a TaskHandler that reads lines from input source and sends them over the connection.
-
-        Args:
-            connection: Active client connection.
-            input_source: Operator input source interface.
-
-        Returns:
-            A callable task handler for execution in the thread pool or loop.
-        """
+        """Return a TaskHandler that reads lines from input source and sends them over the connection."""
 
         def _handle_request(stop_event: util.TaskEvent) -> None:
             """Read raw command input from operator and write encoded payload to connection."""
@@ -105,15 +122,11 @@ class LaunchShell(contract.ICommand):
                     break
 
                 if command_request:
-                    rendered = connection.renderer.render_operation_command(
+                    payload = render_encoded_command(
+                        connection.renderer,
                         config.OperationCode.EXEC_COMMAND,
                         command_request,
                     )
-
-                    if not rendered:
-                        raise config.InvalidOperation(f"Operation EXEC_COMMAND is not supported by {connection.renderer!r}")
-
-                    payload = rendered.encode()
 
                     try:
                         connection.write(payload)
@@ -129,28 +142,12 @@ class LaunchShell(contract.ICommand):
         view: contract.IView,
         /,
     ) -> util.TaskHandler:
-        """Return a TaskHandler that streams client output to the view.
-
-        Temporarily clears the connection timeout for blocking reads and restores
-        it on completion. Catches ConnectionClosed quietly on graceful stream
-        termination and surfaces unexpected ConnectionError failures to the view.
-
-        Args:
-            connection: Active client connection.
-            view: Operator view interface.
-
-        Returns:
-            A callable task handler for execution in the background task pool.
-        """
+        """Return a TaskHandler that streams client output to the view."""
 
         def _handle_response(stop_event: util.TaskEvent) -> None:
             """Stream incoming connection chunks to operator presentation view."""
 
-            previous_timeout = connection.timeout
-
-            try:
-                connection.timeout = None
-
+            with suspend_timeout(connection):
                 while not stop_event.is_set():
                     try:
                         for chunk in connection.read():
@@ -162,7 +159,5 @@ class LaunchShell(contract.ICommand):
                         view.write_error(error)
                         stop_event.set()
                         break
-            finally:
-                connection.timeout = previous_timeout
 
         return _handle_response

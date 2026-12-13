@@ -33,6 +33,18 @@ def create_test_session(
     )
 
 
+def create_dummy_filesystem(root: Path = Path(".")) -> contract.PluginFilesystem:
+    """Create a PluginFilesystem pointing all directories at ``root``."""
+
+    return contract.PluginFilesystem(
+        root=root,
+        assets=root,
+        launchers=root,
+        modules=root,
+        libraries=root,
+    )
+
+
 def create_dummy_plugin_config(
     kind: str = "dummy",
     host: str = "127.0.0.1",
@@ -46,7 +58,8 @@ def create_dummy_plugin_config(
     launcher_output_mode: config.LauncherOutputMode = config.DEFAULT_LAUNCHER_OUTPUT_MODE,
     launcher_output_path: Path | None = None,
     launcher_wrapper: str | None = None,
-    transport_layers: tuple[str, ...] = (),
+    transport_layer: config.TransportLayer = config.DEFAULT_TRANSPORT_LAYER,
+    transport_key: bytes | None = None,
 ) -> contract.PluginConfig[doubles.DummyConfig]:
     """Create a PluginConfig instance for testing.
 
@@ -58,22 +71,16 @@ def create_dummy_plugin_config(
         options: Plugin options dictionary. Defaults to empty doubles.DummyConfig.
         mode: Application execution mode.
         timeout: Default network socket operation timeout in seconds.
+        launcher_kind: Client launcher delivery style.
         launcher_output_mode: Delivery mode for the generated client launcher.
         launcher_output_path: Destination file path when launcher_output_mode is FILE.
         launcher_wrapper: Optional shell invocation wrapper template.
-        transport_layers: Ordered sequence of transport layer names.
+        transport_layer: Selected transport layer protocol.
+        transport_key: Optional pre-shared key bytes for the transport layer.
 
     Returns:
         An immutable PluginConfig dataclass instance.
     """
-
-    dummy_fs = contract.PluginFilesystem(
-        root=Path("."),
-        assets=Path("."),
-        launchers=Path("."),
-        modules=Path("."),
-        helpers=Path("."),
-    )
 
     return contract.PluginConfig(
         kind=kind,
@@ -81,14 +88,15 @@ def create_dummy_plugin_config(
         port=port,
         options=options if options is not None else doubles.DummyConfig(),
         options_type=doubles.DummyConfig,
-        filesystem=filesystem or dummy_fs,
+        filesystem=filesystem or create_dummy_filesystem(),
         mode=mode,
         timeout=timeout,
         launcher_kind=launcher_kind,
         launcher_output_mode=launcher_output_mode,
         launcher_output_path=launcher_output_path,
         launcher_wrapper=launcher_wrapper,
-        transport_layers=transport_layers,
+        transport_layer=transport_layer,
+        transport_key=transport_key,
     )
 
 

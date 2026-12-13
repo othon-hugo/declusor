@@ -1,5 +1,8 @@
-"""Base command implementations for streaming output and file transfer operations."""
+"""Base command implementations for streaming output, rendered commands, and file transfer operations."""
 
+import contextlib
+from collections.abc import Iterator
+from pathlib import Path
 from typing import TYPE_CHECKING, Literal
 
 from declusor import config, contract, util
@@ -9,47 +12,100 @@ if TYPE_CHECKING:
     from .upload_file import UploadFileDTO
 
 
-class BaseStreamCommand(contract.ICommand):
-    """Base command for operations streaming binary chunks from client connection to view.
+@contextlib.contextmanager
+def suspend_timeout(connection: contract.IConnection, /) -> Iterator[None]:
+    """Temporarily disable connection timeout and restore it if the connection remains open."""
 
-    Encapsulates the standard response loop that reads streamed output chunks from
-    ``session.connection`` and forwards them directly to ``session.view.write_binary_data``.
-    """
+    previous_timeout = connection.timeout
+
+    try:
+        connection.timeout = None
+        yield
+    finally:
+        if not connection.is_closed:
+            connection.timeout = previous_timeout
+
+
+def render_encoded_command(
+    renderer: contract.IOperationRenderer,
+    opcode: config.OperationCode,
+    *args: str,
+    error_message: str | None = None,
+) -> bytes:
+    """Render an operation command and encode it to UTF-8 bytes, failing fast if unsupported."""
+
+    rendered = renderer.render_operation_command(opcode, *args)
+
+    if not rendered:
+        message = error_message or f"Operation {opcode.name} is not supported by {renderer!r}"
+        raise config.InvalidOperation(message)
+
+    return rendered.encode()
+
+
+def resolve_local_source_path(
+    source_path: Path | str,
+    /,
+    *,
+    base_dir: Path | None = None,
+    field: str = "source_path",
+) -> Path:
+    """Validate and resolve a local file path against an optional base directory."""
+
+    raw_path = str(source_path).strip()
+
+    if not raw_path:
+        raise config.CommandValidationError("File path cannot be empty.", field=field, value=str(source_path))
+
+    if "\0" in raw_path:
+        raise config.CommandValidationError("File path cannot contain null bytes.", field=field, value=str(source_path))
+
+    target = Path(raw_path)
+
+    if base_dir is not None and not target.is_absolute():
+        target = base_dir / target
+
+    return util.ensure_file_exists(target)
+
+
+class BaseStreamCommand(contract.ICommand):
+    """Base command for operations streaming binary chunks from client connection to view."""
 
     def read_response(self, session: contract.SessionContext, /) -> None:
-        """Stream response chunks from the remote client and write them to the view.
+        """Stream response chunks from the remote client and write them to the view."""
 
-        Args:
-            session: Active session context providing connection and view interfaces.
-
-        Raises:
-            config.ConnectionClosed: If the remote peer terminates the connection unexpectedly.
-            config.ConnectionTimeoutError: If a transport operation times out.
-            config.ConnectionError: If another transport or protocol read error occurs.
-
-        The socket timeout is temporarily disabled while waiting for the command
-        response so a long-running command is not mistaken for an idle connection.
-        """
-
-        previous_timeout = session.connection.timeout
-
-        try:
-            session.connection.timeout = None
-
+        with suspend_timeout(session.connection):
             for data in session.connection.read():
                 session.view.write_binary_data(data)
-        finally:
-            if not session.connection.is_closed:
-                session.connection.timeout = previous_timeout
+
+
+class BaseRenderedCommand(BaseStreamCommand):
+    """Base stream command rendering a single operation opcode and transmitting its payload."""
+
+    def __init__(self, opcode: config.OperationCode, argument: str, /) -> None:
+        """Initialize the rendered command with its target opcode and primary argument."""
+
+        super().__init__()
+        self._opcode = opcode
+        self._argument = argument
+
+    def send_request(self, session: contract.SessionContext, /) -> None:
+        """Render and transmit the command payload to the remote client."""
+
+        session.connection.write(self._payload(session))
+
+    def _payload(self, session: contract.SessionContext, /) -> bytes:
+        """Render the configured operation into encoded UTF-8 bytes."""
+
+        return render_encoded_command(
+            session.connection.renderer,
+            self._opcode,
+            self._argument,
+        )
 
 
 class BaseFileCommand[T: "ExecuteFileDTO | UploadFileDTO"](BaseStreamCommand):
-    """Abstract base class for operations that encode a local file for remote client invocation.
-
-    Reads a local file, converts its content to Base64, formats a client-specific
-    shell execution payload using the active client profile's operation template,
-    transmits it, and streams the output to the console.
-    """
+    """Abstract base class for operations that encode a local file for remote client invocation."""
 
     type _SupportedOperationCodes = Literal[
         config.OperationCode.EXEC_FILE,
@@ -57,12 +113,7 @@ class BaseFileCommand[T: "ExecuteFileDTO | UploadFileDTO"](BaseStreamCommand):
     ]
 
     def __init__(self, dto: T, /, *, opcode: "_SupportedOperationCodes") -> None:
-        """Initialize the base file command.
-
-        Args:
-            dto: Validated DTO containing the local file path.
-            opcode: Operational code defining the target client operation.
-        """
+        """Initialize the base file command."""
 
         super().__init__()
 
@@ -70,52 +121,30 @@ class BaseFileCommand[T: "ExecuteFileDTO | UploadFileDTO"](BaseStreamCommand):
         self._opcode: BaseFileCommand._SupportedOperationCodes = opcode
 
     def send_request(self, session: contract.SessionContext, /) -> None:
-        """Encode the local file and send the formatted operation command to the client.
-
-        Args:
-            session: Active session context providing client profile and connection transport.
-
-        Raises:
-            config.InvalidOperation: If the client profile cannot render the operation command.
-            config.ConnectionClosed: If the connection is closed.
-            config.ConnectionTimeoutError: If a transport operation times out.
-            config.ConnectionError: If another transport or protocol write error occurs.
-        """
+        """Encode the local file and send the formatted operation command to the client."""
 
         session.connection.write(self._payload(session))
 
     def _operation_arguments(self) -> tuple[str, ...]:
-        """Return optional additional arguments to pass to the operation command renderer.
-
-        Subclasses may override this method to provide extra arguments (e.g. destination path).
-        """
+        """Return optional additional arguments to pass to the operation command renderer."""
 
         return ()
 
     def _payload(self, session: contract.SessionContext, /) -> bytes:
         """Format the file content into an encoded remote client command.
 
-        Args:
-            session: Active session providing client profile configuration.
-
-        Returns:
-            Encoded bytes ready for network transmission.
-
         Raises:
-            InvalidOperation: If the client runtime fails to produce a valid command.
+            config.StorageValidationError: If loading the local file fails.
+            config.InvalidOperation: If the client runtime fails to produce a valid command.
         """
 
         file_bytes = util.load_file(self._dto.source_path)
         file_b64 = util.convert_to_base64(file_bytes)
 
-        extra_args = self._operation_arguments()
-        script_data = session.connection.renderer.render_operation_command(
+        return render_encoded_command(
+            session.connection.renderer,
             self._opcode,
             file_b64,
-            *extra_args,
+            *self._operation_arguments(),
+            error_message="Failed to generate script data for the file operation.",
         )
-
-        if not script_data:
-            raise config.InvalidOperation("Failed to generate script data for the file operation.")
-
-        return script_data.encode()

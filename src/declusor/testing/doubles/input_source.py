@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import time
+from collections import deque
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 
@@ -17,7 +18,7 @@ class DummyInputSource(contract.IInputSource):
     def __init__(self, inputs: Sequence[str] | None = None) -> None:
         """Initialize input source double with optional pre-queued input lines."""
 
-        self._inputs: list[str] = list(inputs) if inputs is not None else []
+        self._inputs: deque[str] = deque(inputs) if inputs is not None else deque()
         self.input_exception: BaseException | None = None
         self.prompts: list[str] = []
         self.completer_configured: bool = False
@@ -47,20 +48,25 @@ class DummyInputSource(contract.IInputSource):
     def read_command(self, prompt: str = "", /) -> str:
         """Return the next queued stripped input line or empty string if queue is empty."""
 
-        self.prompts.append(prompt)
-
-        if self.input_exception is not None:
-            exc = self.input_exception
-            self.input_exception = None
-            raise exc
+        self._prepare_read(prompt)
 
         if not self._inputs:
             return ""
 
-        return self._inputs.pop(0).strip()
+        return self._inputs.popleft().strip()
 
     def read_raw(self, prompt: str = "", /) -> str:
         """Return the next queued input line or newline if queue is empty."""
+
+        self._prepare_read(prompt)
+
+        if not self._inputs:
+            return "\n"
+
+        return self._ensure_newline(self._inputs.popleft())
+
+    def _prepare_read(self, prompt: str) -> None:
+        """Record prompt and raise any one-shot configured input exception."""
 
         self.prompts.append(prompt)
 
@@ -69,10 +75,9 @@ class DummyInputSource(contract.IInputSource):
             self.input_exception = None
             raise exc
 
-        if not self._inputs:
-            return "\n"
-
-        line = self._inputs.pop(0)
+    @staticmethod
+    def _ensure_newline(line: str) -> str:
+        """Ensure a raw input line terminates with a newline character."""
 
         return line if line.endswith("\n") else f"{line}\n"
 
@@ -88,14 +93,7 @@ class DisconnectAwareInputSource(DummyInputSource):
         timeout: float = 3.0,
         input_exception: BaseException | None = None,
     ) -> None:
-        """Initialize the disconnect-aware input source double.
-
-        Args:
-            inputs: Initial sequence of input strings.
-            stop_event: Cooperative task stop event to await when inputs are exhausted.
-            timeout: Maximum wait time in seconds before raising TimeoutError.
-            input_exception: Optional exception to raise on first read invocation.
-        """
+        """Initialize the disconnect-aware input source double."""
 
         super().__init__(inputs)
         self._stop_event = stop_event
@@ -103,30 +101,12 @@ class DisconnectAwareInputSource(DummyInputSource):
         self.input_exception = input_exception
 
     def read_raw(self, prompt: str = "", /) -> str:
-        """Return next input or wait for cooperative stop event before returning empty string.
+        """Return next input or wait for cooperative stop event before returning empty string."""
 
-        Args:
-            prompt: Optional command prompt string.
-
-        Returns:
-            Next raw input line or empty string upon stop event signal.
-
-        Raises:
-            TimeoutError: If stop_event wait exceeds timeout.
-            EOFError: If input is exhausted and no stop_event is provided.
-        """
-
-        self.prompts.append(prompt)
-
-        if self.input_exception is not None:
-            exc = self.input_exception
-            self.input_exception = None
-            raise exc
+        self._prepare_read(prompt)
 
         if self._inputs:
-            line = self._inputs.pop(0)
-
-            return line if line.endswith("\n") else f"{line}\n"
+            return self._ensure_newline(self._inputs.popleft())
 
         if self._stop_event is not None:
             if not self._stop_event.wait(timeout=self._timeout):
@@ -149,18 +129,10 @@ class PacedInteractiveInputSource(DummyInputSource):
         terminal_exception: BaseException | None = None,
         timeout: float = 3.0,
     ) -> None:
-        """Initialize the paced interactive input source double.
-
-        Args:
-            interactions: Sequence of (command_to_send, expected_output_bytes) tuples.
-            view: Captured view double whose binary output is inspected.
-            is_idle_predicate: Optional callable returning True when the connection is idle.
-            terminal_exception: Exception to raise when interactions are exhausted.
-            timeout: Maximum wait time in seconds for expected view output.
-        """
+        """Initialize the paced interactive input source double."""
 
         super().__init__()
-        self._interactions: list[tuple[str, bytes]] = list(interactions)
+        self._interactions: deque[tuple[str, bytes]] = deque(interactions)
         self._view = view
         self._is_idle_predicate = is_idle_predicate
         self._terminal_exception: BaseException = terminal_exception if terminal_exception is not None else KeyboardInterrupt()
@@ -169,47 +141,24 @@ class PacedInteractiveInputSource(DummyInputSource):
         self._view_cursor: int = 0
 
     def read_raw(self, prompt: str = "", /) -> str:
-        """Pace command submission against previous response reception before yielding next command.
+        """Pace command submission against previous response reception before yielding next command."""
 
-        Args:
-            prompt: Optional command prompt string.
-
-        Returns:
-            Next command line.
-
-        Raises:
-            BaseException: Configured terminal exception when all interactions are processed.
-            TimeoutError: If expected view output is not observed before timeout.
-        """
-
-        self.prompts.append(prompt)
-
-        if self.input_exception is not None:
-            exc = self.input_exception
-            self.input_exception = None
-            raise exc
+        self._prepare_read(prompt)
 
         if self._last_expected is not None:
             self._wait_for_view_content(self._last_expected)
             self._last_expected = None
 
         if self._interactions:
-            cmd, expected = self._interactions.pop(0)
+            cmd, expected = self._interactions.popleft()
             self._last_expected = expected
 
-            return cmd if cmd.endswith("\n") else f"{cmd}\n"
+            return self._ensure_newline(cmd)
 
         raise self._terminal_exception
 
     def _wait_for_view_content(self, expected: bytes) -> None:
-        """Wait for expected byte sequence to appear in view binary output while connection is idle.
-
-        Args:
-            expected: Byte sequence expected in newly captured view output.
-
-        Raises:
-            TimeoutError: If expected view output is not observed before timeout.
-        """
+        """Wait for expected byte sequence to appear in view binary output while connection is idle."""
 
         deadline = time.monotonic() + self._timeout
 

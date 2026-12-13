@@ -6,6 +6,8 @@ from threading import Event, Lock, Thread
 from types import TracebackType
 from typing import Literal, Self
 
+from declusor import config
+
 type TaskHandler = Callable[["TaskEvent"], object]
 """Callable invoked by each worker thread with the shared stop-event."""
 
@@ -79,7 +81,7 @@ class TaskPool:
     def __init__(
         self,
         stop_event: TaskEvent | None = None,
-        max_size: int = 10,
+        max_size: int = config.DEFAULT_TASK_POOL_MAX_SIZE,
         daemon_mode: bool = True,
     ) -> None:
         """Initialize a task pool.
@@ -87,15 +89,22 @@ class TaskPool:
         Args:
             stop_event: Optional shared cooperative stop event. A new event is
                 created when omitted.
-            max_size: Maximum number of tasks that may be registered. Defaults to 10.
+            max_size: Positive maximum number of tasks that may be registered.
             daemon_mode: Whether worker threads are daemon threads. Defaults to True.
+
+        Raises:
+            ValueError: If ``max_size`` is not positive.
         """
 
-        self._stop_event = stop_event or TaskEvent()
+        if max_size <= 0:
+            raise ValueError(f"max_size must be positive, got {max_size}.")
+
+        self._stop_event = stop_event if stop_event is not None else TaskEvent()
         self._daemon_mode = daemon_mode
         self._max_size = max_size
 
         self._threads: dict[Thread, Task] = {}
+        self._started_threads: set[Thread] = set()
         self._results: list[Task] = []
 
     @property
@@ -103,6 +112,12 @@ class TaskPool:
         """Return exceptions from all completed tasks."""
 
         return [r.exception for r in self._results if r.exception is not None]
+
+    @property
+    def is_running(self) -> bool:
+        """Return True if any registered worker thread is currently alive."""
+
+        return any(thread.is_alive() for thread in self._threads)
 
     def add_task(self, handle_task: TaskHandler, /, name: str | None = None) -> None:
         """Register a task without starting it.
@@ -124,12 +139,13 @@ class TaskPool:
         self._threads[thread] = thread_task
 
     def start_all(self) -> None:
-        """Start all registered threads."""
+        """Start all registered threads that have not yet been started."""
 
         self._stop_event.clear()
 
         for thread in self._threads:
-            if not thread.is_alive():
+            if thread not in self._started_threads:
+                self._started_threads.add(thread)
                 thread.start()
 
     def wait_all(self, timeout: float | None = None) -> None:
@@ -149,14 +165,14 @@ class TaskPool:
 
         self._stop_event.set()
 
-    def return_all(self, timeout: float = 5.0, /) -> Generator[Task, None, None]:
+    def return_all(self, timeout: float = config.DEFAULT_TASK_WAIT_TIMEOUT_SECONDS, /) -> Generator[Task, None, None]:
         """Stop all threads, join them, and yield their ``Task`` results one by one.
 
         Sets the stop-event, waits up to *timeout* seconds per thread, and
         records a ``TimeoutError`` for any thread that does not exit in time.
 
         Args:
-            timeout: Seconds to wait for each thread to finish. Defaults to 5.
+            timeout: Seconds to wait for each thread to finish.
 
         Yields:
             One ``Task`` per registered thread, in registration order.
@@ -172,9 +188,16 @@ class TaskPool:
                 task.exception = TimeoutError(f"Thread {thread.name or thread.native_id!r} did not exit in time")
 
             self._threads.pop(thread)
+            self._started_threads.discard(thread)
+            self._results.append(task)
+
             yield task
 
-            self._results.append(task)
+    def _drain_all(self, timeout: float = config.DEFAULT_TASK_WAIT_TIMEOUT_SECONDS) -> None:
+        """Consume all remaining tasks and record their outcomes."""
+
+        for _ in self.return_all(timeout):
+            pass
 
     def _run_task(self, handle_task: TaskHandler, /, thread_result: Task) -> None:
         """Execute a task callable and store its returned value or raised exception."""
@@ -199,8 +222,7 @@ class TaskPool:
     ) -> Literal[False]:
         """Stop worker tasks and aggregate raised exceptions on context exit."""
 
-        for _ in self.return_all():
-            pass
+        self._drain_all()
 
         if errors := self.errors:
             raise ExceptionGroup("One or more exceptions occurred during thread execution.", errors) from exc_v

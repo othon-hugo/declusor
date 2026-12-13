@@ -48,7 +48,6 @@ from declusor.testing.doubles.view import (
 )
 
 __all__ = [
-    "create_memory_transport_pair",
     "DisconnectAwareInputSource",
     "DummyApplication",
     "DummyCommand",
@@ -68,4 +67,5 @@ __all__ = [
     "MemoryTransport",
     "MemoryTransportListener",
     "PacedInteractiveInputSource",
+    "create_memory_transport_pair",
 ]

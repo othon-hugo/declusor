@@ -36,6 +36,15 @@ class SessionContext:
             input_source: Optional input source for operator command and raw input.
         """
 
+        if connection is None:
+            raise TypeError("SessionContext: 'connection' cannot be None.")
+
+        if view is None:
+            raise TypeError("SessionContext: 'view' cannot be None.")
+
+        if plugin_processor is None:
+            raise TypeError("SessionContext: 'plugin_processor' cannot be None.")
+
         self._connection = connection
         self._view = view
         self._plugin_processor = plugin_processor

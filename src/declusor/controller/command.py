@@ -2,6 +2,8 @@
 
 from declusor import command, contract
 
+from ._parsing import parse_typed_arguments
+
 
 class CommandArguments(contract.ControllerArguments):
     """Arguments for command execution."""
@@ -16,7 +18,7 @@ def call_command(
 ) -> contract.ControllerResult:
     """Execute a single command on the remote system."""
 
-    arguments, _ = req.parse_arguments({"command": str})
+    arguments, _ = parse_typed_arguments(req, CommandArguments)
 
     dto = command.ExecuteCommandDTO(command_line=arguments["command"])
     session.execute(command.ExecuteCommand(dto))

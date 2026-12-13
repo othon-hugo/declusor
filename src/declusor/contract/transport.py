@@ -12,23 +12,37 @@ class ISocket(Protocol):
     def recv(self, bufsize: int, /) -> bytes:
         """Receive data from the socket."""
 
+        ...
+
     def sendall(self, data: bytes, /) -> None:
         """Send all data to the socket."""
+
+        ...
 
     def settimeout(self, value: float | None, /) -> None:
         """Set a timeout on blocking socket operations."""
 
+        ...
+
     def gettimeout(self) -> float | None:
         """Get the timeout of the socket."""
+
+        ...
 
     def getpeername(self) -> object:
         """Return the remote address to which the socket is connected."""
 
+        ...
+
     def shutdown(self, how: int, /) -> None:
         """Shut down one or both halves of the connection."""
 
+        ...
+
     def close(self) -> None:
         """Close the socket."""
+
+        ...
 
 
 class ITransport(ABC):
@@ -193,6 +207,9 @@ class ITransportLayer(ITransport, ABC):
         Args:
             transport: The transport to wrap and delegate lifecycle operations to.
         """
+
+        if transport is None:
+            raise TypeError("ITransportLayer: 'transport' cannot be None.")
 
         self._transport = transport
 

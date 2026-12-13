@@ -1,0 +1,243 @@
+"""Shared plugin infrastructure bases for asset processing, operation rendering, and validation."""
+
+import binascii
+from collections.abc import Mapping
+from dataclasses import dataclass
+from pathlib import Path
+from typing import final
+
+from declusor import config, contract, util
+
+
+def validate_plugin_launchers(
+    plugin_config: contract.PluginConfig[contract.ParsedArguments],
+    /,
+    *,
+    client_filename: str,
+    stager_filename: str,
+) -> None:
+    """Verify required client and stager launcher templates exist on disk."""
+
+    launcher_file = plugin_config.filesystem.launchers / client_filename
+
+    if not launcher_file.is_file():
+        raise config.ParserError(f"Client launcher file does not exist: {launcher_file}")
+
+    if plugin_config.launcher_kind is config.LauncherKind.STAGED:
+        stager_file = plugin_config.filesystem.launchers / stager_filename
+
+        if not stager_file.is_file():
+            raise config.ParserError(f"Stager launcher file does not exist: {stager_file}")
+
+
+def decode_staged_payload(stageless_hex_bytes: bytes, /) -> bytes:
+    """Decode hex-encoded stageless launcher bytes into raw Stage-1 script bytes."""
+
+    return bytes.fromhex(stageless_hex_bytes.decode("ascii"))
+
+
+class AssetProcessor(contract.IPluginProcessor):
+    """Reusable filesystem processor resolving plugin launchers, standard libraries, and modules."""
+
+    def __init__(
+        self,
+        filesystem: contract.PluginFilesystem,
+        /,
+        *,
+        library_extensions: tuple[str, ...],
+        module_extensions: tuple[str, ...],
+        library_separator: bytes = b"\n",
+    ) -> None:
+        """Initialize the asset processor with filesystem paths and permitted extensions."""
+
+        if filesystem is None:
+            raise TypeError("AssetProcessor: 'filesystem' cannot be None.")
+
+        self._filesystem = filesystem
+        self._library_extensions = library_extensions
+        self._module_extensions = module_extensions
+        self._library_separator = library_separator
+
+    @property
+    def filesystem(self) -> contract.PluginFilesystem:
+        """The plugin filesystem layout exposing asset directories."""
+
+        return self._filesystem
+
+    @property
+    def libraries(self) -> bytes:
+        """Concatenated bootstrap standard libraries sent to the client during handshake."""
+
+        all_libraries = self.load_all_libraries()
+
+        return self._library_separator.join(all_libraries.values())
+
+    def find_library(self, library_name: str, /) -> Path | None:
+        """Find a standard library file by name within the plugin's libraries directory."""
+
+        return self._find_asset(library_name, base_dir=self._filesystem.libraries, extensions=self._library_extensions)
+
+    def find_module(self, module_name: str, /) -> Path | None:
+        """Find a module file by name within the plugin's modules directory."""
+
+        return self._find_asset(module_name, base_dir=self._filesystem.modules, extensions=self._module_extensions)
+
+    def load_library(self, library_path: Path, /) -> bytes:
+        """Validate path containment and return the raw bytes of a library file."""
+
+        return self._load_asset(
+            library_path,
+            base_dir=self._filesystem.libraries,
+            extensions=self._library_extensions,
+            kind="library",
+        )
+
+    def load_all_libraries(self) -> Mapping[str, bytes]:
+        """Load all standard library files from the plugin's libraries directory."""
+
+        libraries: dict[str, bytes] = {}
+        libraries_dir = self._filesystem.libraries
+
+        if not libraries_dir.is_dir():
+            return libraries
+
+        for item in sorted(libraries_dir.rglob("*")):
+            if item.is_file() and util.validate_file_extension(item, self._library_extensions):
+                rel_key = item.relative_to(libraries_dir).as_posix()
+                libraries[rel_key] = self.load_library(item)
+
+        return libraries
+
+    def load_module(self, module_path: Path, /) -> bytes:
+        """Validate path containment and return the raw bytes of a module file."""
+
+        return self._load_asset(
+            module_path,
+            base_dir=self._filesystem.modules,
+            extensions=self._module_extensions,
+            kind="module",
+        )
+
+    def _find_asset(self, asset_name: str, /, *, base_dir: Path, extensions: tuple[str, ...]) -> Path | None:
+        """Resolve an asset inside ``base_dir`` while enforcing relative containment."""
+
+        if not asset_name or not asset_name.strip():
+            return None
+
+        clean_name = asset_name.strip()
+
+        if not base_dir.is_dir():
+            return None
+
+        candidates = [base_dir / clean_name] + [base_dir / f"{clean_name}{ext}" for ext in extensions]
+
+        for candidate in candidates:
+            if not candidate.is_file():
+                continue
+
+            if not util.validate_file_relative(candidate, base_dir):
+                continue
+
+            if util.validate_file_extension(candidate, extensions):
+                return candidate.resolve()
+
+        return None
+
+    def _load_asset(self, asset_path: Path, /, *, base_dir: Path, extensions: tuple[str, ...], kind: str) -> bytes:
+        """Validate containment and extension, then load raw bytes from ``asset_path``."""
+
+        resolved = util.ensure_file_exists(asset_path)
+
+        if not util.validate_file_relative(resolved, base_dir):
+            raise config.StorageValidationError(
+                f"{kind.capitalize()} path {asset_path!r} escapes {kind} directory.",
+                path=resolved,
+            )
+
+        if not util.validate_file_extension(resolved, extensions):
+            raise config.StorageValidationError(
+                f"Unsupported {kind} file extension: {resolved.suffix!r}",
+                path=resolved,
+            )
+
+        return util.load_file(resolved)
+
+
+@dataclass(frozen=True)
+class BaseOperationRenderer(contract.IOperationRenderer):
+    """Shared frozen base renderer implementing operation dispatch and payload decoding."""
+
+    _supported_operations: frozenset[config.OperationCode] = frozenset(
+        {
+            config.OperationCode.EXEC_COMMAND,
+            config.OperationCode.EXEC_CODE,
+            config.OperationCode.EXEC_FILE,
+            config.OperationCode.STORE_FILE,
+            config.OperationCode.LOAD_MODULE,
+        }
+    )
+
+    def __post_init__(self) -> None:
+        """Ensure supported operations remain an immutable frozenset."""
+
+        object.__setattr__(self, "_supported_operations", frozenset(self._supported_operations))
+
+    @property
+    def supported_operations(self) -> frozenset[config.OperationCode]:
+        """Set of operation codes supported by this renderer."""
+
+        return self._supported_operations
+
+    @final
+    def render_operation_command(self, opcode: config.OperationCode, /, *args: object) -> str | None:
+        """Dispatch an operation code and arguments to its concrete rendering method."""
+
+        if opcode not in self._supported_operations:
+            return None
+
+        str_args = tuple(str(arg) for arg in args)
+
+        match opcode:
+            case config.OperationCode.EXEC_COMMAND:
+                return self.render_exec_command(str_args[0]) if str_args else None
+            case config.OperationCode.EXEC_CODE:
+                return self.render_exec_code(str_args[0]) if str_args else None
+            case config.OperationCode.EXEC_FILE | config.OperationCode.LOAD_MODULE:
+                return self.render_payload_execution(str_args[0], *str_args[1:]) if str_args else None
+            case config.OperationCode.STORE_FILE:
+                return self.render_store_file(str_args[0], str_args[1] if len(str_args) > 1 else None) if str_args else None
+
+    def render_exec_command(self, command: str) -> str:
+        """Render a shell command execution payload."""
+
+        raise NotImplementedError
+
+    def render_exec_code(self, code: str) -> str:
+        """Render a native runtime code evaluation payload."""
+
+        raise NotImplementedError
+
+    def render_store_file(self, data_b64: str, target_path: str | None = None) -> str:
+        """Render a remote file storage payload."""
+
+        raise NotImplementedError
+
+    def render_source_execution(self, source_code: str, *args: str) -> str:
+        """Render an in-memory source execution payload."""
+
+        raise NotImplementedError
+
+    def render_binary_execution(self, data_b64: str, *args: str) -> str:
+        """Render an encoded binary execution payload."""
+
+        raise NotImplementedError
+
+    def render_payload_execution(self, data_b64: str, *args: str) -> str:
+        """Decode UTF-8 text scripts to source execution, or fall back to binary execution."""
+
+        try:
+            raw_bytes = util.convert_base64_to_bytes(data_b64)
+            source_code = raw_bytes.decode("utf-8")
+            return self.render_source_execution(source_code, *args)
+        except (UnicodeDecodeError, binascii.Error, ValueError):
+            return self.render_binary_execution(data_b64, *args)

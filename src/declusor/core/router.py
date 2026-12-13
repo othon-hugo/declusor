@@ -48,6 +48,9 @@ class Router(contract.IRouter):
 
         route = route.strip()
 
+        if not route:
+            raise config.RouterError(route, "route name cannot be empty.")
+
         if route in self._route_table:
             raise config.DuplicateRouteError(route, "route already exists.")
 

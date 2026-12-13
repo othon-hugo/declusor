@@ -1,5 +1,7 @@
 """CLI argument parser abstractions and argument registration contracts."""
 
+import argparse
+from collections.abc import Callable, Iterable
 from typing import Protocol, TypedDict, runtime_checkable
 
 
@@ -19,12 +21,20 @@ class IArgumentParser(Protocol):
     structurally without multiple-inheritance conflicts.
     """
 
-    def add_argument(self, *name_or_flags: str, **kwargs: object) -> object:
-        """Register a command-line argument or option.
+    def add_argument(
+        self,
+        *name_or_flags: str,
+        action: str | type[argparse.Action] = ...,
+        nargs: int | str | None = ...,
+        const: object = ...,
+        default: object = ...,
+        type: Callable[[str], object] = ...,
+        choices: Iterable[object] | None = ...,
+        required: bool = ...,
+        help: str | None = ...,
+        metavar: str | tuple[str, ...] | None = ...,
+        dest: str | None = ...,
+    ) -> object:
+        """Register a command-line argument or option."""
 
-        Args:
-            *name_or_flags: One positional name or one or more option flags
-                (e.g. ``\"host\"`` or ``\"-p\"``, ``\"--plugin\"``).
-            **kwargs: Forwarded verbatim to the underlying parser implementation
-                (e.g. ``type``, ``default``, ``help``, ``nargs``).
-        """
+        ...

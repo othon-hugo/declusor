@@ -1,5 +1,7 @@
 """Interactive REPL prompt loop, signal trapping, and controller dispatch runner."""
 
+from typing import Never
+
 from declusor import config, contract
 
 from .request import ControllerRequest
@@ -57,11 +59,11 @@ class PromptLoop(contract.ISessionRunner):
             router: Router resolving routes to controllers. Defaults to router provided in constructor.
 
         Raises:
-            PromptError: If session or router is missing, or if session has no input source.
+            config.InvalidOperation: If session or router is missing, or if session has no input source.
         """
 
-        active_session = session or self._session
-        active_router = router or self._router
+        active_session = session if session is not None else self._session
+        active_router = router if router is not None else self._router
 
         if active_session is None or active_router is None:
             raise config.InvalidOperation("PromptLoop requires an active session and router.")
@@ -121,18 +123,18 @@ class PromptLoop(contract.ISessionRunner):
         """
 
         stripped_line = command_line.strip()
+
         if not stripped_line:
             raise config.PromptError(command_line, "empty route")
 
-        result: contract.ControllerResult
+        parts = stripped_line.split(maxsplit=1)
 
-        match stripped_line.split(" ", 1):
-            case [route, argument]:
-                result = router.locate(route)(session, ControllerRequest(argument.strip()))
-            case [route]:
-                result = router.locate(route)(session, ControllerRequest())
-            case _:
-                raise config.PromptError(command_line, "invalid command")
+        if not parts:
+            raise config.PromptError(command_line, "invalid command")
+
+        route = parts[0]
+        request: ControllerRequest[Never] = ControllerRequest(parts[1].strip()) if len(parts) == 2 else ControllerRequest()
+        result = router.locate(route)(session, request)
 
         if result.message is not None:
             session.view.write_message(result.message)

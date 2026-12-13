@@ -6,7 +6,7 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, Final
 
-from declusor import config, contract, transport, util
+from declusor import config, contract, util
 
 if TYPE_CHECKING:
     from .plugin import PluginManager
@@ -43,6 +43,7 @@ def _parse_launcher_output(value: str) -> tuple[config.LauncherOutputMode, Path 
         f"{config.LauncherOutputMode.SILENT.value!r}, "
         f"{config.LauncherOutputMode.CLIPBOARD.value!r}, or 'file:<path>'"
     )
+
     raise ValueError(f"invalid launcher output mode: {value!r} (expected {valid})")
 
 
@@ -79,8 +80,11 @@ class DeclusorNamespace(argparse.Namespace):
     plugin_dir: Path | None = None
     """Custom external drop-in plugin directory path."""
 
-    transport_layers: list[str] | None = None
-    """Sequence of composable transport layer identifiers."""
+    transport_layer: str = config.DEFAULT_TRANSPORT_LAYER.value
+    """Selected transport layer protocol identifier."""
+
+    transport_key: str | None = None
+    """Optional pre-shared key string for XOR or HMAC transport layers."""
 
 
 class DeclusorParser(util.Parser):
@@ -117,8 +121,8 @@ class DeclusorParser(util.Parser):
 
             port = int(value)
 
-            if not 0 <= port <= 65535:
-                raise ValueError("port must be between 0 and 65535")
+            if not config.MIN_PORT <= port <= config.MAX_PORT:
+                raise ValueError(f"port must be between {config.MIN_PORT} and {config.MAX_PORT}")
 
             return super().__new__(cls, port)
 
@@ -166,11 +170,7 @@ class DeclusorParser(util.Parser):
             if not value:
                 raise ValueError("execution mode cannot be empty")
 
-            try:
-                mode = config.ExecutionMode.from_string(value)
-            except ValueError as error:
-                choices = ", ".join(repr(m.value) for m in config.ExecutionMode)
-                raise ValueError(f"invalid choice: {value!r} (choose from {choices})") from error
+            mode = config.ExecutionMode.from_string(value)
 
             return super().__new__(cls, mode.value)
 
@@ -205,11 +205,21 @@ class DeclusorParser(util.Parser):
         arg_name: Final = "assets_dir"
         """CLI argument destination attribute name."""
 
-        arg_help: Final = "root directory containing client launchers, helpers, and modules"
+        arg_help: Final = "root directory containing client launchers, libraries, and modules"
         """Help description string."""
 
         arg_flags: Final = ("--assets-dir",)
         """CLI flag options."""
+
+        def __new__(cls, *args: str | Path) -> "DeclusorParser.AssetsDir":
+            """Validate non-empty assets directory path."""
+
+            if not args or (len(args) == 1 and not str(args[0]).strip()):
+                raise ValueError("assets directory cannot be empty")
+
+            cleaned = tuple(str(arg).strip() if isinstance(arg, str) else arg for arg in args)
+
+            return super().__new__(cls, *cleaned)
 
     class PluginDir(Path):
         """Additional directory from which plugins are discovered."""
@@ -222,6 +232,16 @@ class DeclusorParser(util.Parser):
 
         arg_flags: Final = ("--plugin-dir",)
         """CLI flag options."""
+
+        def __new__(cls, *args: str | Path) -> "DeclusorParser.PluginDir":
+            """Validate non-empty plugin directory path."""
+
+            if not args or (len(args) == 1 and not str(args[0]).strip()):
+                raise ValueError("plugin directory cannot be empty")
+
+            cleaned = tuple(str(arg).strip() if isinstance(arg, str) else arg for arg in args)
+
+            return super().__new__(cls, *cleaned)
 
     class LauncherKind(str):
         """Launcher delivery kind argument definition."""
@@ -247,11 +267,7 @@ class DeclusorParser(util.Parser):
             if not value:
                 raise ValueError("launcher kind cannot be empty")
 
-            try:
-                kind = config.LauncherKind.from_string(value)
-            except ValueError as error:
-                choices = ", ".join(repr(k.value) for k in config.LauncherKind)
-                raise ValueError(f"invalid choice: {value!r} (choose from {choices})") from error
+            kind = config.LauncherKind.from_string(value)
 
             return super().__new__(cls, kind.value)
 
@@ -316,17 +332,17 @@ class DeclusorParser(util.Parser):
     class TransportLayer(str):
         """Transport layer argument definition."""
 
-        arg_name: Final = "transport_layers"
+        arg_name: Final = "transport_layer"
         """CLI argument destination attribute name."""
 
         arg_choices: Final = tuple(config.TransportLayer)
         """Built-in transport layers exposed by configuration."""
 
-        arg_help: Final = "composable transport layer to wrap connection (repeatable)"
-        """Help description string."""
+        arg_default: Final = config.DEFAULT_TRANSPORT_LAYER
+        """Default transport layer protocol."""
 
-        arg_action: Final = "append"
-        """Argparse action type."""
+        arg_help: Final = f"transport layer protocol for the connection (default: {config.DEFAULT_TRANSPORT_LAYER.value})"
+        """Help description string."""
 
         arg_flags: Final = ("-L", "--transport-layer")
         """CLI flag options."""
@@ -337,7 +353,29 @@ class DeclusorParser(util.Parser):
             if not value or not value.strip():
                 raise ValueError("transport layer name cannot be empty")
 
-            return super().__new__(cls, value.strip().lower())
+            layer = config.TransportLayer.from_string(value)
+
+            return super().__new__(cls, layer.value)
+
+    class TransportKey(str):
+        """Pre-shared key argument definition for XOR or HMAC transport layers."""
+
+        arg_name: Final = "transport_key"
+        """CLI argument destination attribute name."""
+
+        arg_help: Final = "pre-shared key for XOR or HMAC transport layers"
+        """Help description string."""
+
+        arg_flags: Final = ("--transport-key",)
+        """CLI flag options."""
+
+        def __new__(cls, value: str) -> "DeclusorParser.TransportKey":
+            """Validate non-empty transport key string."""
+
+            if not value:
+                raise ValueError("transport key cannot be empty")
+
+            return super().__new__(cls, value)
 
     declusor_arg_types: Final = (
         Host,
@@ -349,6 +387,7 @@ class DeclusorParser(util.Parser):
         LauncherKind,
         LauncherWrapper,
         TransportLayer,
+        TransportKey,
         AssetsDir,
         PluginDir,
     )
@@ -447,9 +486,16 @@ class DeclusorParser(util.Parser):
         self.add_argument(
             *self.TransportLayer.arg_flags,
             dest=self.TransportLayer.arg_name,
-            action=self.TransportLayer.arg_action,
             help=self.TransportLayer.arg_help,
             type=self.TransportLayer,
+            default=self.TransportLayer.arg_default.value,
+        )
+
+        self.add_argument(
+            *self.TransportKey.arg_flags,
+            dest=self.TransportKey.arg_name,
+            help=self.TransportKey.arg_help,
+            type=self.TransportKey,
             default=None,
         )
 
@@ -474,8 +520,6 @@ class DeclusorParser(util.Parser):
         manager: "PluginManager",
         argv: Sequence[str] | None = None,
         /,
-        *,
-        transport_registry: transport.TransportLayerRegistry | None = None,
     ) -> contract.PluginConfig[contract.ParsedArguments]:
         """Parse arguments and build a validated plugin configuration.
 
@@ -483,7 +527,6 @@ class DeclusorParser(util.Parser):
             manager: Plugin manager containing the client plugins available to
                 the application.
             argv: Sequence of arguments to parse, excluding the program name.
-            transport_registry: Optional registry to validate and resolve transport layers.
 
         Returns:
             Validated plugin configuration populated from command-line arguments.
@@ -496,29 +539,25 @@ class DeclusorParser(util.Parser):
         preliminary_args, _ = self.parse_known_args(argv, namespace=DeclusorNamespace())
         self._load_cli_plugin_directory(manager, preliminary_args.plugin_dir)
 
-        Plugin = self._resolve_plugin(manager, preliminary_args.plugin)
-        Plugin.configure_parser(self)
+        plugin_cls = self._resolve_plugin(manager, preliminary_args.plugin)
 
-        args = self.parse_args(argv, namespace=DeclusorNamespace())
+        active_parser = DeclusorParser(name=self.prog, description=self.description or "")
+        plugin_cls.configure_parser(active_parser)
+
+        args = active_parser.parse_args(argv, namespace=DeclusorNamespace())
 
         launcher_kind = config.LauncherKind.from_string(args.launcher_kind)
 
-        if launcher_kind not in Plugin.supported_launcher_kinds:
-            supported_kinds = ", ".join(repr(k.value) for k in sorted(Plugin.supported_launcher_kinds, key=lambda k: k.value))
-            raise config.ParserError(f"Plugin {Plugin.name!r} does not support launcher kind {launcher_kind.value!r}. Supported: {supported_kinds}")
+        if launcher_kind not in plugin_cls.supported_launcher_kinds:
+            supported_kinds = ", ".join(repr(k.value) for k in sorted(plugin_cls.supported_launcher_kinds, key=lambda k: k.value))
+            raise config.ParserError(
+                f"Plugin {plugin_cls.name!r} does not support launcher kind {launcher_kind.value!r}. Supported: {supported_kinds}"
+            )
 
-        plugin_config = self._build_plugin_config(Plugin, args)
-        transport_layers = self._resolve_transport_layers(args, transport_registry)
+        plugin_config = self._build_plugin_config(plugin_cls, args)
 
-        supported_layers = {str(layer) for layer in Plugin.supported_transport_layers}
-
-        for layer in transport_layers:
-            if layer not in supported_layers:
-                supported_str = ", ".join(repr(k) for k in sorted(supported_layers)) or "none"
-                raise config.ParserError(f"Plugin {Plugin.name!r} does not support transport layer {layer!r}. Supported: {supported_str}")
-
-        final_config = self._assemble_final_config(plugin_config, args, launcher_kind, transport_layers)
-        Plugin.validate(final_config)
+        final_config = self._assemble_final_config(plugin_config, args, launcher_kind)
+        plugin_cls.validate(final_config)
 
         return final_config
 
@@ -547,15 +586,8 @@ class DeclusorParser(util.Parser):
         if not plugin_name:
             raise config.ParserError("No client plugin available.")
 
-        match plugin_name:
-            case str():
-                pass
-            case _:
-                raise config.ParserError(f"argument -p/--plugin: expected string, got {type(plugin_name).__name__}")
-
-        if plugin_name not in available_plugins:
-            choices = ", ".join(repr(name) for name in available_plugins)
-            raise config.ParserError(f"argument -p/--plugin: invalid choice: {plugin_name!r} (choose from {choices})")
+        if not isinstance(plugin_name, str):
+            raise config.ParserError(f"argument -p/--plugin: expected string, got {type(plugin_name).__name__}")
 
         try:
             return manager.get(plugin_name)
@@ -583,7 +615,7 @@ class DeclusorParser(util.Parser):
     ) -> contract.PluginConfig[contract.ParsedArguments]:
         """Extract options and build base plugin configuration."""
 
-        declusor_arg_names = map(lambda t: t.arg_name, iter(self.declusor_arg_types))
+        declusor_arg_names = frozenset(t.arg_name for t in self.declusor_arg_types)
 
         plugin_options = {key: value for key, value in vars(args).items() if key not in declusor_arg_names}
         plugin_filesystem = contract.PluginFilesystem.from_root(args.assets_dir) if args.assets_dir is not None else None
@@ -598,36 +630,18 @@ class DeclusorParser(util.Parser):
             mode=config.ExecutionMode(args.mode),
         )
 
-    def _resolve_transport_layers(
-        self,
-        args: DeclusorNamespace,
-        transport_registry: transport.TransportLayerRegistry | None,
-        /,
-    ) -> tuple[str, ...]:
-        """Validate and resolve requested transport layers against the registry."""
-
-        registry = transport_registry or transport.default_transport_registry()
-        raw_layers = args.transport_layers or []
-        available_layers = registry.names()
-
-        for layer in raw_layers:
-            if layer not in available_layers:
-                choices = ", ".join(repr(name) for name in available_layers)
-                raise config.ParserError(f"argument --transport-layer: invalid choice: {layer!r} (choose from {choices})")
-
-        return tuple(raw_layers)
-
     def _assemble_final_config(
         self,
         plugin_config: contract.PluginConfig[contract.ParsedArguments],
         args: DeclusorNamespace,
         launcher_kind: config.LauncherKind,
-        transport_layers: tuple[str, ...],
         /,
     ) -> contract.PluginConfig[contract.ParsedArguments]:
         """Apply global CLI overrides to plugin configuration."""
 
         output_mode, output_path = self.parse_launcher_output(args.launcher_output)
+
+        transport_key = args.transport_key.encode("utf-8") if args.transport_key is not None else None
 
         return dataclasses.replace(
             plugin_config,
@@ -636,5 +650,6 @@ class DeclusorParser(util.Parser):
             launcher_output_mode=output_mode,
             launcher_output_path=output_path,
             launcher_wrapper=args.launcher_wrapper,
-            transport_layers=transport_layers,
+            transport_layer=config.TransportLayer(args.transport_layer),
+            transport_key=transport_key,
         )

@@ -26,14 +26,24 @@ def default_command_runner(args: list[str], payload: bytes, /) -> bool:
         True if command completed successfully (exit code 0), False otherwise.
     """
 
+    if not args:
+        return False
+
     try:
-        result = subprocess.run(args, input=payload, check=False, capture_output=True, timeout=5)
+        result = subprocess.run(
+            args,
+            input=payload,
+            check=False,
+            capture_output=True,
+            timeout=config.DEFAULT_CLIPBOARD_TIMEOUT_SECONDS,
+        )
+
         return result.returncode == 0
     except (OSError, subprocess.SubprocessError):
         return False
 
 
-def get_clipboard_commands(platform: str = sys.platform, env: Mapping[str, str] | None = None, /) -> list[list[str]]:
+def get_clipboard_commands(platform: str = sys.platform, env: Mapping[str, str] | None = None) -> list[list[str]]:
     """Determine candidate OS clipboard commands for the given platform and environment.
 
     Args:
@@ -120,9 +130,8 @@ def copy_to_clipboard(
             try:
                 view.write_binary_data(osc52_seq)
                 mechanisms_succeeded += 1
-            except Exception as error:
+            except (OSError, config.DeclusorException) as error:
                 failures.append(f"OSC 52: {type(error).__name__}: {error}")
-                pass
         else:
             try:
                 sys.stdout.buffer.write(osc52_seq)
@@ -130,17 +139,19 @@ def copy_to_clipboard(
                 mechanisms_succeeded += 1
             except (AttributeError, OSError) as error:
                 failures.append(f"OSC 52: {type(error).__name__}: {error}")
-                pass
 
     runner = command_runner if command_runner is not None else default_command_runner
     commands = get_clipboard_commands(platform, env)
 
     for cmd in commands:
+        if not cmd:
+            continue
+
         try:
             if runner(cmd, payload):
                 mechanisms_succeeded += 1
                 break
-        except Exception as error:
+        except (OSError, subprocess.SubprocessError) as error:
             failures.append(f"{cmd[0]}: {type(error).__name__}: {error}")
             continue
 

@@ -53,23 +53,29 @@ class NativeSourceSanitizer(ast.NodeTransformer):
 
         return node
 
+    def _strip_function_annotations(self, node: ast.FunctionDef | ast.AsyncFunctionDef) -> None:
+        """Clear return and parameter annotations on a function AST node."""
+
+        if not self.strip_annotations:
+            return
+
+        node.returns = None
+
+        for arg in node.args.args + node.args.posonlyargs + node.args.kwonlyargs:
+            arg.annotation = None
+
+        if node.args.vararg:
+            node.args.vararg.annotation = None
+
+        if node.args.kwarg:
+            node.args.kwarg.annotation = None
+
     def visit_FunctionDef(self, node: ast.FunctionDef) -> ast.FunctionDef:
         """Visit function definition and strip docstring and type annotations."""
 
         self.generic_visit(node)
         self._strip_docstring(node.body)
-
-        if self.strip_annotations:
-            node.returns = None
-
-            for arg in node.args.args + node.args.posonlyargs + node.args.kwonlyargs:
-                arg.annotation = None
-
-            if node.args.vararg:
-                node.args.vararg.annotation = None
-
-            if node.args.kwarg:
-                node.args.kwarg.annotation = None
+        self._strip_function_annotations(node)
 
         return node
 
@@ -78,18 +84,7 @@ class NativeSourceSanitizer(ast.NodeTransformer):
 
         self.generic_visit(node)
         self._strip_docstring(node.body)
-
-        if self.strip_annotations:
-            node.returns = None
-
-            for arg in node.args.args + node.args.posonlyargs + node.args.kwonlyargs:
-                arg.annotation = None
-
-            if node.args.vararg:
-                node.args.vararg.annotation = None
-
-            if node.args.kwarg:
-                node.args.kwarg.annotation = None
+        self._strip_function_annotations(node)
 
         return node
 
@@ -141,6 +136,7 @@ def sanitize_source(
     """
 
     tree = ast.parse(source)
+
     sanitizer = NativeSourceSanitizer(
         strip_docstrings=strip_docstrings,
         strip_annotations=strip_annotations,
@@ -236,16 +232,15 @@ def check_bytecode_compatibility(
     if client_implementation != platform.python_implementation():
         return False
 
-    match client_magic:
-        case str():
-            try:
-                magic_bytes = bytes.fromhex(client_magic)
-            except ValueError:
-                return False
-        case bytes():
-            magic_bytes = client_magic
-        case _:
+    if isinstance(client_magic, str):
+        try:
+            magic_bytes = bytes.fromhex(client_magic)
+        except ValueError:
             return False
+    elif isinstance(client_magic, bytes):
+        magic_bytes = client_magic
+    else:
+        return False
 
     if magic_bytes != importlib.util.MAGIC_NUMBER:
         return False

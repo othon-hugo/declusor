@@ -27,10 +27,15 @@ class DummyConnection(contract.IConnection):
         self.written: list[bytes] = []
         self.incoming_chunks: list[bytes] = list(incoming_chunks) if incoming_chunks is not None else [b"chunk1\n", b"chunk2\n"]
         self.initialize_called: bool = False
-        self.closed: bool = False
         self.initialize_error: BaseException | None = None
         self.write_error: BaseException | None = None
         self.read_error: BaseException | None = None
+
+    @property
+    def closed(self) -> bool:
+        """Return True when the connection has transitioned to CLOSED."""
+
+        return self.is_closed
 
     @property
     def state(self) -> contract.ConnectionState:
@@ -101,7 +106,6 @@ class DummyConnection(contract.IConnection):
         if self.is_closed:
             return
 
-        self.closed = True
         self._state = contract.ConnectionState.CLOSED
         if self._transport is not None:
             self._transport.close()

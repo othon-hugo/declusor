@@ -4,6 +4,8 @@ from collections.abc import Callable
 
 from declusor import contract
 
+from ._parsing import parse_typed_arguments
+
 
 class HelpArguments(contract.ControllerArguments, total=False):
     """Arguments for help command."""
@@ -30,7 +32,7 @@ def create_help_controller(
     ) -> contract.ControllerResult:
         """Display detailed information about available commands or a specific command."""
 
-        arguments, _ = req.parse_arguments({"command": str | None})
+        arguments, _ = parse_typed_arguments(req, HelpArguments)
 
         if help_command := arguments.get("command"):
             target_route = help_command.strip()
