@@ -31,7 +31,7 @@ flowchart TD
     Launchers --> Stager["*_stager.* (Micro-Stager)"]
     Launchers --> Client["*_client.* (Full Framed Client)"]
 
-    Libraries --> Std["std.sh / std.py"]
+    Libraries --> Default["default.sh / default.py"]
 
     Modules --> Discovery["discovery/"]
     Modules --> Collection["collection/"]
@@ -45,7 +45,7 @@ flowchart TD
 | Asset Tier    | Directory    | Execution Timing                     | Purpose & Responsibilities                                                                                             |
 | :------------ | :----------- | :----------------------------------- | :--------------------------------------------------------------------------------------------------------------------- |
 | **Launchers** | `launchers/` | Initial connection bootstrap         | Stage 0 micro-stagers (`*_stager.*`) and standalone framed clients (`*_client.*`) delivered via `--launcher-kind`.     |
-| **Libraries** | `libraries/` | Client initialization                | Target standard library (`std.sh`, `std.py`) loaded once at session startup, acting as an Anti-Corruption Layer (ACL). |
+| **Libraries** | `libraries/` | Client initialization                | Target standard library (`default.sh`, `default.py`) loaded once at session startup, acting as an Anti-Corruption Layer (ACL). |
 | **Modules**   | `modules/`   | On-demand (`load <category/module>`) | Domain-specific reconnaissance and task scripts executed in memory via the session runner.                             |
 
 ## Asset Components & Architecture

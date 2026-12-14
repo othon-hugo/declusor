@@ -7,7 +7,7 @@ import os
 from typing import TYPE_CHECKING, List
 
 if TYPE_CHECKING:
-    from std import format_perms_table, label, run_safe_find
+    from default import format_perms_table, label, run_safe_find
 
 _PATTERNS = (
     "authorized_keys",

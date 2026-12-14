@@ -82,7 +82,7 @@ sequenceDiagram
     Server->>Server: Generate Handshake Nonce H0
     Server->>Transport: H0 + \x00 + libraries + \x00
     Transport->>Client: Deliver libraries payload
-    Client->>Client: eval libraries in-memory (std.sh)
+    Client->>Client: eval libraries in-memory (default.sh)
     Client->>Transport: printf '__DECLUSOR_EOF_%s__\n' "$nonce"
     Transport->>Server: Read until __DECLUSOR_EOF_H0__
     Server->>Server: Transition to CONNECTED state

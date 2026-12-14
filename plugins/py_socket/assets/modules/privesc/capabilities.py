@@ -5,7 +5,7 @@
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from std import have, label, run_command
+    from default import have, label, run_command
 
 if have("getcap"):
     cap_out = run_command(["getcap", "-r", "/"])

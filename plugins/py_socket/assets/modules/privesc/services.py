@@ -9,7 +9,7 @@ from contextlib import suppress
 from typing import TYPE_CHECKING, List
 
 if TYPE_CHECKING:
-    from std import format_perms_table, label, run_safe_find
+    from default import format_perms_table, label, run_safe_find
 
 _SYSTEMD_ROOTS = ("/etc/systemd/system", "/lib/systemd/system", "/usr/lib/systemd/system")
 

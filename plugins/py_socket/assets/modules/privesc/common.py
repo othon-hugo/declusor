@@ -9,7 +9,7 @@ import re
 from typing import TYPE_CHECKING, List
 
 if TYPE_CHECKING:
-    from std import have, label, run_command
+    from default import have, label, run_command
 
 lines: List[str] = ["Kernel Version: {}".format(platform.release())]
 

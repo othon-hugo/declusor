@@ -8,7 +8,7 @@ from contextlib import suppress
 from typing import TYPE_CHECKING, List
 
 if TYPE_CHECKING:
-    from std import have, label, list_sockets, run_command, run_command_fallbacks
+    from default import have, label, list_sockets, run_command, run_command_fallbacks
 
 # Network Interfaces & Addresses
 iface_out = ""

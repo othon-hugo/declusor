@@ -15,7 +15,7 @@ except ImportError:
     pwd = None  # type: ignore[assignment]
 
 if TYPE_CHECKING:
-    from std import format_perms_table, label, run_safe_find
+    from default import format_perms_table, label, run_safe_find
 
 home_entries: List[str] = []
 for root in ("/home", "/root"):

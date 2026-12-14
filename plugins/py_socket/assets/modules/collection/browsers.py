@@ -7,7 +7,7 @@ import os
 from typing import TYPE_CHECKING, List, Set
 
 if TYPE_CHECKING:
-    from std import label, run_safe_find
+    from default import label, run_safe_find
 
 _MOZILLA_FILES = frozenset({"logins.json", "key4.db", "cert9.db", "places.sqlite", "cookies.sqlite"})
 _CHROMIUM_DIRS = ("/google-chrome/", "/chromium/", "/BraveSoftware/", "/microsoft-edge/", "/vivaldi/")

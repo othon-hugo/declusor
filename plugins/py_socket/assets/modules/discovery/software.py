@@ -7,7 +7,7 @@ import shutil
 from typing import TYPE_CHECKING, List
 
 if TYPE_CHECKING:
-    from std import format_table, label
+    from default import format_table, label
 
 tools = [
     ("Runtime", "Python 3", "python3"),

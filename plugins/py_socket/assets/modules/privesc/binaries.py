@@ -9,7 +9,7 @@ import stat
 from typing import TYPE_CHECKING, List
 
 if TYPE_CHECKING:
-    from std import format_perms_table, label, run_safe_find
+    from default import format_perms_table, label, run_safe_find
 
 _GTFO_RE = re.compile(
     r"/(nmap|vim|vi|find|bash|sh|dash|zsh|less|more|cp|mv|awk|gawk|mawk|"

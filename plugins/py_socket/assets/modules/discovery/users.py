@@ -8,7 +8,7 @@ from contextlib import suppress
 from typing import TYPE_CHECKING, List
 
 if TYPE_CHECKING:
-    from std import format_table, get_current_user, label, run_command, run_command_fallbacks
+    from default import format_table, get_current_user, label, run_command, run_command_fallbacks
 
 # Current User Identity
 identity_lines = [f"User: {get_current_user()}"]

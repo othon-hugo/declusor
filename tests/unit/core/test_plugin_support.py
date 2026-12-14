@@ -99,17 +99,17 @@ class TestAssetProcessor:
         fs = contract.PluginFilesystem.from_root(tmp_path)
         fs.libraries.mkdir(parents=True, exist_ok=True)
         fs.modules.mkdir(parents=True, exist_ok=True)
-        (fs.libraries / "std.py").write_bytes(b"def helper(): pass")
+        (fs.libraries / "default.py").write_bytes(b"def helper(): pass")
         (fs.modules / "info.py").write_bytes(b"print('info')")
 
         processor = _SampleAssetProcessor(fs, library_extensions=(".py",), module_extensions=(".py",))
 
-        lib_path = processor.find_library("std")
+        lib_path = processor.find_library("default")
         mod_path = processor.find_module("info")
 
-        assert lib_path == (fs.libraries / "std.py").resolve()
+        assert lib_path == (fs.libraries / "default.py").resolve()
         assert mod_path == (fs.modules / "info.py").resolve()
-        assert processor.load_all_libraries() == {"std.py": b"def helper(): pass"}
+        assert processor.load_all_libraries() == {"default.py": b"def helper(): pass"}
         assert processor.libraries == b"def helper(): pass"
         assert mod_path is not None
         assert processor.load_module(mod_path) == b"print('info')"

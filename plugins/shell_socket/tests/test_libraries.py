@@ -6,7 +6,7 @@ from pathlib import Path
 
 
 def _std_sh_path() -> Path:
-    return Path(__file__).parent.parent / "assets" / "libraries" / "std.sh"
+    return Path(__file__).parent.parent / "assets" / "libraries" / "default.sh"
 
 
 def _run_in_std(command: str) -> subprocess.CompletedProcess[str]:
@@ -22,7 +22,7 @@ def _run_in_std(command: str) -> subprocess.CompletedProcess[str]:
 
 
 class TestShellSocketStdHelpersEncoding:
-    """Unit tests for encoding and decoding primitives in std.sh."""
+    """Unit tests for encoding and decoding primitives in default.sh."""
 
     def test_decode_b64__valid_input__decodes_to_bytes(self) -> None:
         """Verify decode_b64 decodes base64 string and piped input."""
@@ -49,7 +49,7 @@ class TestShellSocketStdHelpersEncoding:
 
 
 class TestShellSocketStdHelpersStorage:
-    """Unit tests for storage and removal primitives in std.sh."""
+    """Unit tests for storage and removal primitives in default.sh."""
 
     def test_store_file__with_target_path__writes_bytes_and_returns_path(self, tmp_path: Path) -> None:
         """Verify store_file writes piped data to the specified destination path."""
@@ -88,7 +88,7 @@ class TestShellSocketStdHelpersStorage:
 
 
 class TestShellSocketStdHelpersExecution:
-    """Unit tests for execution primitives in std.sh."""
+    """Unit tests for execution primitives in default.sh."""
 
     def test_execute_source__valid_script__executes_in_scope(self) -> None:
         """Verify execute_source evaluates shell code in the current shell scope."""
@@ -114,7 +114,7 @@ class TestShellSocketStdHelpersExecution:
 
 
 class TestShellSocketStdHelpersUtilities:
-    """Unit tests for formatting utilities in std.sh."""
+    """Unit tests for formatting utilities in default.sh."""
 
     def test_column__formats_aligned_table(self) -> None:
         """Verify column formats delimiter-separated text into aligned columns."""
@@ -141,7 +141,7 @@ class TestShellSocketStdHelpersUtilities:
 
 
 class TestShellSocketStdHelpersCompression:
-    """Unit tests for compression and archiving primitives in std.sh."""
+    """Unit tests for compression and archiving primitives in default.sh."""
 
     def test_compress_and_decompress_gzip__piped_stream__roundtrips(self) -> None:
         """Verify compress_gzip and decompress_gzip roundtrip payload data through pipes."""
@@ -179,7 +179,7 @@ class TestShellSocketStdHelpersCompression:
 
 
 class TestShellSocketStdHelpersInspection:
-    """Unit tests for user resolution and safe filesystem discovery in std.sh."""
+    """Unit tests for user resolution and safe filesystem discovery in default.sh."""
 
     def test_get_current_user__returns_non_empty_user_and_exports_current_user(self) -> None:
         """Verify get_current_user resolves the active username and CURRENT_USER is exported."""

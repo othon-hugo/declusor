@@ -43,12 +43,12 @@ class TestShellSocketProcessor:
 
         libraries = tmp_path / "libraries"
         libraries.mkdir(parents=True)
-        (libraries / "std.sh").write_bytes(b"echo std")
+        (libraries / "default.sh").write_bytes(b"echo default")
 
         fs = contract.PluginFilesystem.from_root(tmp_path)
         processor = shell_socket.ShellSocketProcessor(fs)
 
-        assert processor.load_library("std.sh") == b"echo std"
+        assert processor.load_library("default.sh") == b"echo default"
 
     def test_load_library__relative_path_traversal__raises_invalid_operation(self, tmp_path: Path) -> None:
         """Verify load_library rejects relative dot-dot path traversal attempts."""

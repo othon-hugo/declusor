@@ -10,7 +10,7 @@ from contextlib import suppress
 from typing import TYPE_CHECKING, List
 
 if TYPE_CHECKING:
-    from std import label, run_command, run_safe_find
+    from default import label, run_command, run_safe_find
 
 _KEY_PATTERNS = ("id_rsa", "id_dsa", "id_ecdsa*", "id_ed25519*", "*.pem", "authorized_keys")
 _SSH_CFG_RE = re.compile(r"^\s*(Host |HostName|User|IdentityFile|Port|ProxyJump)")

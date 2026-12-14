@@ -12,8 +12,8 @@ import pytest
 
 
 def _load_std_helper_module() -> ModuleType:
-    helper_path = Path(__file__).parent.parent / "assets" / "libraries" / "std.py"
-    spec = importlib.util.spec_from_file_location("py_socket_helper_std", helper_path)
+    helper_path = Path(__file__).parent.parent / "assets" / "libraries" / "default.py"
+    spec = importlib.util.spec_from_file_location("py_socket_library_default", helper_path)
     assert spec is not None
     assert spec.loader is not None
     module = importlib.util.module_from_spec(spec)
@@ -231,7 +231,7 @@ class TestPySocketStdHelpersUtilities:
         assert "pid" in summary
 
     def test_parity_helpers__encoding_user_and_have(self) -> None:
-        """Verify std.sh parity aliases and basic capability helpers."""
+        """Verify default.sh parity aliases and basic capability helpers."""
 
         assert std_helpers.have("python3") is True
         assert std_helpers.have("definitely_nonexistent_binary_xyz_999") is False

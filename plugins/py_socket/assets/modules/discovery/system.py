@@ -11,7 +11,7 @@ from contextlib import suppress
 from typing import TYPE_CHECKING, List
 
 if TYPE_CHECKING:
-    from std import format_table, get_system_summary, label, list_processes
+    from default import format_table, get_system_summary, label, list_processes
 
 # System Overview
 summary = get_system_summary()

@@ -10,7 +10,7 @@ from contextlib import suppress
 from typing import TYPE_CHECKING, List
 
 if TYPE_CHECKING:
-    from std import have, label, list_processes, run_command, run_safe_find
+    from default import have, label, list_processes, run_command, run_safe_find
 
 _EDR_RE = re.compile(
     r"(carbon|crowdstrike|cylance|sentinel|defender|symantec|mcafee|kaspersky|"
