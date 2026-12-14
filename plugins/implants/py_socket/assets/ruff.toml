@@ -1,6 +1,7 @@
 # Ruff's lowest supported target-version is py37; exact Python 3.6 syntax is enforced by AST feature_version=(3, 6).
 target-version = "py37"
 line-length = 150
+force-exclude = true
 
 [lint]
 select = ["E", "F", "W", "B"]

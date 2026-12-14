@@ -70,6 +70,7 @@ declusor = { workspace = true }
 [tool.ruff]
 line-length = 150
 target-version = "py312"
+force-exclude = true
 exclude = [
     "plugins/implants/*/assets/*",
     "data/*",
@@ -127,6 +128,9 @@ norecursedirs = [
 ]
 
 [tool.pyright]
+ignore = [
+    "plugins/implants/*/assets/**",
+]
 extraPaths = [
     "src",
     "tools/scripts",

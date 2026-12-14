@@ -1,4 +1,4 @@
-import struct
+import struct as s
 
 _MAX = int("$DECLUSOR_MAX_TLV_FRAME_SIZE")
 
@@ -8,13 +8,13 @@ _c = _connect()
 try:
     _hdr = _c.read_exact(4)
     if _hdr is None:
-        raise EOFError("Stage 1 header EOF")
-    _ln = struct.unpack(">I", _hdr)[0]
+        raise EOFError
+    _ln = s.unpack(">I", _hdr)[0]
     if _ln > _MAX:
-        raise ValueError("Stage 1 payload exceeds max size")
+        raise ValueError
     _pl = _c.read_exact(_ln)
     if _pl is None:
-        raise EOFError("Stage 1 payload EOF")
+        raise EOFError
 except BaseException:
     _c.close()
     raise
