@@ -11,6 +11,7 @@ class TestContractExports:
 
         expected = [
             "ArgumentDefinitions",
+            "CompatibilityReport",
             "ConnectionClosed",
             "ConnectionError",
             "ConnectionHandshakeError",
@@ -41,6 +42,7 @@ class TestContractExports:
             "ITransportListener",
             "ITransportRuntime",
             "IView",
+            "ImplantCapabilities",
             "ImplantConfig",
             "ImplantExtensionType",
             "ImplantFilesystem",
@@ -51,6 +53,8 @@ class TestContractExports:
             "RouteTable",
             "SessionConfig",
             "SessionContext",
+            "TargetRuntimeId",
+            "TransportCapabilities",
             "TransportConfig",
             "TransportExtensionType",
         ]

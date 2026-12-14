@@ -172,7 +172,7 @@ flowchart LR
     Wire --> Conn["IImplantRuntime.create_connection(transport)"]
 ```
 
-- **Capability Negotiation**: Every implant declares its `target_runtime` (`"python"`, `"posix_sh"`, etc.) and every transport declares `supported_target_runtimes`. Before binding any socket, `core.check_session_compatibility()` verifies compatibility and fails fast on mismatched pairs (e.g. `shell_socket` + `hmac`).
+- **Capability Negotiation**: Every implant exposes its `ImplantCapabilities` (`target_runtime`, `supported_launcher_kinds`, `supported_transports`, `requires_binary_stream`) and every transport exposes its `TransportCapabilities` (`supported_runtimes` derived directly from its `templates/` via `ConnectorTemplateStore`, `binary_safe`, `supports_socket_upgrade`). Before binding any socket, `core.ensure_session_compatibility()` evaluates all invariants and raises `config.IncompatibleSessionError` with actionable compatible alternatives on mismatch. For a high-level overview, see the [Compatibility Guide](guides/compatibility.md).
 - **Client Connector Injection**: The selected `ITransportExtension` renders target-side connector code via `render_client_connector(host, port, config, target_runtime)` and injects it into the implant's launcher/client template through `client_connector_injection`, keeping implants agnostic of concrete wire protocols (`tcp`, `xor`, `hmac`, or third-party transports).
 - **Two-Pass Contextual CLI (`DeclusorParser`)**: Pass 1 parses `--implant-dir`, `--transport-dir`, `-i/--implant`, and `-T/--transport` so both managers discover extensions and register extension-specific CLI options before Pass 2 evaluates full arguments or renders contextual `--help`.
 

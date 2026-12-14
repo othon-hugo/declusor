@@ -5,6 +5,7 @@ Reference guides for the protocol and runtime concepts used by Declusor.
 ## Guides
 
 - [Channel Types](guides/channel-type.md): logical lanes in multiplexed sessions.
+- [Compatibility](guides/compatibility.md): how Implants and Transports negotiate M x N compatibility.
 - [Execution Modes](guides/execution-mode.md): interfaces exposed by the session engine.
 - [Framing Modes](guides/framing-mode.md): boundaries and wire formats for command responses.
 - [Launcher Delivery](guides/launcher-delivery.md): staged, stageless, and output delivery options.

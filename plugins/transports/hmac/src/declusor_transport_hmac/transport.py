@@ -1,25 +1,18 @@
 """HMAC-SHA256 transport extension, runtime, and target-side initiator client connector."""
 
-import functools
-import importlib.resources
 import json
 from collections.abc import Mapping
 from pathlib import Path
 
-from declusor import config, contract, transport
+from declusor import config, contract, core, transport
 
 from .layer import HmacRole, HmacTransport
 
-
-@functools.cache
-def _load_template(filename: str) -> str:
-    """Load an embedded connector template from this package's ``templates/`` directory."""
-
-    template_path = Path(__file__).resolve().parent / "templates" / filename
-    if template_path.is_file():
-        return template_path.read_text(encoding="utf-8")
-
-    return importlib.resources.files("declusor_transport_hmac").joinpath("templates", filename).read_text(encoding="utf-8")
+_TEMPLATES = core.ConnectorTemplateStore(
+    "declusor_transport_hmac",
+    Path(__file__).resolve().parent / "templates",
+    transport_name="hmac",
+)
 
 
 class HmacTransportConfig(contract.ParsedArguments, total=False):
@@ -65,24 +58,15 @@ class HmacTransportRuntime(contract.ITransportRuntime):
 
         return HmacTransport(base_transport, self._key, role=self._role)
 
-    def render_client_connector(self, target_runtime: str, /) -> str:
+    def render_client_connector(self, target_runtime: contract.TargetRuntimeId, /) -> str:
         """Render the target-side HMAC initiator client connector for ``target_runtime``."""
 
-        if target_runtime == config.TargetRuntime.PYTHON.value:
-            return (
-                _load_template("python_connector.py.tmpl")
-                .format(
-                    host=json.dumps(self._config.host),
-                    port=int(self._config.port),
-                    key_hex=self._key.hex(),
-                    max_frame_size=config.MAX_TLV_FRAME_SIZE,
-                )
-                .strip()
-            )
-
-        raise config.TransportError(
-            f"Transport 'hmac' does not support target runtime {target_runtime!r}.",
-            transport_name="hmac",
+        return _TEMPLATES.render(
+            target_runtime,
+            host=json.dumps(self._config.host),
+            port=int(self._config.port),
+            key_hex=self._key.hex(),
+            max_frame_size=config.MAX_TLV_FRAME_SIZE,
         )
 
 
@@ -104,8 +88,8 @@ class HmacTransportExtension(contract.ITransportExtension[HmacTransportConfig]):
     options_type = HmacTransportConfig
     """Parsed options schema type."""
 
-    supported_target_runtimes: frozenset[str] = frozenset({config.TargetRuntime.PYTHON.value})
-    """Target runtimes supported by HMAC connectors."""
+    supported_target_runtimes: frozenset[str] = _TEMPLATES.supported_runtimes
+    """Target runtimes derived directly from embedded connector templates."""
 
     @classmethod
     def configure_parser(cls, parser: contract.IArgumentParser, /) -> None:

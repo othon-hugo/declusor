@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, Final
 
 from declusor import config, contract, util
 
-from .transport import check_session_compatibility
+from .compatibility import ensure_session_compatibility
 
 if TYPE_CHECKING:
     from .implant import ImplantManager
@@ -565,17 +565,15 @@ class DeclusorParser(util.Parser):
         assert implant_cls is not None
         assert transport_cls is not None
 
-        incompatibility = check_session_compatibility(implant_cls, transport_cls)
-        if incompatibility is not None:
-            raise config.ParserError(incompatibility)
-
         launcher_kind = config.LauncherKind.from_string(args.launcher_kind)
 
-        if launcher_kind not in implant_cls.supported_launcher_kinds:
-            supported_kinds = ", ".join(repr(k.value) for k in sorted(implant_cls.supported_launcher_kinds, key=lambda k: k.value))
-            raise config.ParserError(
-                f"Implant {implant_cls.name!r} does not support launcher kind {launcher_kind.value!r}. Supported: {supported_kinds}"
-            )
+        ensure_session_compatibility(
+            implant_cls,
+            transport_cls,
+            launcher_kind=launcher_kind,
+            implant_manager=implant_manager,
+            transport_manager=transport_manager,
+        )
 
         implant_config = self._build_implant_config(implant_cls, args)
         final_implant_config = self._assemble_final_implant_config(implant_config, args, launcher_kind)

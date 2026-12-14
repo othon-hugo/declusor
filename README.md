@@ -323,7 +323,7 @@ Declusor adheres to strict **Clean Architecture** and **Dependency Inversion** p
 - **Deterministic Test Boundaries**: Component tests use in-memory doubles; focused socket-adapter and native-client workflows use loopback connections with deterministic teardown.
 - **Memory-Isolated Verification**: Unit, application E2E, implant, and transport suites run in isolated processes via `make test TARGET=declusor`, `make test TARGET=implants`, and `make test TARGET=transports`, under the configured Mypy strict profile.
 
-For hands-on container training targets, see [Declusor Labs](labs/README.md). Read the complete architectural specification in [ARCHITECTURE.md](docs/ARCHITECTURE.md).
+For hands-on container training targets, see [Declusor Labs](labs/README.md). To understand how Implants and Transports negotiate M x N compatibility, see the [Compatibility Guide](docs/guides/compatibility.md). Read the complete architectural specification in [ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ## Contributing & Quality Gates
 

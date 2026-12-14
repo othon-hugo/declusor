@@ -78,6 +78,9 @@ def run(
         except config.ParserError as error:
             print(f"parser error: {error}", file=error_stream)
             return config.ExitCode.USAGE_ERROR
+        except config.IncompatibleSessionError as error:
+            print(f"compatibility error: {error}", file=error_stream)
+            return config.ExitCode.USAGE_ERROR
         except config.DeclusorException as error:
             print(f"declusor error: {error}", file=error_stream)
             return config.ExitCode.FAILURE

@@ -63,6 +63,9 @@ class PySocketImplant(contract.IImplantExtension[PySocketConfig]):
     )
     """Set of supported launcher delivery kinds."""
 
+    requires_binary_stream: bool = True
+    """Binary TLV framing requires a binary-safe wire transport."""
+
     @classmethod
     def configure_parser(cls, parser: contract.IArgumentParser, /) -> None:
         """Register py_socket-specific command-line arguments."""

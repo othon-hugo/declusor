@@ -10,6 +10,8 @@ from typing import TYPE_CHECKING
 
 from declusor import config
 
+from .compatibility import ImplantCapabilities
+
 if TYPE_CHECKING:
     from .connection import IConnection
     from .parser import IArgumentParser, ParsedArguments
@@ -165,6 +167,20 @@ class IImplantExtension[T: ParsedArguments](ABC):
 
     supported_transports: frozenset[str] | None = None
     """Optional explicit transport allowlist; None allows any transport supporting ``target_runtime``."""
+
+    requires_binary_stream: bool = False
+    """Whether the implant protocol requires a binary-safe wire channel."""
+
+    @classmethod
+    def capabilities(cls) -> ImplantCapabilities:
+        """Return the immutable capability descriptor for this implant extension."""
+
+        return ImplantCapabilities(
+            target_runtime=cls.target_runtime,
+            supported_launcher_kinds=cls.supported_launcher_kinds,
+            supported_transports=cls.supported_transports,
+            requires_binary_stream=cls.requires_binary_stream,
+        )
 
     @classmethod
     @abstractmethod

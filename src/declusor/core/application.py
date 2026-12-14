@@ -6,8 +6,8 @@ from typing import TYPE_CHECKING
 
 from declusor import config, contract
 
+from .compatibility import ensure_session_compatibility
 from .routes import CLEAR_ROUTE, EXIT_ROUTE, create_help_route, normalize_and_validate_routes
-from .transport import check_session_compatibility
 
 if TYPE_CHECKING:
     from .implant import ImplantManager
@@ -129,9 +129,13 @@ class Application:
         ImplantExtension = self._implant_manager.get(implant_config.kind)
         TransportExtension = self._transport_manager.get(transport_config.kind)
 
-        incompatibility = check_session_compatibility(ImplantExtension, TransportExtension)
-        if incompatibility is not None:
-            raise config.InvalidOperation(incompatibility)
+        ensure_session_compatibility(
+            ImplantExtension,
+            TransportExtension,
+            launcher_kind=implant_config.launcher_kind,
+            implant_manager=self._implant_manager,
+            transport_manager=self._transport_manager,
+        )
 
         self._ensure_routes_connected(ImplantExtension)
 

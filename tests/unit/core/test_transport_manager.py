@@ -120,29 +120,30 @@ class TestTransportManagerDiscovery:
 class TestSessionCompatibility:
     """Verify M x N compatibility checks between implants and transports."""
 
-    def test_check_session_compatibility__matching_runtime__returns_none(self) -> None:
-        """Compatible implant and transport return None."""
+    def test_evaluate_session_compatibility__matching_runtime__is_compatible(self) -> None:
+        """Compatible implant and transport produce a compatible report."""
 
-        assert core.check_session_compatibility(testing.DummyImplant, testing.DummyTransportExtension) is None
+        report = core.evaluate_session_compatibility(testing.DummyImplant, testing.DummyTransportExtension)
+        assert report.is_compatible is True
 
-    def test_check_session_compatibility__mismatched_target_runtime__returns_reason(self) -> None:
-        """Incompatible target_runtime returns a descriptive error message."""
+    def test_evaluate_session_compatibility__mismatched_target_runtime__returns_reason(self) -> None:
+        """Incompatible target_runtime returns a descriptive reason."""
 
         class _PosixOnlyTx(testing.DummyTransportExtension):
             name = "posix_only"
             supported_target_runtimes = frozenset({config.TargetRuntime.POSIX_SH.value})
 
-        reason = core.check_session_compatibility(testing.DummyImplant, _PosixOnlyTx)
-        assert reason is not None
-        assert "does not support implant" in reason
+        report = core.evaluate_session_compatibility(testing.DummyImplant, _PosixOnlyTx)
+        assert report.is_compatible is False
+        assert any("does not support implant" in reason for reason in report.reasons)
 
-    def test_check_session_compatibility__explicit_supported_transports_allowlist__enforced(self) -> None:
+    def test_evaluate_session_compatibility__explicit_supported_transports_allowlist__enforced(self) -> None:
         """Implant declaring explicit supported_transports rejects transports outside the allowlist."""
 
         class _RestrictedImplant(testing.DummyImplant):
             name = "restricted"
             supported_transports = frozenset({"only_this"})
 
-        reason = core.check_session_compatibility(_RestrictedImplant, testing.DummyTransportExtension)
-        assert reason is not None
-        assert "does not support transport" in reason
+        report = core.evaluate_session_compatibility(_RestrictedImplant, testing.DummyTransportExtension)
+        assert report.is_compatible is False
+        assert any("does not support transport" in reason for reason in report.reasons)

@@ -1,23 +1,16 @@
 """Plain TCP transport extension, runtime, and target-side client connectors."""
 
-import functools
-import importlib.resources
 import json
 from collections.abc import Mapping
 from pathlib import Path
 
-from declusor import config, contract, transport
+from declusor import config, contract, core, transport
 
-
-@functools.cache
-def _load_template(filename: str) -> str:
-    """Load an embedded connector template from this package's ``templates/`` directory."""
-
-    template_path = Path(__file__).resolve().parent / "templates" / filename
-    if template_path.is_file():
-        return template_path.read_text(encoding="utf-8")
-
-    return importlib.resources.files("declusor_transport_tcp").joinpath("templates", filename).read_text(encoding="utf-8")
+_TEMPLATES = core.ConnectorTemplateStore(
+    "declusor_transport_tcp",
+    Path(__file__).resolve().parent / "templates",
+    transport_name="tcp",
+)
 
 
 class TcpTransportConfig(contract.ParsedArguments, total=False):
@@ -45,32 +38,20 @@ class TcpTransportRuntime(contract.ITransportRuntime):
 
         return base_transport
 
-    def render_client_connector(self, target_runtime: str, /) -> str:
+    def render_client_connector(self, target_runtime: contract.TargetRuntimeId, /) -> str:
         """Render the target-side plain TCP client connector for ``target_runtime``."""
 
         if target_runtime == config.TargetRuntime.PYTHON.value:
-            return (
-                _load_template("python_connector.py.tmpl")
-                .format(
-                    host=json.dumps(self._config.host),
-                    port=int(self._config.port),
-                )
-                .strip()
+            return _TEMPLATES.render(
+                target_runtime,
+                host=json.dumps(self._config.host),
+                port=int(self._config.port),
             )
 
-        if target_runtime == config.TargetRuntime.POSIX_SH.value:
-            return (
-                _load_template("posix_sh_connector.sh.tmpl")
-                .format(
-                    host=self._config.host,
-                    port=int(self._config.port),
-                )
-                .strip()
-            )
-
-        raise config.TransportError(
-            f"Transport 'tcp' does not support target runtime {target_runtime!r}.",
-            transport_name="tcp",
+        return _TEMPLATES.render(
+            target_runtime,
+            host=self._config.host,
+            port=int(self._config.port),
         )
 
 
@@ -92,13 +73,8 @@ class TcpTransportExtension(contract.ITransportExtension[TcpTransportConfig]):
     options_type = TcpTransportConfig
     """Parsed options schema type."""
 
-    supported_target_runtimes: frozenset[str] = frozenset(
-        {
-            config.TargetRuntime.PYTHON.value,
-            config.TargetRuntime.POSIX_SH.value,
-        }
-    )
-    """Target runtimes supported by plain TCP connectors."""
+    supported_target_runtimes: frozenset[str] = _TEMPLATES.supported_runtimes
+    """Target runtimes derived directly from embedded connector templates."""
 
     @classmethod
     def configure_parser(cls, parser: contract.IArgumentParser, /) -> None:

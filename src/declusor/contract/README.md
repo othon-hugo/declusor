@@ -9,7 +9,8 @@ The **contract** package defines the pure domain interfaces (`@abstractmethod`),
 
 | Module         | Responsibility                                                                                                                    |
 | -------------- | --------------------------------------------------------------------------------------------------------------------------------- |
-| `command`      | Abstract `ICommand` interface for discrete remote operations                                                                      |
+| `command`       | Abstract `ICommand` interface for discrete remote operations                                                                      |
+| `compatibility` | Immutable capability descriptors (`ImplantCapabilities`, `TransportCapabilities`) and `CompatibilityReport`                       |
 | `connection`   | Session connection protocol (`IConnection`) and lifecycle state machine (`ConnectionState`)                                       |
 | `controller`   | Controller request/result DTOs and declarative action signals (`CONTINUE`, `TERMINATE`)                                           |
 | `entry_point`  | Generic `IEntryPoint[T]` protocol for Python package entry point discovery                                                        |

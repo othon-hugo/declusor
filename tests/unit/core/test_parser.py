@@ -136,8 +136,8 @@ class TestDeclusorParserTwoPassParsing:
         with pytest.raises(config.ParserError, match="Conflicting extension CLI option"):
             parser.parse(i_mgr, t_mgr, ["127.0.0.1", "9000", "-i", "colliding_implant", "-T", "keyed_tx"])
 
-    def test_parse__incompatible_implant_and_transport__raises_parser_error(self) -> None:
-        """Selecting a transport that does not support the implant's target_runtime raises ParserError."""
+    def test_parse__incompatible_implant_and_transport__raises_incompatible_session_error(self) -> None:
+        """Selecting a transport that does not support the implant's target_runtime raises IncompatibleSessionError."""
 
         class _PosixOnlyTx(testing.DummyTransportExtension):
             name = "posix_only_tx"
@@ -149,7 +149,7 @@ class TestDeclusorParserTwoPassParsing:
         t_mgr.register(_PosixOnlyTx)
 
         parser = core.DeclusorParser(name="test_app")
-        with pytest.raises(config.ParserError, match="does not support implant"):
+        with pytest.raises(config.IncompatibleSessionError, match="does not support implant"):
             parser.parse(i_mgr, t_mgr, ["127.0.0.1", "9000", "-i", testing.DummyImplant.name, "-T", "posix_only_tx"])
 
     def test_parse__missing_implant_or_transport__raises_parser_error(self) -> None:
@@ -167,8 +167,8 @@ class TestDeclusorParserTwoPassParsing:
         with pytest.raises(config.ParserError, match="argument -T/--transport: invalid choice"):
             parser.parse(i_mgr, t_mgr, ["127.0.0.1", "9000", "-T", "unknown"])
 
-    def test_parse__unsupported_launcher_kind__raises_parser_error(self) -> None:
-        """Requesting a launcher kind unsupported by the implant raises ParserError."""
+    def test_parse__unsupported_launcher_kind__raises_incompatible_session_error(self) -> None:
+        """Requesting a launcher kind unsupported by the implant raises IncompatibleSessionError."""
 
         class _StagelessOnlyImplant(testing.DummyImplant):
             name = "stageless_only"
@@ -180,7 +180,7 @@ class TestDeclusorParserTwoPassParsing:
         t_mgr.register(testing.DummyTransportExtension)
 
         parser = core.DeclusorParser(name="test_app")
-        with pytest.raises(config.ParserError, match="does not support launcher kind 'staged'"):
+        with pytest.raises(config.IncompatibleSessionError, match="does not support launcher kind 'staged'"):
             parser.parse(i_mgr, t_mgr, ["127.0.0.1", "9000", "-i", "stageless_only", "-K", "staged"])
 
     def test_parse__cli_implant_and_transport_dirs__loads_dropin_extensions(self, tmp_path: Path) -> None:

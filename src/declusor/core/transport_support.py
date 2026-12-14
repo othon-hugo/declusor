@@ -1,0 +1,134 @@
+"""Reusable Single Source of Truth (SSOT) template store for transport extensions."""
+
+import functools
+import importlib.resources
+from pathlib import Path
+
+from declusor import config, contract
+
+_CONNECTOR_MARKER = "_connector."
+_TEMPLATE_SUFFIX = ".tmpl"
+
+
+class ConnectorTemplateStore:
+    """Template-driven Single Source of Truth for a transport's target-side connectors.
+
+    Discovers all ``<runtime>_connector.<ext>.tmpl`` files in ``templates_dir`` at
+    initialization time, derives ``supported_runtimes`` directly from the discovered
+    templates, and renders them on demand so declared runtimes can never drift out
+    of sync with packaged connector files.
+    """
+
+    def __init__(
+        self,
+        package_name: str,
+        templates_dir: Path,
+        /,
+        *,
+        transport_name: str,
+    ) -> None:
+        """Initialize the store by discovering connector templates in ``templates_dir``.
+
+        Args:
+            package_name: Importable Python package name for ``importlib.resources`` fallback.
+            templates_dir: Filesystem path to the transport's ``templates/`` directory.
+            transport_name: Identifier of the owning transport for contextual error messages.
+
+        Raises:
+            ValueError: If ``package_name`` or ``transport_name`` is empty, or if no
+                valid ``<runtime>_connector.*.tmpl`` templates are found.
+        """
+
+        if not package_name or not package_name.strip():
+            raise ValueError("ConnectorTemplateStore: 'package_name' must be a non-empty string.")
+
+        if not transport_name or not transport_name.strip():
+            raise ValueError("ConnectorTemplateStore: 'transport_name' must be a non-empty string.")
+
+        self._package_name = package_name
+        self._templates_dir = templates_dir.resolve()
+        self._transport_name = transport_name
+        self._runtime_to_filename = _discover_connector_templates(self._templates_dir)
+
+        if not self._runtime_to_filename:
+            raise ValueError(f"ConnectorTemplateStore({transport_name!r}): no '*_connector.*.tmpl' files found in {self._templates_dir}.")
+
+        self._supported_runtimes: frozenset[str] = frozenset(self._runtime_to_filename)
+
+    @property
+    def supported_runtimes(self) -> frozenset[str]:
+        """Target runtime identifiers derived directly from the discovered templates."""
+
+        return self._supported_runtimes
+
+    def supports(self, target_runtime: contract.TargetRuntimeId, /) -> bool:
+        """Return whether a connector template exists for ``target_runtime``."""
+
+        return str(target_runtime) in self._runtime_to_filename
+
+    def render(self, target_runtime: contract.TargetRuntimeId, /, **params: object) -> str:
+        """Render the embedded connector template for ``target_runtime`` with ``params``.
+
+        Args:
+            target_runtime: Target runtime identifier (``TargetRuntime`` enum or string).
+            **params: Template substitution parameters passed to ``str.format``.
+
+        Returns:
+            Stripped rendered connector code string.
+
+        Raises:
+            config.TransportError: If ``target_runtime`` has no template in this store.
+        """
+
+        runtime_key = str(target_runtime)
+        filename = self._runtime_to_filename.get(runtime_key)
+
+        if filename is None:
+            supported = ", ".join(repr(rt) for rt in sorted(self._supported_runtimes))
+            raise config.TransportError(
+                f"Transport {self._transport_name!r} does not support target runtime {runtime_key!r}. Supported runtimes: {supported}.",
+                transport_name=self._transport_name,
+            )
+
+        template = _read_template(self._package_name, self._templates_dir, filename)
+        return template.format(**params).strip()
+
+
+def _discover_connector_templates(templates_dir: Path, /) -> dict[str, str]:
+    """Map runtime identifiers to template filenames discovered in ``templates_dir``."""
+
+    mapping: dict[str, str] = {}
+
+    if not templates_dir.is_dir():
+        return mapping
+
+    for entry in sorted(templates_dir.iterdir()):
+        if not entry.is_file() or not entry.name.endswith(_TEMPLATE_SUFFIX):
+            continue
+
+        if _CONNECTOR_MARKER not in entry.name:
+            continue
+
+        runtime_name = entry.name.split(_CONNECTOR_MARKER, 1)[0].strip()
+
+        if not runtime_name:
+            continue
+
+        if runtime_name in mapping:
+            raise ValueError(f"Duplicate connector template for target runtime {runtime_name!r}: {mapping[runtime_name]!r} and {entry.name!r}.")
+
+        mapping[runtime_name] = entry.name
+
+    return mapping
+
+
+@functools.cache
+def _read_template(package_name: str, templates_dir: Path, filename: str, /) -> str:
+    """Read a template from disk with ``importlib.resources`` fallback for zipped packages."""
+
+    template_path = templates_dir / filename
+
+    if template_path.is_file():
+        return template_path.read_text(encoding="utf-8")
+
+    return importlib.resources.files(package_name).joinpath("templates", filename).read_text(encoding="utf-8")

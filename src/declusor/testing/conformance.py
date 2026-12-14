@@ -176,6 +176,10 @@ def assert_conforms_to_transport[T: contract.ParsedArguments](
     for target_runtime in transport_cls.supported_target_runtimes:
         assert isinstance(target_runtime, str) and target_runtime.strip(), f"Invalid target runtime in supported_target_runtimes: {target_runtime!r}."
 
+    capabilities = transport_cls.capabilities()
+    assert isinstance(capabilities, contract.TransportCapabilities)
+    assert capabilities.supported_runtimes == transport_cls.supported_target_runtimes
+
     # Invariant 2: Parser configuration
     parser = util.Parser(prog="test")
     transport_cls.configure_parser(parser)

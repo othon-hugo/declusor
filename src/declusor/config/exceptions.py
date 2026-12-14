@@ -95,6 +95,41 @@ class InvalidOperation(DeclusorException):
         super().__init__(f"invalid operation: {self.description}")
 
 
+class IncompatibleSessionError(InvalidOperation):
+    """Raised when the selected implant, transport, and launcher kind cannot be composed."""
+
+    def __init__(
+        self,
+        *,
+        implant_name: str,
+        transport_name: str,
+        reasons: tuple[str, ...],
+        compatible_transports: tuple[str, ...] = (),
+        compatible_implants: tuple[str, ...] = (),
+        verbose: bool = False,
+    ) -> None:
+        """Initialize incompatibility error with structured reasons and actionable alternatives."""
+
+        self.implant_name = implant_name
+        self.transport_name = transport_name
+        self.reasons = tuple(reasons)
+        self.compatible_transports = tuple(sorted(compatible_transports))
+        self.compatible_implants = tuple(sorted(compatible_implants))
+
+        parts = list(self.reasons) if self.reasons else [f"Implant {implant_name!r} is incompatible with transport {transport_name!r}."]
+
+        if verbose:
+            if self.compatible_transports:
+                transports_list = ", ".join(repr(name) for name in self.compatible_transports)
+                parts.append(f"Compatible transports for {implant_name!r}: {transports_list}.")
+
+            if self.compatible_implants:
+                implants_list = ", ".join(repr(name) for name in self.compatible_implants)
+                parts.append(f"Compatible implants for {transport_name!r}: {implants_list}.")
+
+        super().__init__(" ".join(parts))
+
+
 class StorageValidationError(StorageError):
     """Raised when a storage path or file invariant is violated."""
 

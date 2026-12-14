@@ -47,6 +47,7 @@ class TestConfigExports:
             "ImplantError",
             "ImplantNotFoundError",
             "ImplantValidationError",
+            "IncompatibleSessionError",
             "InvalidOperation",
             "LauncherDeliveryError",
             "LauncherKind",

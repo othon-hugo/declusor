@@ -11,6 +11,12 @@ from declusor.config import (
 from .command import (
     ICommand,
 )
+from .compatibility import (
+    CompatibilityReport,
+    ImplantCapabilities,
+    TargetRuntimeId,
+    TransportCapabilities,
+)
 from .connection import (
     ConnectionState,
     IConnection,
@@ -73,6 +79,7 @@ from .view import (
 
 __all__ = [
     "ArgumentDefinitions",
+    "CompatibilityReport",
     "ConnectionClosed",
     "ConnectionError",
     "ConnectionHandshakeError",
@@ -103,6 +110,7 @@ __all__ = [
     "ITransportListener",
     "ITransportRuntime",
     "IView",
+    "ImplantCapabilities",
     "ImplantConfig",
     "ImplantExtensionType",
     "ImplantFilesystem",
@@ -113,6 +121,8 @@ __all__ = [
     "RouteTable",
     "SessionConfig",
     "SessionContext",
+    "TargetRuntimeId",
+    "TransportCapabilities",
     "TransportConfig",
     "TransportExtensionType",
 ]

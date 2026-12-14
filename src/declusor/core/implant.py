@@ -169,6 +169,15 @@ class ImplantManager(ImplantRegistry):
 
         normalize_and_validate_routes(candidate.routes, owner_label=f"Implant class {candidate.__name__!r}")
 
+        try:
+            candidate.capabilities()
+        except (TypeError, ValueError) as error:
+            raise config.ImplantValidationError(
+                f"Implant class {candidate.__name__!r} declared invalid capabilities: {error}",
+                implant_name=name,
+                candidate=candidate,
+            ) from error
+
     def register[T: contract.ParsedArguments](
         self,
         implant: type[contract.IImplantExtension[T]],

@@ -16,31 +16,6 @@ class _TransportEntryPointsLoader(Protocol):
     def __call__(self, *, group: str) -> Iterable[contract.IEntryPoint[contract.TransportExtensionType]]: ...
 
 
-def check_session_compatibility(
-    implant_cls: contract.ImplantExtensionType,
-    transport_cls: contract.TransportExtensionType,
-    /,
-) -> str | None:
-    """Check whether ``implant_cls`` and ``transport_cls`` can be composed in a session.
-
-    Returns:
-        Human-readable incompatibility reason, or ``None`` if compatible.
-    """
-
-    if implant_cls.supported_transports is not None and transport_cls.name not in implant_cls.supported_transports:
-        allowed = ", ".join(repr(name) for name in sorted(implant_cls.supported_transports)) or "none"
-        return f"Implant {implant_cls.name!r} does not support transport {transport_cls.name!r}. Supported transports: {allowed}."
-
-    if implant_cls.target_runtime not in transport_cls.supported_target_runtimes:
-        supported = ", ".join(repr(rt) for rt in sorted(transport_cls.supported_target_runtimes)) or "none"
-        return (
-            f"Transport {transport_cls.name!r} does not support implant {implant_cls.name!r} "
-            f"(target runtime {implant_cls.target_runtime!r}). Supported runtimes: {supported}."
-        )
-
-    return None
-
-
 class TransportRegistry:
     """Registry of wire transport extensions available to the application.
 
@@ -173,6 +148,15 @@ class TransportManager(TransportRegistry):
                 transport_name=name,
                 candidate=candidate,
             )
+
+        try:
+            candidate.capabilities()
+        except (TypeError, ValueError) as error:
+            raise config.TransportValidationError(
+                f"Transport class {candidate.__name__!r} declared invalid capabilities: {error}",
+                transport_name=name,
+                candidate=candidate,
+            ) from error
 
     def register[T: contract.ParsedArguments](
         self,

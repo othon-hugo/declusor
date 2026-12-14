@@ -9,14 +9,16 @@ The **core** package provides Declusor's infrastructure services: the M x N appl
 
 | Module            | Responsibility                                                                               |
 | ----------------- | -------------------------------------------------------------------------------------------- |
-| `application`     | M x N lifecycle coordinator composing `ImplantManager`, `TransportManager`, and sessions     |
+| `application`       | M x N lifecycle coordinator composing `ImplantManager`, `TransportManager`, and sessions     |
+| `compatibility`     | Unified M x N capability evaluator (`evaluate_session_compatibility`, `ensure_session_compatibility`) |
 | `implant`         | `ImplantRegistry` and 4-tier `ImplantManager` discovery engine with contract validation      |
 | `implant_support` | Reusable `AssetProcessor`, `BaseOperationRenderer`, and launcher validation helpers          |
 | `launcher`        | `LauncherRenderer` delivering staged/stageless scripts to terminal, clipboard, or file       |
 | `parser`          | Two-pass `DeclusorParser` supporting dynamic implant and transport option groups             |
 | `router`          | Interactive command `Router` resolving command tokens to controller handlers                 |
 | `routes`          | Official route registrations (`OFFICIAL_ROUTES`), protected routes, and route validation     |
-| `transport`       | `TransportRegistry`, 4-tier `TransportManager`, and M x N `check_session_compatibility`      |
+| `transport`         | `TransportRegistry` and 4-tier `TransportManager` discovery engine with contract validation  |
+| `transport_support` | Reusable `ConnectorTemplateStore` SSOT discovering and rendering transport `templates/*.tmpl` |
 
 ## Design Principles
 

@@ -5,6 +5,7 @@ from declusor.config import (
     ImplantError,
     ImplantNotFoundError,
     ImplantValidationError,
+    IncompatibleSessionError,
     LauncherDeliveryError,
     ParserError,
     RouterError,
@@ -15,6 +16,12 @@ from declusor.config import (
 
 from .application import (
     Application,
+)
+from .compatibility import (
+    ensure_session_compatibility,
+    evaluate_session_compatibility,
+    find_compatible_implants,
+    find_compatible_transports,
 )
 from .implant import (
     ImplantManager,
@@ -46,7 +53,9 @@ from .routes import (
 from .transport import (
     TransportManager,
     TransportRegistry,
-    check_session_compatibility,
+)
+from .transport_support import (
+    ConnectorTemplateStore,
 )
 
 __all__ = [
@@ -54,6 +63,7 @@ __all__ = [
     "AssetProcessor",
     "BaseOperationRenderer",
     "CLEAR_ROUTE",
+    "ConnectorTemplateStore",
     "DeclusorNamespace",
     "DeclusorParser",
     "DuplicateRouteError",
@@ -63,6 +73,7 @@ __all__ = [
     "ImplantNotFoundError",
     "ImplantRegistry",
     "ImplantValidationError",
+    "IncompatibleSessionError",
     "LauncherDeliveryError",
     "LauncherRenderer",
     "OFFICIAL_ROUTES",
@@ -74,9 +85,12 @@ __all__ = [
     "TransportNotFoundError",
     "TransportRegistry",
     "TransportValidationError",
-    "check_session_compatibility",
     "create_help_route",
     "decode_staged_payload",
+    "ensure_session_compatibility",
+    "evaluate_session_compatibility",
+    "find_compatible_implants",
+    "find_compatible_transports",
     "normalize_and_validate_routes",
     "validate_implant_launchers",
 ]

@@ -7,6 +7,8 @@ from typing import TYPE_CHECKING, Protocol, Self
 
 from declusor import config
 
+from .compatibility import TargetRuntimeId, TransportCapabilities
+
 if TYPE_CHECKING:
     from .parser import IArgumentParser, ParsedArguments
 
@@ -374,7 +376,7 @@ class ITransportRuntime(ABC):
         raise NotImplementedError
 
     @abstractmethod
-    def render_client_connector(self, target_runtime: str, /) -> str:
+    def render_client_connector(self, target_runtime: TargetRuntimeId, /) -> str:
         """Render the target-side client connector snippet for ``target_runtime``.
 
         Args:
@@ -416,6 +418,22 @@ class ITransportExtension[T: ParsedArguments](ABC):
 
     supported_target_runtimes: frozenset[str] = frozenset()
     """Set of target runtime identifiers supported by this transport's client connectors."""
+
+    binary_safe: bool = True
+    """Whether this transport preserves arbitrary binary bytes without corruption."""
+
+    supports_socket_upgrade: bool = True
+    """Whether this transport's client connector can upgrade an existing socket in STAGED mode."""
+
+    @classmethod
+    def capabilities(cls) -> TransportCapabilities:
+        """Return the immutable capability descriptor for this transport extension."""
+
+        return TransportCapabilities(
+            supported_runtimes=cls.supported_target_runtimes,
+            binary_safe=cls.binary_safe,
+            supports_socket_upgrade=cls.supports_socket_upgrade,
+        )
 
     @classmethod
     @abstractmethod
