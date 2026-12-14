@@ -57,7 +57,7 @@ util (Stateless Primitives & Helpers) -> config
 ### Infrastructure & Presentation
 
 7. **`core` (Infrastructure Services, Routing & Parser)**:
-   - Implements infrastructure contracts defined in `contract` (`Router`, `DeclusorParser`, `PluginManager`, `Application`).
+   - Implements infrastructure contracts defined in `contract` (`Router`, `DeclusorParser`, `ImplantManager`, `Application`).
    - Manages dynamic multi-tier plugin discovery and enforces contract validation barriers.
 8. **`presentation` (User Interface & Terminal REPL)**:
    - Depends on `contract`, `util`, and `config`.
@@ -78,11 +78,11 @@ util (Stateless Primitives & Helpers) -> config
 
 11. **`testing` (Public Testing SDK)**:
     - Published test harness supplying deterministic, fully-typed test doubles and fixtures.
-    - Provides reusable conformance suites (`PluginConformanceTestSuite`) to verify contract invariants.
+    - Provides reusable conformance suites (`ImplantConformanceTestSuite`) to verify contract invariants.
     - Replaces unconstrained `MagicMock` sprawl with contract-compliant in-memory implementations.
 12. **`plugins` (Autonomous Packages)**:
-    - Independent, self-contained packages residing in `plugins/<plugin_name>/` outside the core application loop.
-    - Strictly implement domain contracts (`IPluginExtension`, `IPluginRuntime`, `IPluginProcessor`, `IOperationRenderer`).
+    - Independent, self-contained packages residing in `implants/<implant_name>/` outside the core application loop.
+    - Strictly implement domain contracts (`IImplantExtension`, `IImplantRuntime`, `IImplantProcessor`, `IOperationRenderer`).
     - Bundle their own isolated stager templates, standard libraries (`assets/libraries/`), and colocated test suites.
 
 ## Development Setup
@@ -112,8 +112,8 @@ python3 -m venv .venv
 source .venv/bin/activate
 
 pip install -e ".[dev,testing]"
-pip install -e plugins/shell_socket
-pip install -e plugins/py_socket
+pip install -e implants/shell_socket
+pip install -e implants/py_socket
 ```
 
 ## Coding Standards & Invariants
@@ -142,7 +142,7 @@ from .session import SessionContext
 from declusor import contract
 
 
-class MyPlugin(contract.IPluginExtension[contract.ParsedArguments]): ...
+class MyPlugin(contract.IImplantExtension[contract.ParsedArguments]): ...
 
 
 # FORBIDDEN: Destructuring separated symbols across external layers
@@ -224,7 +224,7 @@ def test_something() -> None:
 All component capabilities and interfaces must be declared on explicit domain contracts (`@abstractmethod` in `declusor.contract`):
 
 - **Prohibited**: Runtime reflection probing with `hasattr()`, `getattr()`, or `setattr()` to inspect capabilities dynamically.
-- **Required**: Static type safety through explicit interfaces verified at registration barriers (`PluginManager`, `Router`) and checked under the configured Mypy strict profile.
+- **Required**: Static type safety through explicit interfaces verified at registration barriers (`ImplantManager`, `Router`) and checked under the configured Mypy strict profile.
 
 ### Package README Documentation
 
@@ -260,8 +260,8 @@ Every public package and module under `src/declusor/` must mirror into `tests/un
 
 ### Core-vs-Plugin Isolation & Static Test Data (`tests/data/`)
 
-- **Zero Concrete Plugin Imports**: Core `tests/` must never import concrete plugin packages (`declusor_py_socket`, `declusor_shell_socket`). Plugin-specific tests live exclusively under `plugins/<plugin>/tests/`.
-- **Externalized Static Test Data**: Never embed multi-line synthetic Python modules or large fixtures as inline string literals inside test files. Store them as real, Ruff- and Mypy-validated files under `tests/data/` (e.g., `tests/data/plugins/synthetic_plugin/plugin.py`) and load them via the global `tests_data_dir` fixture.
+- **Zero Concrete Plugin Imports**: Core `tests/` must never import concrete plugin packages (`declusor_py_socket`, `declusor_shell_socket`). Plugin-specific tests live exclusively under `implants/<implant>/tests/`.
+- **Externalized Static Test Data**: Never embed multi-line synthetic Python modules or large fixtures as inline string literals inside test files. Store them as real, Ruff- and Mypy-validated files under `tests/data/` (e.g., `tests/data/implants/synthetic_implant/implant.py`) and load them via the global `tests_data_dir` fixture.
 
 ### Class-Based Test Suite Grouping
 
@@ -324,20 +324,20 @@ When testing CLI composition roots (`main(argv)`), always use dual-stream redire
 
 ### Colocated Plugin Tests & Conformance
 
-Native plugin tests live inside `plugins/<plugin_name>/tests/` and must verify contract compliance by subclassing `testing.PluginConformanceTestSuite` (see [Contract Conformance Testing](#contract-conformance-testing) below).
+Native plugin tests live inside `implants/<implant_name>/tests/` and must verify contract compliance by subclassing `testing.ImplantConformanceTestSuite` (see [Contract Conformance Testing](#contract-conformance-testing) below).
 
 ## Plugin Authoring Guide
 
 All plugins must follow the autonomous package layout:
 
 ```text
-plugins/<plugin_name>/
+implants/<implant_name>/
 ├── pyproject.toml               # Standalone package metadata & entry point
 ├── README.md                    # Plugin documentation
 ├── src/
 │   └── declusor_<plugin_name>/
 │       ├── __init__.py          # Exports: __all__ = ["<PluginClass>"]
-│       ├── plugin.py            # Implements IPluginExtension, IPluginRuntime, and IPluginProcessor
+│       ├── implant.py            # Implements IImplantExtension, IImplantRuntime, and IImplantProcessor
 │       └── connection.py        # Implements IConnection and IOperationRenderer
 ├── assets/                      # Bundled stagers and libraries
 │   ├── launchers/               # Bootstrap stagers
@@ -350,7 +350,7 @@ plugins/<plugin_name>/
 
 ### Entry Point Declaration
 
-Register the plugin in `plugins/<plugin_name>/pyproject.toml`:
+Register the plugin in `implants/<implant_name>/pyproject.toml`:
 
 ```toml
 [project]
@@ -358,7 +358,7 @@ name = "declusor-<plugin_name>"
 version = "<major>.<minor>.<patch>"
 dependencies = ["declusor>=0.3.1"]
 
-[project.entry-points."declusor.plugins"]
+[project.entry-points."declusor.implants"]
 <plugin_name> = "declusor_<plugin_name>:<PluginClass>"
 ```
 
@@ -371,7 +371,7 @@ Every plugin supporting client execution must provide two launcher assets in `as
 
 ### Contract Conformance Testing
 
-Every plugin must implement contract conformance tests by inheriting from `testing.PluginConformanceTestSuite`:
+Every plugin must implement contract conformance tests by inheriting from `testing.ImplantConformanceTestSuite`:
 
 ```python
 import pytest
@@ -380,9 +380,9 @@ from declusor import contract, testing
 from declusor_my_plugin import MyConfig, MyPlugin
 
 
-class TestMyPluginConformance(testing.PluginConformanceTestSuite[MyConfig]):
+class TestMyPluginConformance(testing.ImplantConformanceTestSuite[MyConfig]):
     @pytest.fixture
-    def plugin_class(self) -> type[contract.IPluginExtension[MyConfig]]:
+    def implant_class(self) -> type[contract.IImplantExtension[MyConfig]]:
         return MyPlugin
 ```
 
@@ -496,7 +496,7 @@ Commit messages must follow the [Conventional Commits](https://www.conventionalc
 - `feat(plugins): standardize autonomous plugin packages with src-layout and entry points`
 - `refactor(contract): decouple domain interfaces from stateless util primitives`
 - `fix(core): reject unregistered plugin commands during CLI parse phase`
-- `test(py_socket): add conformance suite verification against IPluginExtension contracts`
+- `test(py_socket): add conformance suite verification against IImplantExtension contracts`
 - `docs(contributing): clarify namespace import invariants and TYPE_CHECKING guardrails`
 
 ### Pull Request Expectations
@@ -514,7 +514,7 @@ Every pull request submitted to Declusor must adhere to the following principles
 3. **Rigorous Test Coverage & Quality Gates**:
    - Accompany new features, bug fixes, and plugin additions with dedicated tests.
    - Use reusable test doubles from `testing` rather than uncontrolled `MagicMock` patches.
-   - For transport plugins, implement and pass the `PluginConformanceTestSuite`.
+   - For transport plugins, implement and pass the `ImplantConformanceTestSuite`.
    - Ensure the entire verification gate (`make check`) passes with zero warnings or errors.
 
 4. **Self-Documenting Context & Clarity**:
@@ -529,6 +529,6 @@ Before opening or requesting review on a pull request:
 - [ ] New components strictly conform to their layer's dependency invariants and explicit fail-fast DI (defaults only in `declusor.main`).
 - [ ] Static test data and synthetic plugins live in `tests/data/` with zero concrete plugin imports in core `tests/`.
 - [ ] Any CI workflow change in `.github/workflows/ci.yml` invokes exclusively `make` targets, and new Make targets live in `tools/make/*.mk`.
-- [ ] Any added or modified plugin passes `PluginConformanceTestSuite`.
+- [ ] Any added or modified plugin passes `ImplantConformanceTestSuite`.
 - [ ] Commit history is cleanly rebased against `main` and strictly follows Conventional Commits.
 - [ ] Documentation, package `README.md` module tables, and inline docstrings (with proper blank line rhythm) are updated.

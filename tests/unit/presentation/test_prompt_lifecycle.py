@@ -113,14 +113,14 @@ class TestPromptLoopInvariants:
         dummy_router: testing.DummyRouter,
         dummy_connection: testing.DummyConnection,
         dummy_view: testing.DummyView,
-        dummy_file_store: testing.DummyPluginFileStore,
+        dummy_file_store: testing.DummyImplantFileStore,
     ) -> None:
         """PromptLoop.run raises InvalidOperation when active session has no input source."""
 
         session_without_input = contract.SessionContext(
             connection=dummy_connection,
             view=dummy_view,
-            plugin_processor=dummy_file_store,
+            implant_processor=dummy_file_store,
             input_source=None,
         )
 
@@ -163,7 +163,7 @@ class TestPromptLoopSessionRunnerProtocol:
         dummy_input_source: testing.DummyInputSource,
         dummy_connection: testing.DummyConnection,
         dummy_view: testing.DummyView,
-        dummy_file_store: testing.DummyPluginFileStore,
+        dummy_file_store: testing.DummyImplantFileStore,
     ) -> None:
         """Positional arguments passed to run() override session and router from constructor."""
 

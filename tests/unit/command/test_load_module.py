@@ -9,7 +9,7 @@ from declusor import config, contract, testing, util
 from declusor.command.load_module import LoadModule, LoadModuleDTO
 
 
-class TrackingPluginFileStore(testing.DummyPluginFileStore):
+class TrackingPluginFileStore(testing.DummyImplantFileStore):
     """Plugin file store test double tracking find_module invocations."""
 
     def __init__(self, *args: object, **kwargs: object) -> None:
@@ -129,7 +129,7 @@ class TestLoadModule:
     def test_load_module_send_request__module_not_found__raises_invalid_operation(
         self,
         test_session: contract.SessionContext,
-        dummy_file_store: testing.DummyPluginFileStore,
+        dummy_file_store: testing.DummyImplantFileStore,
     ) -> None:
         """LoadModule raises InvalidOperation when the requested module cannot be found."""
 
@@ -145,7 +145,7 @@ class TestLoadModule:
     def test_load_module_send_request__path_traversal_outside_permitted_directory__raises_invalid_operation(
         self,
         test_session: contract.SessionContext,
-        dummy_file_store: testing.DummyPluginFileStore,
+        dummy_file_store: testing.DummyImplantFileStore,
     ) -> None:
         """LoadModule raises InvalidOperation when module path resolves outside permitted directory."""
 
@@ -164,7 +164,7 @@ class TestLoadModule:
     def test_load_module_send_request__loads_module_bytes_from_filestore(
         self,
         test_session: contract.SessionContext,
-        dummy_file_store: testing.DummyPluginFileStore,
+        dummy_file_store: testing.DummyImplantFileStore,
     ) -> None:
         """LoadModule reads module bytes through the session file store load_module method."""
 
@@ -182,7 +182,7 @@ class TestLoadModule:
     def test_load_module_send_request__encodes_module_bytes_to_base64_and_invokes_renderer(
         self,
         test_session: contract.SessionContext,
-        dummy_file_store: testing.DummyPluginFileStore,
+        dummy_file_store: testing.DummyImplantFileStore,
         dummy_renderer: testing.DummyOperationRenderer,
     ) -> None:
         """LoadModule encodes payload to base64 and invokes renderer with LOAD_MODULE opcode."""
@@ -202,7 +202,7 @@ class TestLoadModule:
     def test_load_module_send_request__renderer_returns_none__raises_invalid_operation(
         self,
         test_session: contract.SessionContext,
-        dummy_file_store: testing.DummyPluginFileStore,
+        dummy_file_store: testing.DummyImplantFileStore,
         dummy_renderer: testing.DummyOperationRenderer,
     ) -> None:
         """LoadModule raises InvalidOperation when the profile renderer returns None."""
@@ -220,7 +220,7 @@ class TestLoadModule:
     def test_load_module_send_request__renderer_returns_empty_string__raises_invalid_operation(
         self,
         test_session: contract.SessionContext,
-        dummy_file_store: testing.DummyPluginFileStore,
+        dummy_file_store: testing.DummyImplantFileStore,
         dummy_renderer: testing.DummyOperationRenderer,
     ) -> None:
         """LoadModule raises InvalidOperation when the profile renderer returns an empty string."""
@@ -239,7 +239,7 @@ class TestLoadModule:
         self,
         test_session: contract.SessionContext,
         dummy_connection: testing.DummyConnection,
-        dummy_file_store: testing.DummyPluginFileStore,
+        dummy_file_store: testing.DummyImplantFileStore,
         dummy_renderer: testing.DummyOperationRenderer,
     ) -> None:
         """LoadModule encodes rendered script data into UTF-8 bytes and writes to connection."""
@@ -279,7 +279,7 @@ class TestLoadModule:
         test_session: contract.SessionContext,
         dummy_connection: testing.DummyConnection,
         dummy_view: testing.DummyView,
-        dummy_file_store: testing.DummyPluginFileStore,
+        dummy_file_store: testing.DummyImplantFileStore,
         dummy_renderer: testing.DummyOperationRenderer,
     ) -> None:
         """Executing LoadModule via SessionContext coordinates both request transmission and response streaming."""

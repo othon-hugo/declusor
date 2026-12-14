@@ -15,7 +15,8 @@ class DummyApplication(core.Application):
 
     def __init__(
         self,
-        manager: core.PluginManager | None = None,
+        implant_manager: core.ImplantManager | None = None,
+        transport_manager: core.TransportManager | None = None,
         run_error: BaseException | None = None,
         *,
         router: contract.IRouter | None = None,
@@ -28,25 +29,26 @@ class DummyApplication(core.Application):
         """Initialize application double with injected components and error policy."""
 
         active_view = view if view is not None else DummyView()
-        mgr = manager if manager is not None else core.PluginManager()
+        i_mgr = implant_manager if implant_manager is not None else core.ImplantManager()
+        t_mgr = transport_manager if transport_manager is not None else core.TransportManager()
 
         super().__init__(
             router if router is not None else DummyRouter(),
             active_view,
-            plugin_manager=mgr,
+            implant_manager=i_mgr,
+            transport_manager=t_mgr,
             launcher_renderer=launcher_renderer if launcher_renderer is not None else core.LauncherRenderer(active_view),
             session_runner=session_runner if session_runner is not None else DummySessionRunner(),
             input_source=input_source if input_source is not None else DummyInputSource(),
             transport_listener=transport_listener if transport_listener is not None else MemoryTransportListener(),
         )
-        self.manager: core.PluginManager = mgr
         self.run_error: BaseException | None = run_error
-        self.run_calls: list[contract.PluginConfig[contract.ParsedArguments]] = []
+        self.run_calls: list[contract.SessionConfig] = []
 
-    def run(self, plugin_config: contract.PluginConfig[contract.ParsedArguments], /) -> None:
+    def run(self, session_config: contract.SessionConfig, /) -> None:
         """Simulate running the application lifecycle."""
 
-        self.run_calls.append(plugin_config)
+        self.run_calls.append(session_config)
 
         if self.run_error is not None:
             raise self.run_error

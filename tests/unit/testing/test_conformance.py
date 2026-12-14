@@ -1,4 +1,4 @@
-"""Unit tests verifying PluginConformanceTestSuite validation behavior."""
+"""Unit tests verifying ImplantConformanceTestSuite and TransportConformanceTestSuite behavior."""
 
 from pathlib import Path
 
@@ -7,34 +7,62 @@ import pytest
 from declusor import contract, testing
 
 
-class TestPluginConformanceHarness:
-    """Verify behavior of the conformance validation harness."""
+class TestImplantConformanceHarness:
+    """Verify behavior of the implant conformance validation harness."""
 
-    def test_assert_conforms_to_client_plugin_with_dummy_plugin(self) -> None:
-        """Ensure DummyPlugin satisfies all conformance invariants."""
+    def test_assert_conforms_to_implant_with_dummy_implant(self) -> None:
+        """Ensure DummyImplant satisfies all conformance invariants."""
 
-        testing.assert_conforms_to_client_plugin(testing.DummyPlugin)
+        testing.assert_conforms_to_implant(testing.DummyImplant)
 
-    def test_assert_conforms_to_client_plugin_with_tmp_path(self, tmp_path: Path) -> None:
+    def test_assert_conforms_to_implant_with_tmp_path(self, tmp_path: Path) -> None:
         """Ensure conformance validation creates stagers and validates filesystem structure."""
 
-        testing.assert_conforms_to_client_plugin(testing.DummyPlugin, tmp_path=tmp_path)
+        testing.assert_conforms_to_implant(testing.DummyImplant, tmp_path=tmp_path)
 
-    def test_rejection_of_invalid_class(self) -> None:
-        """Ensure conformance verification raises AssertionError when passed an invalid class."""
+    def test_rejection_of_invalid_implant_class(self) -> None:
+        """Ensure conformance verification raises AssertionError when passed an invalid implant class."""
 
-        class InvalidPlugin:
+        class InvalidImplant:
             pass
 
-        with pytest.raises(AssertionError, match="must subclass contract.IPluginExtension"):
-            testing.assert_conforms_to_client_plugin(InvalidPlugin)  # type: ignore[arg-type]
+        with pytest.raises(AssertionError, match="must subclass contract.IImplantExtension"):
+            testing.assert_conforms_to_implant(InvalidImplant)  # type: ignore[arg-type]
 
 
-class TestDummyPluginConformanceSuite(testing.PluginConformanceTestSuite[testing.DummyConfig]):
-    """Verify standard conformance test suite inheritance using DummyPlugin."""
+class TestTransportConformanceHarness:
+    """Verify behavior of the transport conformance validation harness."""
+
+    def test_assert_conforms_to_transport_with_dummy_transport_extension(self) -> None:
+        """Ensure DummyTransportExtension satisfies all transport conformance invariants."""
+
+        testing.assert_conforms_to_transport(testing.DummyTransportExtension)
+
+    def test_rejection_of_invalid_transport_class(self) -> None:
+        """Ensure conformance verification raises AssertionError when passed an invalid transport class."""
+
+        class InvalidTransport:
+            pass
+
+        with pytest.raises(AssertionError, match="must subclass contract.ITransportExtension"):
+            testing.assert_conforms_to_transport(InvalidTransport)  # type: ignore[arg-type]
+
+
+class TestDummyImplantConformanceSuite(testing.ImplantConformanceTestSuite[testing.DummyImplantConfig]):
+    """Verify standard implant conformance test suite inheritance using DummyImplant."""
 
     @pytest.fixture
-    def plugin_class(self) -> type[contract.IPluginExtension[testing.DummyConfig]]:
-        """Provide DummyPlugin class for conformance suite execution."""
+    def implant_class(self) -> type[contract.IImplantExtension[testing.DummyImplantConfig]]:
+        """Provide DummyImplant class for conformance suite execution."""
 
-        return testing.DummyPlugin
+        return testing.DummyImplant
+
+
+class TestDummyTransportConformanceSuite(testing.TransportConformanceTestSuite[testing.DummyTransportConfig]):
+    """Verify standard transport conformance test suite inheritance using DummyTransportExtension."""
+
+    @pytest.fixture
+    def transport_class(self) -> type[contract.ITransportExtension[testing.DummyTransportConfig]]:
+        """Provide DummyTransportExtension class for conformance suite execution."""
+
+        return testing.DummyTransportExtension

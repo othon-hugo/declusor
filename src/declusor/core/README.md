@@ -1,28 +1,26 @@
-# Core Package
+# Core Infrastructure Package
 
-The **core** package provides infrastructure services implementing domain contracts defined in the `contract` package.
+The **core** package provides Declusor's infrastructure services: the M x N application lifecycle coordinator, multi-tier implant and transport discovery registries, two-pass CLI argument parser, launcher delivery renderer, and command router.
 
 > [!NOTE]
-> Interactive terminal components (console I/O and prompt loops) live in `presentation`. Concrete client plugins live in the external `plugins/` directory and third-party packages.
+> Depends only on `config`, `util`, `contract`, and `controller` — zero imports of `declusor.transport` or concrete implant/transport packages.
 
 ## Modules
 
-| Module        | Responsibility                                                                    |
-| ------------- | --------------------------------------------------------------------------------- |
-| `application` | Base application composition root, route wiring, and session runner delegation    |
-| `launcher`    | Client launcher delivery rendering, shell wrapping, and output dispatching        |
-| `parser`      | CLI argument parsing, client registry binding, and PluginConfig resolution        |
-| `plugin`         | Dynamic plugin discovery across tiers, contract validation, and client registries |
-| `plugin_support` | Reusable plugin bases (`AssetProcessor`, `BaseOperationRenderer`, launcher checks) |
-| `router`         | Command routing, controller dispatching, and route-owned short and detailed help  |
-| `routes`      | Reusable official route registrations exported for plugin composition             |
+| Module            | Responsibility                                                                               |
+| ----------------- | -------------------------------------------------------------------------------------------- |
+| `application`     | M x N lifecycle coordinator composing `ImplantManager`, `TransportManager`, and sessions     |
+| `implant`         | `ImplantRegistry` and 4-tier `ImplantManager` discovery engine with contract validation      |
+| `implant_support` | Reusable `AssetProcessor`, `BaseOperationRenderer`, and launcher validation helpers          |
+| `launcher`        | `LauncherRenderer` delivering staged/stageless scripts to terminal, clipboard, or file       |
+| `parser`          | Two-pass `DeclusorParser` supporting dynamic implant and transport option groups             |
+| `router`          | Interactive command `Router` resolving command tokens to controller handlers                 |
+| `routes`          | Official route registrations (`OFFICIAL_ROUTES`), protected routes, and route validation     |
+| `transport`       | `TransportRegistry`, 4-tier `TransportManager`, and M x N `check_session_compatibility`      |
 
 ## Design Principles
 
-1. **Contract Compliance**: classes implement abstractions defined in `contract`.
-2. **Infrastructure Decoupling**: routing and parsing are completely decoupled from concrete client implementations.
-3. **Multi-Tier Discovery & Precedence**: `PluginManager` discovers plugins dynamically at runtime across built-ins, PEP 621 entry points, and drop-in folders.
-4. **Validation Barrier**: `PluginManager` validates plugin classes prior to registration, preventing faulty third-party code from compromising runtime stability.
-5. **Collaborator Hook Binding**: `Application.run` binds input source hooks (such as `setup_completer`), forwarding registered route mappings and the active plugin's `assets_dir`.
-
-`core.OFFICIAL_ROUTES` is an immutable mapping of the reusable built-in plugin routes. `Application` composes it with the selected plugin's `routes` mapping, where plugin values override official registrations with the same name. It then adds protected `help` and `exit` registrations and validates the complete route set before connecting it. Route names remain open-ended strings; collisions with routes already present in the injected router are rejected. An application instance may be reused for the same plugin, but changing plugins requires a new instance because routers do not remove routes.
+1. **Strict Dependency Inversion**: core operates exclusively on `IImplantExtension` and `ITransportExtension` contracts.
+2. **Validation Barriers**: malformed external implants or transports are rejected before registration.
+3. **Single Runtime Ownership**: `Application.run()` creates one `ITransportRuntime` per session and manages listener teardown deterministically.
+4. **Contextual CLI Help**: two-pass parsing discovers extension directories before registering extension option groups and handling `--help`.

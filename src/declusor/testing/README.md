@@ -1,22 +1,18 @@
-# Testing Support Package
+# Testing SDK Package
 
-The **testing** package provides reusable, fully-typed test infrastructure, doubles, and conformance suites for Declusor and plugin developers.
-
-> [!NOTE]
-> This package depends on `contract` and foundation layers to supply mock-free, deterministic test doubles and contract verification tools.
+The **testing** package provides Declusor's first-class, mock-free testing SDK: typed test doubles, factory helpers, pytest fixtures, and reusable conformance suites for both **Implants** and **Transports**.
 
 ## Modules
 
-| Module          | Responsibility                                                                       |
-| --------------- | ------------------------------------------------------------------------------------ |
-| `conformance`   | Conformance test harness and assertion suites for validating client plugin contracts |
-| `doubles`       | Deterministic, fully-typed test doubles implementing all Declusor domain contracts   |
-| `factories`     | Factory functions generating test sessions, configurations, and controller requests  |
-| `pytest_plugin` | Pytest fixture definitions providing plug-and-play typed doubles for test suites     |
+| Module          | Responsibility                                                                                |
+| --------------- | --------------------------------------------------------------------------------------------- |
+| `conformance`   | Reusable conformance suites (`ImplantConformanceTestSuite`, `TransportConformanceTestSuite`, `InteractiveShellTestSuite`) |
+| `doubles`       | Deterministic, fully-typed in-memory doubles for all domain contracts                         |
+| `factories`     | Factory builders for `SessionContext`, `ImplantConfig`, `TransportConfig`, and `SessionConfig` |
+| `pytest_plugin` | Auto-registered pytest fixtures (`dummy_implant`, `dummy_transport_extension`, etc.)          |
 
 ## Design Principles
 
-1. **Deterministic Test Doubles**: eliminates fragile, untyped `MagicMock` setups in favor of predictable, contract-compliant doubles.
-2. **Contract Conformance**: provides reusable test suites (`PluginConformanceTestSuite`) ensuring external plugins strictly satisfy host invariants.
-3. **Configured Static Typing**: fixtures, doubles, and factories are checked by the repository's Mypy strict profile, including its explicit exceptions in `pyproject.toml`.
-4. **Isolated Test State**: doubles maintain explicit reset capabilities to prevent test contamination and state leakage across runs.
+1. **Zero Dynamic Mocks**: every domain interface has a typed, deterministic test double.
+2. **Symmetric Conformance Verification**: external implant and transport packages verify contract compliance with a single fixture class.
+3. **Optional Runtime Loading**: `declusor.testing` is lazily loaded from `declusor.__init__`, keeping production installations free of `pytest`.

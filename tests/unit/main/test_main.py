@@ -22,13 +22,17 @@ def _build_in_memory_dependencies(
 ]:
     """Build deterministic in-memory RuntimeDependencies for main.run()."""
 
-    testing.DummyPlugin.reset()
+    testing.DummyImplant.reset()
+    testing.DummyTransportExtension.reset()
     dummy_conn = testing.DummyConnection()
-    dummy_runtime = testing.DummyPluginRuntime(connection_to_return=dummy_conn)
-    testing.DummyPlugin.runtime_instance = dummy_runtime
+    dummy_runtime = testing.DummyImplantRuntime(connection_to_return=dummy_conn)
+    testing.DummyImplant.runtime_instance = dummy_runtime
 
-    manager = core.PluginManager()
-    manager.register(testing.DummyPlugin)
+    implant_manager = core.ImplantManager()
+    implant_manager.register(testing.DummyImplant)
+
+    transport_manager = core.TransportManager()
+    transport_manager.register(testing.DummyTransportExtension)
 
     view = testing.DummyView()
     runner = testing.DummySessionRunner(run_error=run_error)
@@ -39,7 +43,8 @@ def _build_in_memory_dependencies(
     _ = listener.create_client()
 
     deps = main.RuntimeDependencies(
-        plugin_manager=manager,
+        implant_manager=implant_manager,
+        transport_manager=transport_manager,
         transport_listener=listener,
         launcher_renderer=renderer,
         router=router,
@@ -59,7 +64,8 @@ class TestRuntimeDependencies:
 
         deps = main.RuntimeDependencies()
 
-        assert deps.plugin_manager is None
+        assert deps.implant_manager is None
+        assert deps.transport_manager is None
         assert deps.transport_listener is None
         assert deps.launcher_renderer is None
         assert deps.router is None
@@ -112,7 +118,7 @@ class TestRunDispatch:
         assert len(runner.run_calls) == 1
 
     def test_main__with_comprehensive_cli_options__executes_cleanly(self) -> None:
-        """main parses timeout, transport-layer, and launcher-output flags without error."""
+        """main parses timeout, implant, transport, and launcher-output flags without error."""
 
         deps, runner, _, _, _ = _build_in_memory_dependencies()
 
@@ -120,14 +126,14 @@ class TestRunDispatch:
             [
                 "127.0.0.1",
                 "9000",
-                "-p",
-                testing.DummyPlugin.name,
+                "-i",
+                testing.DummyImplant.name,
+                "-T",
+                testing.DummyTransportExtension.name,
                 "-m",
                 "cli",
                 "-t",
                 "12.5",
-                "-L",
-                "xor",
                 "--launcher-output",
                 "silent",
             ],
@@ -313,7 +319,7 @@ class TestRunAgentOrchestration:
         err_stream = io.StringIO()
 
         exit_code = main.run(
-            ["127.0.0.1", "9000", "-p", testing.DummyPlugin.name],
+            ["127.0.0.1", "9000", "-i", testing.DummyImplant.name, "-T", testing.DummyTransportExtension.name],
             dependencies=deps,
             stderr=err_stream,
         )

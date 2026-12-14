@@ -1,4 +1,4 @@
-"""CLI entrypoint configuring argument parser, plugin manager, and runtime bootstrap."""
+"""CLI entrypoint configuring argument parser, implant/transport managers, and runtime bootstrap."""
 
 import contextlib
 import dataclasses
@@ -6,7 +6,7 @@ import sys
 from collections.abc import Sequence
 from typing import TextIO
 
-from declusor import app, config, contract, core, presentation, transport
+from declusor import app, config, contract, core, presentation
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -17,11 +17,14 @@ class RuntimeDependencies:
     inside the selected execution mode runner.
     """
 
-    plugin_manager: core.PluginManager | None = None
-    """Pre-configured plugin manager instance."""
+    implant_manager: core.ImplantManager | None = None
+    """Pre-configured implant manager instance."""
+
+    transport_manager: core.TransportManager | None = None
+    """Pre-configured transport manager instance."""
 
     transport_listener: contract.ITransportListener | None = None
-    """Listener accepting incoming client transport connections."""
+    """Optional listener override accepting incoming client transport connections."""
 
     launcher_renderer: core.LauncherRenderer | None = None
     """Renderer responsible for delivering client launchers."""
@@ -48,9 +51,9 @@ def run(
 ) -> config.ExitCode:
     """Main application composition root and entry point.
 
-    Discovers plugins, parses command-line arguments via DeclusorParser,
-    delegates execution to the configured mode runner, and maps exceptions
-    to deterministic process exit codes (0, 1, 2).
+    Discovers implants and transports, parses command-line arguments via
+    ``DeclusorParser``, delegates execution to the configured mode runner, and
+    maps exceptions to deterministic process exit codes (0, 1, 2).
 
     Args:
         argv: Optional command-line argument list. Defaults to ``sys.argv[1:]``.
@@ -90,25 +93,27 @@ def _dispatch_mode(
     error_stream: TextIO,
     /,
 ) -> config.ExitCode:
-    """Discover plugins, parse CLI arguments, and dispatch to the selected execution mode."""
+    """Discover implants and transports, parse CLI arguments, and dispatch to the execution mode."""
 
-    plugin_manager = deps.plugin_manager if deps.plugin_manager is not None else core.PluginManager().discover()
+    implant_manager = deps.implant_manager if deps.implant_manager is not None else core.ImplantManager().discover()
+    transport_manager = deps.transport_manager if deps.transport_manager is not None else core.TransportManager().discover()
 
     parser = core.DeclusorParser(config.PROJECT_NAME, config.PROJECT_DESCRIPTION)
-    plugin_config = parser.parse(plugin_manager, args)
+    session_config = parser.parse(implant_manager, transport_manager, args)
 
-    match plugin_config.mode:
+    match session_config.implant.mode:
         case config.ExecutionMode.CLI:
-            _run_cli(plugin_config, plugin_manager, deps)
+            _run_cli(session_config, implant_manager, transport_manager, deps)
             return config.ExitCode.SUCCESS
         case _:
-            print(f"Execution mode {plugin_config.mode.value!r} is not supported.", file=error_stream)
+            print(f"Execution mode {session_config.implant.mode.value!r} is not supported.", file=error_stream)
             return config.ExitCode.FAILURE
 
 
 def _run_cli(
-    plugin_config: contract.PluginConfig[contract.ParsedArguments],
-    plugin_manager: core.PluginManager,
+    session_config: contract.SessionConfig,
+    implant_manager: core.ImplantManager,
+    transport_manager: core.TransportManager,
     deps: RuntimeDependencies,
     /,
 ) -> None:
@@ -119,35 +124,19 @@ def _run_cli(
     launcher_renderer = deps.launcher_renderer if deps.launcher_renderer is not None else core.LauncherRenderer(view)
     session_runner = deps.session_runner if deps.session_runner is not None else presentation.PromptLoop(config.PROJECT_NAME)
     input_source = deps.input_source if deps.input_source is not None else presentation.TerminalInputSource()
-    transport_listener = (
-        deps.transport_listener
-        if deps.transport_listener is not None
-        else transport.TcpListener(
-            plugin_config.host,
-            plugin_config.port,
-        )
+
+    terminal_app = app.create_terminal_application(
+        implant_manager=implant_manager,
+        transport_manager=transport_manager,
+        transport_listener=deps.transport_listener,
+        launcher_renderer=launcher_renderer,
+        router=router,
+        view=view,
+        input_source=input_source,
+        session_runner=session_runner,
     )
 
-    owns_listener = deps.transport_listener is None
-
-    try:
-        terminal_app = app.create_terminal_application(
-            plugin_manager=plugin_manager,
-            transport_listener=transport_listener,
-            launcher_renderer=launcher_renderer,
-            router=router,
-            view=view,
-            input_source=input_source,
-            session_runner=session_runner,
-        )
-
-        terminal_app.run(plugin_config)
-    except BaseException:
-        if owns_listener:
-            with contextlib.suppress(Exception):
-                transport_listener.close()
-
-        raise
+    terminal_app.run(session_config)
 
 
 def _map_system_exit(error: SystemExit, error_stream: TextIO, /) -> config.ExitCode:

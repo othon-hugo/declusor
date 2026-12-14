@@ -7,22 +7,22 @@ import pytest
 from declusor import config
 
 
-class TestDeclusorPluginsEnum:
-    """Tests for DeclusorPlugins enumeration."""
+class TestDeclusorImplantsEnum:
+    """Tests for DeclusorImplants enumeration."""
 
-    def test_declusor_plugins__members__match_expected_string_values(self) -> None:
-        """Verify DeclusorPlugins members map to their registered string identifiers."""
+    def test_declusor_implants__members__match_expected_string_values(self) -> None:
+        """Verify DeclusorImplants members map to their registered string identifiers."""
 
-        assert config.DeclusorPlugins.SHELL_SOCKET.value == "shell_socket"
-        assert config.DeclusorPlugins.PY_SOCKET.value == "py_socket"
-        assert len(config.DeclusorPlugins) == 2
+        assert config.DeclusorImplants.SHELL_SOCKET.value == "shell_socket"
+        assert config.DeclusorImplants.PY_SOCKET.value == "py_socket"
+        assert len(config.DeclusorImplants) == 2
 
-    def test_declusor_plugins__subclass__is_str_enum(self) -> None:
-        """Verify DeclusorPlugins is a StrEnum that behaves as a string."""
+    def test_declusor_implants__subclass__is_str_enum(self) -> None:
+        """Verify DeclusorImplants is a StrEnum that behaves as a string."""
 
-        assert issubclass(config.DeclusorPlugins, StrEnum)
-        assert isinstance(config.DeclusorPlugins.SHELL_SOCKET, str)
-        assert config.DeclusorPlugins.SHELL_SOCKET.value == "shell_socket"
+        assert issubclass(config.DeclusorImplants, StrEnum)
+        assert isinstance(config.DeclusorImplants.SHELL_SOCKET, str)
+        assert config.DeclusorImplants.SHELL_SOCKET.value == "shell_socket"
 
 
 class TestLauncherOutputModeEnum:
@@ -281,18 +281,21 @@ class TestRouteCompletionModeEnum:
         assert issubclass(config.RouteCompletionMode, StrEnum)
 
 
-class TestTransportLayerEnum:
-    """Tests for TransportLayer enumeration."""
+class TestDeclusorTransportsEnum:
+    """Tests for DeclusorTransports and TargetRuntime enumerations."""
 
-    def test_transport_layer__members__match_expected_string_values(self) -> None:
-        """Verify TransportLayer members map to recognized transport layer names."""
+    def test_declusor_transports__members__match_expected_string_values(self) -> None:
+        """Verify DeclusorTransports members map to recognized built-in transport names."""
 
-        assert config.TransportLayer.TCP.value == "tcp"
-        assert config.TransportLayer.XOR.value == "xor"
-        assert config.TransportLayer.HMAC.value == "hmac"
-        assert len(config.TransportLayer) == 3
+        assert config.DeclusorTransports.TCP.value == "tcp"
+        assert config.DeclusorTransports.XOR.value == "xor"
+        assert config.DeclusorTransports.HMAC.value == "hmac"
+        assert len(config.DeclusorTransports) == 3
 
-    def test_transport_layer__subclass__is_str_enum(self) -> None:
-        """Verify TransportLayer is a StrEnum."""
+    def test_declusor_transports__subclass__is_str_enum(self) -> None:
+        """Verify DeclusorTransports and TargetRuntime are StrEnums."""
 
-        assert issubclass(config.TransportLayer, StrEnum)
+        assert issubclass(config.DeclusorTransports, StrEnum)
+        assert issubclass(config.TargetRuntime, StrEnum)
+        assert config.TargetRuntime.PYTHON.value == "python"
+        assert config.TargetRuntime.POSIX_SH.value == "posix_sh"

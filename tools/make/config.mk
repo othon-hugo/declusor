@@ -10,7 +10,8 @@ CI_VENV          ?= .ci-venv
 RELEASE_DIR      ?= release-assets
 RELEASE_TAG      ?=
 TARGET           ?= declusor
-PLUGIN           ?=
+IMPLANT          ?=
+TRANSPORT        ?=
 CONTAINER_ENGINE ?= podman
 
 ifneq ($(strip $(UV)),)
@@ -30,28 +31,42 @@ MDLINT_EXEC     := PYTHONPATH=tools/scripts $(EXEC)python -m mdlint
 # =============================================================================
 # Project Paths
 # =============================================================================
-PLUGIN_DIRS      := $(patsubst %/pyproject.toml,%,$(wildcard plugins/*/pyproject.toml))
-PLUGIN_TEST_DIRS := $(wildcard plugins/*/tests)
-UNIT_TEST_DIRS   := $(sort $(filter-out %/__pycache__,$(patsubst %/,%,$(wildcard tests/unit/*/))))
+IMPLANT_DIRS       := $(patsubst %/pyproject.toml,%,$(wildcard implants/*/pyproject.toml))
+IMPLANT_TEST_DIRS  := $(wildcard implants/*/tests)
+TRANSPORT_DIRS     := $(patsubst %/pyproject.toml,%,$(wildcard transports/*/pyproject.toml))
+TRANSPORT_TEST_DIRS := $(wildcard transports/*/tests)
+UNIT_TEST_DIRS     := $(sort $(filter-out %/__pycache__,$(patsubst %/,%,$(wildcard tests/unit/*/))))
 
-ifneq ($(strip $(PLUGIN)),)
-    ifeq ($(filter plugins/$(PLUGIN),$(PLUGIN_DIRS)),)
-        $(error Unknown PLUGIN='$(PLUGIN)'; available plugins: $(notdir $(PLUGIN_DIRS)))
+ifneq ($(strip $(IMPLANT)),)
+    ifeq ($(filter implants/$(IMPLANT),$(IMPLANT_DIRS)),)
+        $(error Unknown IMPLANT='$(IMPLANT)'; available implants: $(notdir $(IMPLANT_DIRS)))
     endif
-    ifneq ($(filter declusor all,$(TARGET)),)
-        $(error PLUGIN is only valid with TARGET=plugins or TARGET=plugin-assets)
+    ifneq ($(filter declusor transports all,$(TARGET)),)
+        $(error IMPLANT is only valid with TARGET=implants or TARGET=implant-assets)
+    endif
+endif
+
+ifneq ($(strip $(TRANSPORT)),)
+    ifeq ($(filter transports/$(TRANSPORT),$(TRANSPORT_DIRS)),)
+        $(error Unknown TRANSPORT='$(TRANSPORT)'; available transports: $(notdir $(TRANSPORT_DIRS)))
+    endif
+    ifneq ($(filter declusor implants implant-assets all,$(TARGET)),)
+        $(error TRANSPORT is only valid with TARGET=transports)
     endif
 endif
 
 ifeq ($(TARGET),declusor)
     TARGET_PATH := .
     TEST_PATH := tests
-else ifeq ($(TARGET),plugins)
-    TARGET_PATH := $(if $(PLUGIN),plugins/$(PLUGIN),plugins)
-    TEST_PATH := $(if $(PLUGIN),plugins/$(PLUGIN)/tests,plugins)
-else ifeq ($(TARGET),plugin-assets)
-    ASSET_PATH := $(if $(PLUGIN),plugins/$(PLUGIN)/assets,plugins)
+else ifeq ($(TARGET),implants)
+    TARGET_PATH := $(if $(IMPLANT),implants/$(IMPLANT),implants)
+    TEST_PATH := $(if $(IMPLANT),implants/$(IMPLANT)/tests,implants)
+else ifeq ($(TARGET),implant-assets)
+    ASSET_PATH := $(if $(IMPLANT),implants/$(IMPLANT)/assets,implants)
+else ifeq ($(TARGET),transports)
+    TARGET_PATH := $(if $(TRANSPORT),transports/$(TRANSPORT),transports)
+    TEST_PATH := $(if $(TRANSPORT),transports/$(TRANSPORT)/tests,transports)
 else ifeq ($(TARGET),all)
 else
-    $(error Invalid TARGET='$(TARGET)'; use TARGET=declusor, plugins, plugin-assets, or all)
+    $(error Invalid TARGET='$(TARGET)'; use TARGET=declusor, implants, implant-assets, transports, or all)
 endif

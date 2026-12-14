@@ -1,7 +1,9 @@
-"""Reusable conformance test suite verifying plugin contract implementations."""
+"""Reusable conformance test suites verifying implant and transport contract implementations."""
 
+import ast
 import dataclasses
 import inspect
+import shlex
 import threading
 from abc import ABC, abstractmethod
 from collections.abc import Mapping, Sequence
@@ -13,102 +15,103 @@ from declusor import command, config, contract, controller, util
 from declusor.testing import doubles
 
 
-def assert_conforms_to_client_plugin[T: contract.ParsedArguments](
-    plugin_cls: type[contract.IPluginExtension[T]],
+def assert_conforms_to_implant[T: contract.ParsedArguments](
+    implant_cls: type[contract.IImplantExtension[T]],
     *,
     sample_options: Mapping[str, object] | None = None,
     tmp_path: Path | None = None,
 ) -> None:
-    """Verify that a class satisfies the structural and behavioral invariants of IPluginExtension.
+    """Verify that a class satisfies the structural and behavioral invariants of IImplantExtension.
 
     Args:
-        plugin_cls: The plugin class to test.
+        implant_cls: The implant class to test.
         sample_options: Optional custom CLI option mapping.
         tmp_path: Optional temporary directory for asset file validation.
     """
 
-    assert inspect.isclass(plugin_cls), f"{plugin_cls!r} must be a class."
-    assert issubclass(plugin_cls, contract.IPluginExtension), f"{plugin_cls!r} must subclass contract.IPluginExtension."
+    assert inspect.isclass(implant_cls), f"{implant_cls!r} must be a class."
+    assert issubclass(implant_cls, contract.IImplantExtension), f"{implant_cls!r} must subclass contract.IImplantExtension."
 
     # Invariant 1: Metadata presence
+    assert isinstance(implant_cls.name, str) and implant_cls.name.strip(), "implant.name must be a non-empty string."
+    assert isinstance(implant_cls.description, str), "implant.description must be a string."
+    assert isinstance(implant_cls.version, str), "implant.version must be a string."
+    assert isinstance(implant_cls.target_runtime, str) and implant_cls.target_runtime.strip(), "implant.target_runtime must be a non-empty string."
+    assert implant_cls.options_type is not None, "implant.options_type must be defined."
+    assert isinstance(implant_cls.routes, Mapping), "implant.routes must be a mapping."
+    assert isinstance(implant_cls.supported_launcher_kinds, frozenset), "implant.supported_launcher_kinds must be a frozenset."
+    assert len(implant_cls.supported_launcher_kinds) > 0, "implant.supported_launcher_kinds cannot be empty."
 
-    assert isinstance(plugin_cls.name, str) and plugin_cls.name.strip(), "plugin.name must be a non-empty string."
-    assert isinstance(plugin_cls.description, str), "plugin.description must be a string."
-    assert isinstance(plugin_cls.version, str), "plugin.version must be a string."
-    assert plugin_cls.options_type is not None, "plugin.options_type must be defined."
-    assert isinstance(plugin_cls.routes, Mapping), "plugin.routes must be a mapping."
-    assert isinstance(plugin_cls.supported_launcher_kinds, frozenset), "plugin.supported_launcher_kinds must be a frozenset."
-    assert len(plugin_cls.supported_launcher_kinds) > 0, "plugin.supported_launcher_kinds cannot be empty."
-
-    for kind in plugin_cls.supported_launcher_kinds:
+    for kind in implant_cls.supported_launcher_kinds:
         assert isinstance(kind, config.LauncherKind), f"Invalid launcher kind in supported_launcher_kinds: {kind!r}."
+
+    if implant_cls.supported_transports is not None:
+        assert isinstance(implant_cls.supported_transports, frozenset), "implant.supported_transports must be None or a frozenset."
+        for transport_name in implant_cls.supported_transports:
+            assert isinstance(transport_name, str) and transport_name.strip(), f"Invalid transport name in supported_transports: {transport_name!r}."
 
     normalized_routes: set[str] = set()
 
-    for route, registration in plugin_cls.routes.items():
-        assert isinstance(route, str) and route.strip(), "plugin.routes must use non-empty string names."
+    for route, registration in implant_cls.routes.items():
+        assert isinstance(route, str) and route.strip(), "implant.routes must use non-empty string names."
 
         normalized_route = route.strip()
 
-        assert normalized_route not in {"help", "exit"}, f"plugin.routes cannot override protected route {normalized_route!r}."
-        assert normalized_route not in normalized_routes, f"plugin.routes contains duplicate normalized route {normalized_route!r}."
-        assert isinstance(registration, contract.RouteRegistration), f"plugin.routes[{normalized_route!r}] must be RouteRegistration."
+        assert normalized_route not in {"help", "exit"}, f"implant.routes cannot override protected route {normalized_route!r}."
+        assert normalized_route not in normalized_routes, f"implant.routes contains duplicate normalized route {normalized_route!r}."
+        assert isinstance(registration, contract.RouteRegistration), f"implant.routes[{normalized_route!r}] must be RouteRegistration."
 
         normalized_routes.add(normalized_route)
 
     # Invariant 2: Parser configuration
-
     parser = util.Parser(prog="test")
-    plugin_cls.configure_parser(parser)
+    implant_cls.configure_parser(parser)
 
     # Invariant 3: Config construction via extract_options and build_config
-
-    options = plugin_cls.extract_options(sample_options or {})
+    options = implant_cls.extract_options(sample_options or {})
 
     if tmp_path is not None:
-        filesystem = contract.PluginFilesystem.from_root(tmp_path)
+        filesystem = contract.ImplantFilesystem.from_root(tmp_path)
         filesystem.launchers.mkdir(parents=True, exist_ok=True)
         filesystem.libraries.mkdir(parents=True, exist_ok=True)
         filesystem.modules.mkdir(parents=True, exist_ok=True)
 
         for ext in (".py", ".sh", ".bash", ".ps1", ".bat", ""):
-            (filesystem.launchers / f"{plugin_cls.name}_client{ext}").write_text("# client")
-            (filesystem.launchers / f"{plugin_cls.name}_stager{ext}").write_text("# stager")
-            (filesystem.launchers / f"{plugin_cls.name}{ext}").write_text("# client")
+            (filesystem.launchers / f"{implant_cls.name}_client{ext}").write_text("# client")
+            (filesystem.launchers / f"{implant_cls.name}_stager{ext}").write_text("# stager")
+            (filesystem.launchers / f"{implant_cls.name}{ext}").write_text("# client")
 
-        plugin_config = plugin_cls.build_config("127.0.0.1", 9000, options, filesystem=filesystem)
+        implant_config = implant_cls.build_config("127.0.0.1", 9000, options, filesystem=filesystem)
     else:
-        plugin_config = plugin_cls.build_config("127.0.0.1", 9000, options)
+        implant_config = implant_cls.build_config("127.0.0.1", 9000, options)
 
-    assert isinstance(plugin_config, contract.PluginConfig), f"build_config must return PluginConfig, got {type(plugin_config)}."
-    assert plugin_config.kind == plugin_cls.name, f"plugin_config.kind ({plugin_config.kind}) must match plugin.name ({plugin_cls.name})."
-    assert plugin_config.host == "127.0.0.1"
-    assert plugin_config.port == 9000
-    assert plugin_config.options_type == plugin_cls.options_type
+    assert isinstance(implant_config, contract.ImplantConfig), f"build_config must return ImplantConfig, got {type(implant_config)}."
+    assert implant_config.kind == implant_cls.name, f"implant_config.kind ({implant_config.kind}) must match implant.name ({implant_cls.name})."
+    assert implant_config.host == "127.0.0.1"
+    assert implant_config.port == 9000
+    assert implant_config.options_type == implant_cls.options_type
 
     # Invariant 4: Validation
+    implant_cls.validate(implant_config)
 
-    plugin_cls.validate(plugin_config)
+    # Invariant 5: Runtime creation & shell-safe launcher delivery
+    for kind in implant_cls.supported_launcher_kinds:
+        kind_config = dataclasses.replace(implant_config, launcher_kind=kind)
+        implant_cls.validate(kind_config)
+        kind_runtime = implant_cls.build_runtime(kind_config)
 
-    # Invariant 5: Runtime creation
-
-    for kind in plugin_cls.supported_launcher_kinds:
-        kind_config = dataclasses.replace(plugin_config, launcher_kind=kind)
-        plugin_cls.validate(kind_config)
-        kind_runtime = plugin_cls.build_runtime(kind_config)
-
-        assert isinstance(kind_runtime, contract.IPluginRuntime), f"build_runtime must return IPluginRuntime, got {type(kind_runtime)}."
+        assert isinstance(kind_runtime, contract.IImplantRuntime), f"build_runtime must return IImplantRuntime, got {type(kind_runtime)}."
         assert isinstance(kind_runtime.launcher, contract.LauncherDelivery), "runtime.launcher must return a LauncherDelivery instance."
         assert kind_runtime.launcher.kind == kind, f"runtime.launcher.kind ({kind_runtime.launcher.kind}) must match requested kind ({kind})."
+        assert shlex.split(kind_runtime.launcher.wrapped_text), "runtime.launcher.wrapped_text must be shell-tokenizable."
 
-    runtime = plugin_cls.build_runtime(plugin_config)
+    runtime = implant_cls.build_runtime(implant_config)
 
-    assert isinstance(runtime, contract.IPluginRuntime), f"build_runtime must return IPluginRuntime, got {type(runtime)}."
+    assert isinstance(runtime, contract.IImplantRuntime), f"build_runtime must return IImplantRuntime, got {type(runtime)}."
     assert isinstance(runtime.launcher, contract.LauncherDelivery), "runtime.launcher must return a LauncherDelivery instance."
-    assert isinstance(runtime.processor, contract.IPluginProcessor), "runtime.processor must implement IPluginProcessor."
+    assert isinstance(runtime.processor, contract.IImplantProcessor), "runtime.processor must implement IImplantProcessor."
 
     all_libraries = runtime.processor.load_all_libraries()
-
     assert isinstance(all_libraries, Mapping), "runtime.processor.load_all_libraries() must return a Mapping."
 
     # Invariant 6: Connection instantiation and behavioral lifecycle
@@ -118,7 +121,6 @@ def assert_conforms_to_client_plugin[T: contract.ParsedArguments](
     assert isinstance(connection, contract.IConnection), f"create_connection must return IConnection, got {type(connection)}."
 
     initial_state = connection.state
-
     assert initial_state in (contract.ConnectionState.CREATED, contract.ConnectionState.CONNECTED), (
         f"Initial state must be CREATED or CONNECTED, got {initial_state}."
     )
@@ -148,93 +150,212 @@ def assert_conforms_to_client_plugin[T: contract.ParsedArguments](
         connection.handshake()
 
 
-class PluginConformanceTestSuite[T: contract.ParsedArguments]:
-    """Base pytest test suite for verifying full contract conformance of a client plugin.
+def assert_conforms_to_transport[T: contract.ParsedArguments](
+    transport_cls: type[contract.ITransportExtension[T]],
+    *,
+    sample_options: Mapping[str, object] | None = None,
+) -> None:
+    """Verify that a class satisfies the structural and behavioral invariants of ITransportExtension.
 
-    Plugin authors can simply subclass this in their test suite and define the
-    ``plugin_class`` fixture.
-
-    Example::
-
-        class TestMyPluginConformance(PluginConformanceTestSuite[MyConfig]):
-            @pytest.fixture
-            def plugin_class(self) -> type[contract.IPluginExtension[MyConfig]]:
-                return MyPlugin
+    Args:
+        transport_cls: The transport extension class to test.
+        sample_options: Optional custom CLI option mapping.
     """
 
+    assert inspect.isclass(transport_cls), f"{transport_cls!r} must be a class."
+    assert issubclass(transport_cls, contract.ITransportExtension), f"{transport_cls!r} must subclass contract.ITransportExtension."
+
+    # Invariant 1: Metadata presence
+    assert isinstance(transport_cls.name, str) and transport_cls.name.strip(), "transport.name must be a non-empty string."
+    assert isinstance(transport_cls.description, str), "transport.description must be a string."
+    assert isinstance(transport_cls.version, str), "transport.version must be a string."
+    assert transport_cls.options_type is not None, "transport.options_type must be defined."
+    assert isinstance(transport_cls.supported_target_runtimes, frozenset), "transport.supported_target_runtimes must be a frozenset."
+    assert len(transport_cls.supported_target_runtimes) > 0, "transport.supported_target_runtimes cannot be empty."
+
+    for target_runtime in transport_cls.supported_target_runtimes:
+        assert isinstance(target_runtime, str) and target_runtime.strip(), f"Invalid target runtime in supported_target_runtimes: {target_runtime!r}."
+
+    # Invariant 2: Parser configuration
+    parser = util.Parser(prog="test")
+    transport_cls.configure_parser(parser)
+
+    # Invariant 3: Config construction via extract_options and build_config
+    options = transport_cls.extract_options(sample_options or {})
+    transport_config = transport_cls.build_config("127.0.0.1", 0, options)
+
+    assert isinstance(transport_config, contract.TransportConfig), f"build_config must return TransportConfig, got {type(transport_config)}."
+    assert transport_config.kind == transport_cls.name
+    assert transport_config.host == "127.0.0.1"
+    assert transport_config.port == 0
+    assert transport_config.options_type == transport_cls.options_type
+
+    # Invariant 4: Validation
+    transport_cls.validate(transport_config)
+
+    # Invariant 5: Runtime creation, listener lifecycle, and transport wrapping
+    runtime = transport_cls.build_runtime(transport_config)
+    assert isinstance(runtime, contract.ITransportRuntime), f"build_runtime must return ITransportRuntime, got {type(runtime)}."
+
+    listener = runtime.create_listener()
+    assert isinstance(listener, contract.ITransportListener), f"create_listener must return ITransportListener, got {type(listener)}."
+    assert isinstance(listener.local_endpoint, str) and listener.local_endpoint.strip()
+    listener.close()
+    listener.close()
+
+    dummy_base = doubles.DummyTransport()
+    wrapped = runtime.wrap_transport(dummy_base)
+    assert isinstance(wrapped, contract.ITransport), f"wrap_transport must return ITransport, got {type(wrapped)}."
+    wrapped.close()
+    assert wrapped.is_closed
+    wrapped.close()
+
+    with pytest.raises(TypeError):
+        runtime.wrap_transport(None)  # type: ignore[arg-type]
+
+    # Invariant 6: Target-side client connector generation & syntax checks
+    for target_runtime in transport_cls.supported_target_runtimes:
+        connector = runtime.render_client_connector(target_runtime)
+        assert isinstance(connector, str) and connector.strip(), f"render_client_connector({target_runtime!r}) must return a non-empty string."
+        if target_runtime == config.TargetRuntime.PYTHON.value:
+            ast.parse(connector, filename=f"<{transport_cls.name}-python-connector>", feature_version=(3, 6))
+            assert "def _connect" in connector, "Python transport connector must define '_connect()'."
+
+    with pytest.raises(config.TransportError):
+        runtime.render_client_connector("__unsupported_target_runtime__")
+
+
+class ImplantConformanceTestSuite[T: contract.ParsedArguments]:
+    """Base pytest test suite for verifying full contract conformance of a client implant."""
+
     @pytest.fixture
-    def plugin_class(self) -> type[contract.IPluginExtension[T]]:
-        """Subclasses must override this to provide the plugin class under test."""
+    def implant_class(self) -> type[contract.IImplantExtension[T]]:
+        """Subclasses must override this to provide the implant class under test."""
 
         raise NotImplementedError
 
     @pytest.fixture
     def sample_options(self) -> Mapping[str, object]:
-        """Optional custom option mapping for the plugin."""
+        """Optional custom option mapping for the implant."""
 
         return {}
 
-    def test_plugin_metadata(self, plugin_class: type[contract.IPluginExtension[T]]) -> None:
-        """Verify plugin defines valid name, description, and version."""
+    def test_implant_metadata(self, implant_class: type[contract.IImplantExtension[T]]) -> None:
+        """Verify implant defines valid name, description, version, and target_runtime."""
 
-        assert isinstance(plugin_class.name, str) and plugin_class.name.strip()
-        assert isinstance(plugin_class.description, str)
-        assert isinstance(plugin_class.version, str)
-        assert plugin_class.options_type is not None
-        assert isinstance(plugin_class.routes, Mapping)
-        assert isinstance(plugin_class.supported_launcher_kinds, frozenset)
-        assert len(plugin_class.supported_launcher_kinds) > 0
+        assert isinstance(implant_class.name, str) and implant_class.name.strip()
+        assert isinstance(implant_class.description, str)
+        assert isinstance(implant_class.version, str)
+        assert isinstance(implant_class.target_runtime, str) and implant_class.target_runtime.strip()
+        assert implant_class.options_type is not None
+        assert isinstance(implant_class.routes, Mapping)
+        assert isinstance(implant_class.supported_launcher_kinds, frozenset)
+        assert len(implant_class.supported_launcher_kinds) > 0
 
-    def test_configure_parser_callable(self, plugin_class: type[contract.IPluginExtension[T]]) -> None:
+    def test_configure_parser_callable(self, implant_class: type[contract.IImplantExtension[T]]) -> None:
         """Verify configure_parser accepts a Parser without error."""
 
         parser = util.Parser(prog="conformance")
-        plugin_class.configure_parser(parser)
+        implant_class.configure_parser(parser)
 
     def test_build_config_contract(
         self,
-        plugin_class: type[contract.IPluginExtension[T]],
+        implant_class: type[contract.IImplantExtension[T]],
         sample_options: Mapping[str, object],
         tmp_path: Path,
     ) -> None:
-        """Verify build_config returns an immutable PluginConfig instance matching the plugin."""
+        """Verify build_config returns an immutable ImplantConfig instance matching the implant."""
 
-        filesystem = contract.PluginFilesystem.from_root(tmp_path)
-        options = plugin_class.extract_options(sample_options)
-        plugin_config = plugin_class.build_config("10.0.0.1", 4444, options, filesystem=filesystem)
+        filesystem = contract.ImplantFilesystem.from_root(tmp_path)
+        options = implant_class.extract_options(sample_options)
+        implant_config = implant_class.build_config("10.0.0.1", 4444, options, filesystem=filesystem)
 
-        assert isinstance(plugin_config, contract.PluginConfig)
-        assert plugin_config.kind == plugin_class.name
-        assert plugin_config.host == "10.0.0.1"
-        assert plugin_config.port == 4444
+        assert isinstance(implant_config, contract.ImplantConfig)
+        assert implant_config.kind == implant_class.name
+        assert implant_config.host == "10.0.0.1"
+        assert implant_config.port == 4444
 
     def test_full_conformance(
         self,
-        plugin_class: type[contract.IPluginExtension[T]],
+        implant_class: type[contract.IImplantExtension[T]],
         sample_options: Mapping[str, object],
         tmp_path: Path,
     ) -> None:
-        """Run full contract invariant suite."""
+        """Run full implant contract invariant suite."""
 
-        assert_conforms_to_client_plugin(
-            plugin_class,
+        assert_conforms_to_implant(
+            implant_class,
             sample_options=sample_options,
             tmp_path=tmp_path,
         )
 
 
-class InteractiveShellTestSuite[TConnection: contract.IConnection, TProcessor: contract.IPluginProcessor](ABC):
-    """Base conformance test suite verifying interactive remote shell support in client plugins.
+class TransportConformanceTestSuite[T: contract.ParsedArguments]:
+    """Base pytest test suite for verifying full contract conformance of a wire transport."""
 
-    Client plugins supporting interactive shell operations can inherit from this suite
-    to verify bidirectional terminal streaming, prompt loop integration, cooperative
-    cancellation on KeyboardInterrupt, and network disconnect handling without delimiter leaks.
-    """
+    @pytest.fixture
+    def transport_class(self) -> type[contract.ITransportExtension[T]]:
+        """Subclasses must override this to provide the transport extension class under test."""
+
+        raise NotImplementedError
+
+    @pytest.fixture
+    def sample_options(self) -> Mapping[str, object]:
+        """Optional custom option mapping for the transport."""
+
+        return {}
+
+    def test_transport_metadata(self, transport_class: type[contract.ITransportExtension[T]]) -> None:
+        """Verify transport defines valid name, description, version, and supported_target_runtimes."""
+
+        assert isinstance(transport_class.name, str) and transport_class.name.strip()
+        assert isinstance(transport_class.description, str)
+        assert isinstance(transport_class.version, str)
+        assert transport_class.options_type is not None
+        assert isinstance(transport_class.supported_target_runtimes, frozenset)
+        assert len(transport_class.supported_target_runtimes) > 0
+
+    def test_configure_parser_callable(self, transport_class: type[contract.ITransportExtension[T]]) -> None:
+        """Verify configure_parser accepts a Parser without error."""
+
+        parser = util.Parser(prog="conformance")
+        transport_class.configure_parser(parser)
+
+    def test_build_config_contract(
+        self,
+        transport_class: type[contract.ITransportExtension[T]],
+        sample_options: Mapping[str, object],
+    ) -> None:
+        """Verify build_config returns an immutable TransportConfig matching the transport."""
+
+        options = transport_class.extract_options(sample_options)
+        transport_config = transport_class.build_config("127.0.0.1", 0, options)
+
+        assert isinstance(transport_config, contract.TransportConfig)
+        assert transport_config.kind == transport_class.name
+        assert transport_config.host == "127.0.0.1"
+        assert transport_config.port == 0
+
+    def test_full_conformance(
+        self,
+        transport_class: type[contract.ITransportExtension[T]],
+        sample_options: Mapping[str, object],
+    ) -> None:
+        """Run full transport contract invariant suite."""
+
+        assert_conforms_to_transport(
+            transport_class,
+            sample_options=sample_options,
+        )
+
+
+class InteractiveShellTestSuite[TConnection: contract.IConnection, TProcessor: contract.IImplantProcessor](ABC):
+    """Base conformance test suite verifying interactive remote shell support in client implants."""
 
     @pytest.fixture
     @abstractmethod
-    def plugin_class(self) -> contract.PluginExtensionType:
-        """Subclasses must provide the client plugin extension class under test."""
+    def implant_class(self) -> contract.ImplantExtensionType:
+        """Subclasses must provide the client implant extension class under test."""
 
         raise NotImplementedError
 
@@ -251,7 +372,7 @@ class InteractiveShellTestSuite[TConnection: contract.IConnection, TProcessor: c
         transport: contract.ITransport,
         timeout: float,
     ) -> tuple[TConnection, TProcessor]:
-        """Establish and return a connected connection and plugin processor over the given transport."""
+        """Establish and return a connected connection and implant processor over the given transport."""
 
         raise NotImplementedError
 
@@ -280,18 +401,18 @@ class InteractiveShellTestSuite[TConnection: contract.IConnection, TProcessor: c
 
         return True
 
-    def test_plugin_declares_canonical_shell_route(
+    def test_implant_declares_canonical_shell_route(
         self,
-        plugin_class: contract.PluginExtensionType,
+        implant_class: contract.ImplantExtensionType,
     ) -> None:
-        """Verify plugin declares a 'shell' route wired to controller.call_shell."""
+        """Verify implant declares a 'shell' route wired to controller.call_shell."""
 
-        assert "shell" in plugin_class.routes, f"Plugin {plugin_class.name} must declare a 'shell' route."
+        assert "shell" in implant_class.routes, f"Implant {implant_class.name} must declare a 'shell' route."
 
-        registration = plugin_class.routes["shell"]
+        registration = implant_class.routes["shell"]
 
         assert registration.controller is controller.call_shell, (
-            f"Plugin {plugin_class.name} 'shell' route controller must be controller.call_shell, got {registration.controller}."
+            f"Implant {implant_class.name} 'shell' route controller must be controller.call_shell, got {registration.controller}."
         )
 
     def test_launch_shell__multiple_interactive_commands__streams_outputs_without_delimiter_leak(
@@ -323,7 +444,7 @@ class InteractiveShellTestSuite[TConnection: contract.IConnection, TProcessor: c
         session = contract.SessionContext(
             connection=connection,
             view=view,
-            plugin_processor=processor,
+            implant_processor=processor,
             input_source=input_source,
         )
 
@@ -385,7 +506,7 @@ class InteractiveShellTestSuite[TConnection: contract.IConnection, TProcessor: c
         session = contract.SessionContext(
             connection=connection,
             view=view,
-            plugin_processor=processor,
+            implant_processor=processor,
             input_source=input_source,
         )
 
@@ -426,7 +547,7 @@ class InteractiveShellTestSuite[TConnection: contract.IConnection, TProcessor: c
         session = contract.SessionContext(
             connection=connection,
             view=view,
-            plugin_processor=processor,
+            implant_processor=processor,
             input_source=input_source,
         )
 

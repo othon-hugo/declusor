@@ -11,6 +11,9 @@ members = [
     "declusor",
     "declusor-py-socket",
     "declusor-shell-socket",
+    "declusor-transport-hmac",
+    "declusor-transport-tcp",
+    "declusor-transport-xor",
 ]
 
 [[package]]
@@ -55,7 +58,7 @@ dev = [
 [[package]]
 name = "declusor-py-socket"
 version = "0.1.0"
-source = { editable = "plugins/py_socket" }
+source = { editable = "implants/py_socket" }
 dependencies = [
     { name = "declusor" },
 ]
@@ -75,7 +78,67 @@ provides-extras = ["testing"]
 [[package]]
 name = "declusor-shell-socket"
 version = "0.1.0"
-source = { editable = "plugins/shell_socket" }
+source = { editable = "implants/shell_socket" }
+dependencies = [
+    { name = "declusor" },
+]
+
+[package.optional-dependencies]
+testing = [
+    { name = "pytest" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "declusor", editable = "." },
+    { name = "pytest", marker = "extra == 'testing'", specifier = ">=8.3.4,<9" },
+]
+provides-extras = ["testing"]
+
+[[package]]
+name = "declusor-transport-hmac"
+version = "0.1.0"
+source = { editable = "transports/hmac" }
+dependencies = [
+    { name = "declusor" },
+]
+
+[package.optional-dependencies]
+testing = [
+    { name = "pytest" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "declusor", editable = "." },
+    { name = "pytest", marker = "extra == 'testing'", specifier = ">=8.3.4,<9" },
+]
+provides-extras = ["testing"]
+
+[[package]]
+name = "declusor-transport-tcp"
+version = "0.1.0"
+source = { editable = "transports/tcp" }
+dependencies = [
+    { name = "declusor" },
+]
+
+[package.optional-dependencies]
+testing = [
+    { name = "pytest" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "declusor", editable = "." },
+    { name = "pytest", marker = "extra == 'testing'", specifier = ">=8.3.4,<9" },
+]
+provides-extras = ["testing"]
+
+[[package]]
+name = "declusor-transport-xor"
+version = "0.1.0"
+source = { editable = "transports/xor" }
 dependencies = [
     { name = "declusor" },
 ]

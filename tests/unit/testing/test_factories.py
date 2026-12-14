@@ -16,7 +16,7 @@ class TestSessionContextFactory:
         assert isinstance(session.connection, testing.DummyConnection)
         assert isinstance(session.view, testing.DummyView)
         assert isinstance(session.input, testing.DummyInputSource)
-        assert isinstance(session.plugin, testing.DummyPluginFileStore)
+        assert isinstance(session.implant, testing.DummyImplantFileStore)
 
     def test_create_test_session_custom_collaborators(self) -> None:
         """Ensure create_test_session injects explicitly supplied collaborators."""
@@ -24,7 +24,7 @@ class TestSessionContextFactory:
         custom_conn = testing.DummyConnection()
         custom_view = testing.DummyView()
         custom_input = testing.DummyInputSource()
-        custom_store = testing.DummyPluginFileStore()
+        custom_store = testing.DummyImplantFileStore()
 
         session = testing.create_test_session(
             connection=custom_conn,
@@ -36,37 +36,37 @@ class TestSessionContextFactory:
         assert session.connection is custom_conn
         assert session.view is custom_view
         assert session.input is custom_input
-        assert session.plugin is custom_store
+        assert session.implant is custom_store
 
 
-class TestPluginConfigFactory:
-    """Verify behavior of create_dummy_plugin_config."""
+class TestImplantConfigFactory:
+    """Verify behavior of create_dummy_implant_config and create_dummy_session_config."""
 
-    def test_create_dummy_plugin_config_defaults(self) -> None:
-        """Ensure create_dummy_plugin_config uses standard defaults."""
+    def test_create_dummy_implant_config_defaults(self) -> None:
+        """Ensure create_dummy_implant_config uses standard defaults."""
 
-        cfg = testing.create_dummy_plugin_config()
+        cfg = testing.create_dummy_implant_config()
 
         assert cfg.kind == "dummy"
         assert cfg.host == "127.0.0.1"
         assert cfg.port == 9000
         assert cfg.mode == config.DEFAULT_EXECUTION_MODE
-        assert cfg.options_type == testing.DummyConfig
+        assert cfg.options_type == testing.DummyImplantConfig
         assert cfg.timeout is None
 
-    def test_create_dummy_plugin_config_custom_values(self) -> None:
-        """Ensure create_dummy_plugin_config applies custom parameters."""
+    def test_create_dummy_implant_config_custom_values(self) -> None:
+        """Ensure create_dummy_implant_config applies custom parameters."""
 
-        custom_fs = contract.PluginFilesystem(
+        custom_fs = contract.ImplantFilesystem(
             root=Path("/tmp/declusor_test"),
             assets=Path("/tmp/declusor_test/assets"),
             launchers=Path("/tmp/declusor_test/assets/launchers"),
             modules=Path("/tmp/declusor_test/assets/modules"),
             libraries=Path("/tmp/declusor_test/assets/libraries"),
         )
-        custom_opts = testing.DummyConfig()
+        custom_opts = testing.DummyImplantConfig()
 
-        cfg = testing.create_dummy_plugin_config(
+        cfg = testing.create_dummy_implant_config(
             kind="custom_agent",
             host="192.168.1.100",
             port=4444,
@@ -77,7 +77,6 @@ class TestPluginConfigFactory:
             launcher_output_mode=config.LauncherOutputMode.SILENT,
             launcher_output_path=Path("/tmp/out.sh"),
             launcher_wrapper="bash -c '{}'",
-            transport_layer=config.TransportLayer.XOR,
         )
 
         assert cfg.kind == "custom_agent"
@@ -90,7 +89,14 @@ class TestPluginConfigFactory:
         assert cfg.launcher_output_mode == config.LauncherOutputMode.SILENT
         assert cfg.launcher_output_path == Path("/tmp/out.sh")
         assert cfg.launcher_wrapper == "bash -c '{}'"
-        assert cfg.transport_layer == config.TransportLayer.XOR
+
+    def test_create_dummy_session_config_defaults(self) -> None:
+        """Ensure create_dummy_session_config pairs implant and transport configs."""
+
+        session_cfg = testing.create_dummy_session_config()
+
+        assert session_cfg.implant.kind == "dummy"
+        assert session_cfg.transport.kind == "dummy_transport"
 
 
 class TestControllerRequestFactory:

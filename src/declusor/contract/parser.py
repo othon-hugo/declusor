@@ -6,10 +6,11 @@ from typing import Protocol, TypedDict, runtime_checkable
 
 
 class ParsedArguments(TypedDict):
-    """Base TypedDict for plugin-specific parsed options.
+    """Base TypedDict for extension-specific parsed options.
 
-    Autonomous plugins subclass this to declare their statically typed options.
-    Parsers never construct this directly — plugins do via ``extract_options()``.
+    Autonomous implants and transports subclass this to declare their statically
+    typed options. Parsers never construct this directly — extensions do via
+    ``extract_options()``.
     """
 
 

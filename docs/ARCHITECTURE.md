@@ -22,7 +22,7 @@ It emphasizes modularity, separation of concerns, and strict dependency inversio
 
 - The system discovers plugins dynamically at runtime across multiple source tiers:
   1. **Built-in Plugins**: Shipped repository packages located in the plugins workspace.
-  2. **Python Entry Points**: Standard distribution packages registered via entry points (`declusor.plugins`).
+  2. **Python Entry Points**: Standard distribution packages registered via entry points (`declusor.implants` and `declusor.transports`).
   3. **Operator Directories**: Custom drop-in directories specified via configuration or CLI parameters.
 - A strict validation barrier verifies candidate plugins against domain contracts prior to registration, preventing faulty third-party code from compromising runtime stability.
 
@@ -44,7 +44,7 @@ It emphasizes modularity, separation of concerns, and strict dependency inversio
 ### First-Class Testing SDK & Mock-Free Verification
 
 - Reusable test infrastructure is shipped as a first-class package within the project (`declusor.testing`).
-- Tests rely on deterministic, fully-typed test doubles (`DummyView`, `DummyConnection`, `DummyTransport`, `MemoryTransport`, `DummyRouter`, etc.) and automated contract conformance suites (`PluginConformanceTestSuite`) rather than fragile, untyped mock monkeypatching.
+- Tests rely on deterministic, fully-typed test doubles (`DummyView`, `DummyConnection`, `DummyTransport`, `MemoryTransport`, `DummyRouter`, etc.) and automated contract conformance suites (`ImplantConformanceTestSuite`) rather than fragile, untyped mock monkeypatching.
 - The test suite is organized into 100% class-grouped suites (`class Test<Component><Aspect>:`) and executed across memory-isolated Python sessions.
 
 ## Layer Architecture & Dependency Model
@@ -78,9 +78,9 @@ main (Composition Root)
   - **`command`**: Encapsulated discrete operations via immutable, self-validating DTOs (`ExecuteCommand`, `UploadFile`, etc.).
     - _Depends on_: `contract`, `util`, `config`
 - **Infrastructure & Transport**
-  - **`core`**: Infrastructure services (`DeclusorParser`, `Router`, `PluginManager`, `LauncherRenderer`, `Application`).
-    - _Depends on_: `contract`, `transport`, `util`, `config`
-  - **`transport`**: Physical network byte-stream channels (`SocketTransport`, `TcpListener`) and selectable transport layers (`XorTransport`, `HmacTransport`, `wrap_transport`).
+  - **`core`**: Infrastructure services (`DeclusorParser`, `Router`, `ImplantManager`, `TransportManager`, `LauncherRenderer`, `Application`).
+    - _Depends on_: `contract`, `controller`, `util`, `config`
+  - **`transport`**: Reusable low-level TCP primitives (`SocketTransport`, `TcpListener`) consumed by autonomous transports under `transports/`.
     - _Depends on_: `contract`, `util`, `config`
 - **Domain**
   - **`contract`**: Pure domain interfaces (`@abstractmethod`), protocol state machines (`IConnection`), stream contracts (`ITransport`, `ITransportListener`), and session coordinator (`SessionContext`).
@@ -147,7 +147,7 @@ main (Composition Root)
 ### Ecosystem & Verification (`plugins`, `testing`)
 
 - **Autonomous Transport Plugins (`plugins`)**: Self-contained packages implementing domain contracts, providing dedicated launchers, libraries, on-demand modules, and colocated test suites.
-- **Public Testing SDK (`testing`)**: Supplies mock-free, deterministic doubles (`MemoryTransport`, `DummyTransport`, `DummyView`, `DummyConnection`, etc.) for all domain abstractions and provides reusable test suites (`PluginConformanceTestSuite`) that verify plugins against host contract requirements.
+- **Public Testing SDK (`testing`)**: Supplies mock-free, deterministic doubles (`MemoryTransport`, `DummyTransport`, `DummyView`, `DummyConnection`, etc.) for all domain abstractions and provides reusable test suites (`ImplantConformanceTestSuite`) that verify plugins against host contract requirements.
 
 ## Extensible Plugin Ecosystem
 
@@ -190,7 +190,7 @@ Declusor decouples initial client payload delivery from persistent session estab
 
 ```mermaid
 flowchart TD
-    Start(["CLI Invocation: declusor &lt;host&gt; &lt;port&gt;"]) --> Discover["PluginManager: Dynamic Multi-Tier Discovery"]
+    Start(["CLI Invocation: declusor &lt;host&gt; &lt;port&gt;"]) --> Discover["ImplantManager &amp; TransportManager: Dynamic Multi-Tier Discovery"]
     Discover --> Barrier{"Contract Validation Barrier"}
     Barrier -- Fails --> Reject["Raise PluginError & Exit"]
     Barrier -- Passes --> InitListener["TcpListener: Bind & Listen on Socket"]
@@ -236,7 +236,7 @@ sequenceDiagram
     participant Main as Composition Root (main/app)
     participant Core as Discovery & Parser (core)
     participant Listener as Listener (transport.TcpListener)
-    participant Plugin as Client Plugin (plugins/)
+    participant Plugin as Client Plugin (implants/)
     participant View as Presentation REPL (presentation)
     participant Controller as Controller & Command
     participant Remote as Remote Client Agent

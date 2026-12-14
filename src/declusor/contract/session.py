@@ -1,22 +1,36 @@
-"""Interactive REPL session lifecycle contracts and context coordinators."""
+"""Interactive REPL session lifecycle contracts, composition configs, and context coordinators."""
 
 from abc import ABC, abstractmethod
+from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from .command import ICommand
     from .connection import IConnection
+    from .implant import IImplantProcessor, ImplantConfig
     from .input_source import IInputSource
-    from .plugin import IPluginProcessor
+    from .parser import ParsedArguments
     from .router import IRouter
+    from .transport import TransportConfig
     from .view import IView
+
+
+@dataclass(frozen=True)
+class SessionConfig:
+    """Immutable M x N session composition pairing a validated implant and transport."""
+
+    implant: "ImplantConfig[ParsedArguments]"
+    """Validated configuration for the selected client implant."""
+
+    transport: "TransportConfig[ParsedArguments]"
+    """Validated configuration for the selected wire transport."""
 
 
 class SessionContext:
     """Encapsulates the active client session and coordinates command execution.
 
     Provides access to the transport connection, operator view, optional input
-    source, and plugin processor, while offering ``execute(command)`` to run
+    source, and implant processor, while offering ``execute(command)`` to run
     commands within this session.
     """
 
@@ -24,7 +38,7 @@ class SessionContext:
         self,
         connection: "IConnection",
         view: "IView",
-        plugin_processor: "IPluginProcessor",
+        implant_processor: "IImplantProcessor",
         input_source: "IInputSource | None" = None,
     ) -> None:
         """Initialize the active session context.
@@ -32,7 +46,7 @@ class SessionContext:
         Args:
             connection: Active connection to the remote client.
             view: View interface for operator output presentation.
-            plugin_processor: Plugin processor for resolving client assets and payloads.
+            implant_processor: Implant processor for resolving client assets and payloads.
             input_source: Optional input source for operator command and raw input.
         """
 
@@ -42,12 +56,12 @@ class SessionContext:
         if view is None:
             raise TypeError("SessionContext: 'view' cannot be None.")
 
-        if plugin_processor is None:
-            raise TypeError("SessionContext: 'plugin_processor' cannot be None.")
+        if implant_processor is None:
+            raise TypeError("SessionContext: 'implant_processor' cannot be None.")
 
         self._connection = connection
         self._view = view
-        self._plugin_processor = plugin_processor
+        self._implant_processor = implant_processor
         self._input_source = input_source
 
     @property
@@ -69,10 +83,10 @@ class SessionContext:
         return self._input_source
 
     @property
-    def plugin(self) -> "IPluginProcessor":
-        """Client plugin processor for asset resolution and payload loading."""
+    def implant(self) -> "IImplantProcessor":
+        """Client implant processor for asset resolution and payload loading."""
 
-        return self._plugin_processor
+        return self._implant_processor
 
     def execute(self, command: "ICommand") -> None:
         """Execute a command within this session context.
@@ -92,7 +106,7 @@ class ISessionRunner(ABC):
         """Execute the workflow on *session* using *router*.
 
         Args:
-            session: Active session context holding the connection, view, plugin processor, and optional input source.
+            session: Active session context holding the connection, view, implant processor, and optional input source.
             router: Router resolving command routes to controllers.
         """
 

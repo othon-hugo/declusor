@@ -3,7 +3,7 @@
 from pathlib import Path
 from typing import Final
 
-from .enums import CoreRoute, DeclusorPlugins, ExecutionMode, LauncherKind, LauncherOutputMode, TransportLayer
+from .enums import CoreRoute, DeclusorImplants, DeclusorTransports, ExecutionMode, LauncherKind, LauncherOutputMode
 
 PROJECT_NAME: Final[str] = "declusor"
 """Name of the project."""
@@ -11,19 +11,28 @@ PROJECT_NAME: Final[str] = "declusor"
 PROJECT_DESCRIPTION: Final[str] = "A fast, modular, and extensible reverse-shell framework and payload delivery handler."
 """Short description of the project."""
 
-ENTRY_POINT_GROUP: Final[str] = "declusor.plugins"
-"""Standard Python entry point group name for external Declusor plugin packages."""
+IMPLANT_ENTRY_POINT_GROUP: Final[str] = "declusor.implants"
+"""Standard Python entry point group name for external Declusor implant packages."""
+
+TRANSPORT_ENTRY_POINT_GROUP: Final[str] = "declusor.transports"
+"""Standard Python entry point group name for external Declusor transport packages."""
 
 ROOT_DIR: Final[Path] = Path(__file__).resolve().parents[3]
 """Normalized root directory of the project."""
 
-PLUGINS_DIR: Final[Path] = (ROOT_DIR / "plugins").resolve()
-"""Root plugins directory for built-in and repository-level plugins."""
+IMPLANTS_DIR: Final[Path] = (ROOT_DIR / "implants").resolve()
+"""Root implants directory for built-in and repository-level implants."""
+
+TRANSPORTS_DIR: Final[Path] = (ROOT_DIR / "transports").resolve()
+"""Root transports directory for built-in and repository-level transports."""
 
 _USER_DIR: Final[Path] = (Path.home() / ".declusor").resolve()
 
-USER_PLUGINS_DIR: Final[Path] = (_USER_DIR / "plugins").resolve()
-"""Default user-level plugins directory for drop-in extensions."""
+USER_IMPLANTS_DIR: Final[Path] = (_USER_DIR / "implants").resolve()
+"""Default user-level implants directory for drop-in extensions."""
+
+USER_TRANSPORTS_DIR: Final[Path] = (_USER_DIR / "transports").resolve()
+"""Default user-level transports directory for drop-in extensions."""
 
 MIN_PORT: Final[int] = 0
 """Minimum valid TCP port number (0 allows OS ephemeral port binding)."""
@@ -61,8 +70,11 @@ MAX_FILE_READ_BYTES: Final[int] = 64 * 1024 * 1024
 DEFAULT_CONNECTION_TIMEOUT: Final[float | None] = None
 """Default connection timeout in seconds for network operations; None disables it."""
 
-DEFAULT_DECLUSOR_PLUGIN: Final[DeclusorPlugins] = DeclusorPlugins.SHELL_SOCKET
-"""Default client plugin identifier."""
+DEFAULT_DECLUSOR_IMPLANT: Final[DeclusorImplants] = DeclusorImplants.SHELL_SOCKET
+"""Default client implant identifier."""
+
+DEFAULT_DECLUSOR_TRANSPORT: Final[DeclusorTransports] = DeclusorTransports.TCP
+"""Default transport identifier for accepted client connections."""
 
 DEFAULT_EXECUTION_MODE: Final[ExecutionMode] = ExecutionMode.CLI
 """Default application execution mode."""
@@ -74,19 +86,16 @@ DEFAULT_LAUNCHER_KIND: Final[LauncherKind] = LauncherKind.STAGED
 """Default client launcher delivery strategy."""
 
 PROTECTED_ROUTES: Final[frozenset[str]] = frozenset(route.value for route in CoreRoute)
-"""Reserved application routes that cannot be overridden by plugin commands."""
-
-DEFAULT_TRANSPORT_LAYER: Final[TransportLayer] = TransportLayer.TCP
-"""Default transport layer protocol for accepted client connections."""
+"""Reserved application routes that cannot be overridden by implant commands."""
 
 DEFAULT_XOR_KEY: Final[bytes] = b"declusor"
-"""Default obfuscation key for XOR transport layer."""
+"""Default obfuscation key for XOR transport."""
 
 DEFAULT_HMAC_KEY: Final[bytes] = b"declusor"
-"""Default pre-shared authentication key for HMAC transport layer."""
+"""Default pre-shared authentication key for HMAC transport."""
 
 MAX_TLV_FRAME_SIZE: Final[int] = 64 * 1024 * 1024
-"""Maximum payload size in bytes for a Python plugin TLV frame."""
+"""Maximum payload size in bytes for a Python implant TLV frame."""
 
 DEFAULT_COMPLETION_BLOCKED_NAMES: Final[frozenset[str]] = frozenset(
     {

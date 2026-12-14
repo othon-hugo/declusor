@@ -1,4 +1,4 @@
-"""Command-line argument parser, typed namespaces, and configuration builder."""
+"""Command-line argument parser, typed namespaces, and M x N session configuration builder."""
 
 import argparse
 import dataclasses
@@ -8,8 +8,11 @@ from typing import TYPE_CHECKING, Final
 
 from declusor import config, contract, util
 
+from .transport import check_session_compatibility
+
 if TYPE_CHECKING:
-    from .plugin import PluginManager
+    from .implant import ImplantManager
+    from .transport import TransportManager
 
 
 def _parse_launcher_output(value: str) -> tuple[config.LauncherOutputMode, Path | None]:
@@ -56,8 +59,11 @@ class DeclusorNamespace(argparse.Namespace):
     port: int = 0
     """Listening TCP port number."""
 
-    plugin: str | None = None
-    """Selected client plugin name."""
+    implant: str | None = None
+    """Selected client implant name."""
+
+    transport: str | None = None
+    """Selected wire transport name."""
 
     mode: str = config.DEFAULT_EXECUTION_MODE.value
     """Application execution mode identifier."""
@@ -77,18 +83,15 @@ class DeclusorNamespace(argparse.Namespace):
     assets_dir: Path | None = None
     """Custom assets root directory path."""
 
-    plugin_dir: Path | None = None
-    """Custom external drop-in plugin directory path."""
+    implant_dir: Path | None = None
+    """Custom external drop-in implant directory path."""
 
-    transport_layer: str = config.DEFAULT_TRANSPORT_LAYER.value
-    """Selected transport layer protocol identifier."""
-
-    transport_key: str | None = None
-    """Optional pre-shared key string for XOR or HMAC transport layers."""
+    transport_dir: Path | None = None
+    """Custom external drop-in transport directory path."""
 
 
 class DeclusorParser(util.Parser):
-    """Parser for command-line arguments."""
+    """Parser for command-line arguments supporting dynamic implant and transport extensions."""
 
     class Host(str):
         """Validated host value parsed from the command line."""
@@ -126,25 +129,45 @@ class DeclusorParser(util.Parser):
 
             return super().__new__(cls, port)
 
-    class Plugin(str):
-        """Plugin name parsed from the command line."""
+    class Implant(str):
+        """Implant name parsed from the command line."""
 
-        arg_name: Final = "plugin"
+        arg_name: Final = "implant"
         """CLI argument destination attribute name."""
 
-        arg_help: Final = "agent responsible for handling requests"
+        arg_help: Final = "target client implant responsible for handling remote execution"
         """Help description string."""
 
-        arg_flags: Final = ("-p", "--plugin")
+        arg_flags: Final = ("-i", "--implant")
         """CLI flag options."""
 
-        def __new__(cls, value: str) -> "DeclusorParser.Plugin":
-            """Validate plugin name invariant to ensure non-empty string."""
+        def __new__(cls, value: str) -> "DeclusorParser.Implant":
+            """Validate implant name invariant to ensure non-empty string."""
 
-            if not value:
-                raise ValueError("plugin cannot be empty")
+            if not value or not value.strip():
+                raise ValueError("implant cannot be empty")
 
-            return super().__new__(cls, value)
+            return super().__new__(cls, value.strip())
+
+    class Transport(str):
+        """Transport name parsed from the command line."""
+
+        arg_name: Final = "transport"
+        """CLI argument destination attribute name."""
+
+        arg_help: Final = f"wire transport protocol for the connection (default: {config.DEFAULT_DECLUSOR_TRANSPORT.value})"
+        """Help description string."""
+
+        arg_flags: Final = ("-T", "--transport")
+        """CLI flag options."""
+
+        def __new__(cls, value: str) -> "DeclusorParser.Transport":
+            """Validate transport name invariant to ensure non-empty string."""
+
+            if not value or not value.strip():
+                raise ValueError("transport cannot be empty")
+
+            return super().__new__(cls, value.strip())
 
     class ExecutionMode(str):
         """Execution mode argument definition."""
@@ -221,23 +244,45 @@ class DeclusorParser(util.Parser):
 
             return super().__new__(cls, *cleaned)
 
-    class PluginDir(Path):
-        """Additional directory from which plugins are discovered."""
+    class ImplantDir(Path):
+        """Additional directory from which implants are discovered."""
 
-        arg_name: Final = "plugin_dir"
+        arg_name: Final = "implant_dir"
         """CLI argument destination attribute name."""
 
-        arg_help: Final = "additional directory to discover custom drop-in plugins"
+        arg_help: Final = "additional directory to discover custom drop-in implants"
         """Help description string."""
 
-        arg_flags: Final = ("--plugin-dir",)
+        arg_flags: Final = ("--implant-dir",)
         """CLI flag options."""
 
-        def __new__(cls, *args: str | Path) -> "DeclusorParser.PluginDir":
-            """Validate non-empty plugin directory path."""
+        def __new__(cls, *args: str | Path) -> "DeclusorParser.ImplantDir":
+            """Validate non-empty implant directory path."""
 
             if not args or (len(args) == 1 and not str(args[0]).strip()):
-                raise ValueError("plugin directory cannot be empty")
+                raise ValueError("implant directory cannot be empty")
+
+            cleaned = tuple(str(arg).strip() if isinstance(arg, str) else arg for arg in args)
+
+            return super().__new__(cls, *cleaned)
+
+    class TransportDir(Path):
+        """Additional directory from which transports are discovered."""
+
+        arg_name: Final = "transport_dir"
+        """CLI argument destination attribute name."""
+
+        arg_help: Final = "additional directory to discover custom drop-in transports"
+        """Help description string."""
+
+        arg_flags: Final = ("--transport-dir",)
+        """CLI flag options."""
+
+        def __new__(cls, *args: str | Path) -> "DeclusorParser.TransportDir":
+            """Validate non-empty transport directory path."""
+
+            if not args or (len(args) == 1 and not str(args[0]).strip()):
+                raise ValueError("transport directory cannot be empty")
 
             cleaned = tuple(str(arg).strip() if isinstance(arg, str) else arg for arg in args)
 
@@ -329,69 +374,21 @@ class DeclusorParser(util.Parser):
 
             return super().__new__(cls, value)
 
-    class TransportLayer(str):
-        """Transport layer argument definition."""
-
-        arg_name: Final = "transport_layer"
-        """CLI argument destination attribute name."""
-
-        arg_choices: Final = tuple(config.TransportLayer)
-        """Built-in transport layers exposed by configuration."""
-
-        arg_default: Final = config.DEFAULT_TRANSPORT_LAYER
-        """Default transport layer protocol."""
-
-        arg_help: Final = f"transport layer protocol for the connection (default: {config.DEFAULT_TRANSPORT_LAYER.value})"
-        """Help description string."""
-
-        arg_flags: Final = ("-L", "--transport-layer")
-        """CLI flag options."""
-
-        def __new__(cls, value: str) -> "DeclusorParser.TransportLayer":
-            """Validate and normalize transport layer identifier."""
-
-            if not value or not value.strip():
-                raise ValueError("transport layer name cannot be empty")
-
-            layer = config.TransportLayer.from_string(value)
-
-            return super().__new__(cls, layer.value)
-
-    class TransportKey(str):
-        """Pre-shared key argument definition for XOR or HMAC transport layers."""
-
-        arg_name: Final = "transport_key"
-        """CLI argument destination attribute name."""
-
-        arg_help: Final = "pre-shared key for XOR or HMAC transport layers"
-        """Help description string."""
-
-        arg_flags: Final = ("--transport-key",)
-        """CLI flag options."""
-
-        def __new__(cls, value: str) -> "DeclusorParser.TransportKey":
-            """Validate non-empty transport key string."""
-
-            if not value:
-                raise ValueError("transport key cannot be empty")
-
-            return super().__new__(cls, value)
-
     declusor_arg_types: Final = (
         Host,
         Port,
-        Plugin,
+        Implant,
+        Transport,
         Timeout,
         ExecutionMode,
         LauncherOutput,
         LauncherKind,
         LauncherWrapper,
-        TransportLayer,
-        TransportKey,
         AssetsDir,
-        PluginDir,
+        ImplantDir,
+        TransportDir,
     )
-    """Tuple of standard argument names recognized by the core Declusor engine."""
+    """Tuple of standard argument types recognized by the core Declusor engine."""
 
     @staticmethod
     def parse_launcher_output(value: str) -> tuple[config.LauncherOutputMode, Path | None]:
@@ -438,9 +435,16 @@ class DeclusorParser(util.Parser):
         )
 
         self.add_argument(
-            *self.Plugin.arg_flags,
-            help=self.Plugin.arg_help,
-            type=self.Plugin,
+            *self.Implant.arg_flags,
+            help=self.Implant.arg_help,
+            type=self.Implant,
+            default=None,
+        )
+
+        self.add_argument(
+            *self.Transport.arg_flags,
+            help=self.Transport.arg_help,
+            type=self.Transport,
             default=None,
         )
 
@@ -484,22 +488,6 @@ class DeclusorParser(util.Parser):
         )
 
         self.add_argument(
-            *self.TransportLayer.arg_flags,
-            dest=self.TransportLayer.arg_name,
-            help=self.TransportLayer.arg_help,
-            type=self.TransportLayer,
-            default=self.TransportLayer.arg_default.value,
-        )
-
-        self.add_argument(
-            *self.TransportKey.arg_flags,
-            dest=self.TransportKey.arg_name,
-            help=self.TransportKey.arg_help,
-            type=self.TransportKey,
-            default=None,
-        )
-
-        self.add_argument(
             *self.AssetsDir.arg_flags,
             help=self.AssetsDir.arg_help,
             type=self.AssetsDir,
@@ -507,149 +495,285 @@ class DeclusorParser(util.Parser):
         )
 
         self.add_argument(
-            *self.PluginDir.arg_flags,
-            help=self.PluginDir.arg_help,
-            type=self.PluginDir,
+            *self.ImplantDir.arg_flags,
+            help=self.ImplantDir.arg_help,
+            type=self.ImplantDir,
+            default=None,
+        )
+
+        self.add_argument(
+            *self.TransportDir.arg_flags,
+            help=self.TransportDir.arg_help,
+            type=self.TransportDir,
             default=None,
         )
 
         self._is_configured = True
 
+    def _build_preliminary_parser(self) -> util.Parser:
+        """Build a help-free probe parser to discover extension directories and selections first."""
+
+        probe = util.Parser(prog=self.prog, add_help=False)
+        probe.add_argument(*self.Implant.arg_flags, type=self.Implant, default=None)
+        probe.add_argument(*self.Transport.arg_flags, type=self.Transport, default=None)
+        probe.add_argument(*self.ImplantDir.arg_flags, type=self.ImplantDir, default=None)
+        probe.add_argument(*self.TransportDir.arg_flags, type=self.TransportDir, default=None)
+        return probe
+
     def parse(
         self,
-        manager: "PluginManager",
+        implant_manager: "ImplantManager",
+        transport_manager: "TransportManager",
         argv: Sequence[str] | None = None,
         /,
-    ) -> contract.PluginConfig[contract.ParsedArguments]:
-        """Parse arguments and build a validated plugin configuration.
+    ) -> contract.SessionConfig:
+        """Parse arguments and build a validated M x N session configuration.
 
         Args:
-            manager: Plugin manager containing the client plugins available to
-                the application.
+            implant_manager: Manager containing the client implants available to the application.
+            transport_manager: Manager containing the wire transports available to the application.
             argv: Sequence of arguments to parse, excluding the program name.
 
         Returns:
-            Validated plugin configuration populated from command-line arguments.
+            Validated ``SessionConfig`` pairing ``ImplantConfig`` and ``TransportConfig``.
 
         Raises:
-            config.ParserError: If no plugin is available, the requested plugin
-                does not exist, or the resulting configuration is invalid.
+            config.ParserError: If no implant/transport is available, the requested
+                extension does not exist, the implant and transport are incompatible,
+                or the resulting configuration is invalid.
         """
 
-        preliminary_args, _ = self.parse_known_args(argv, namespace=DeclusorNamespace())
-        self._load_cli_plugin_directory(manager, preliminary_args.plugin_dir)
+        argv_list = list(argv) if argv is not None else []
+        is_help_request = any(token in ("-h", "--help") for token in argv_list)
 
-        plugin_cls = self._resolve_plugin(manager, preliminary_args.plugin)
+        preliminary_args, _ = self._build_preliminary_parser().parse_known_args(
+            argv_list,
+            namespace=DeclusorNamespace(),
+        )
+
+        self._load_cli_implant_directory(implant_manager, preliminary_args.implant_dir)
+        self._load_cli_transport_directory(transport_manager, preliminary_args.transport_dir)
+
+        implant_cls = self._resolve_implant(implant_manager, preliminary_args.implant, allow_missing=is_help_request)
+        transport_cls = self._resolve_transport(transport_manager, preliminary_args.transport, allow_missing=is_help_request)
 
         active_parser = DeclusorParser(name=self.prog, description=self.description or "")
-        plugin_cls.configure_parser(active_parser)
+        self._attach_extension_parsers(active_parser, implant_cls, transport_cls)
 
-        args = active_parser.parse_args(argv, namespace=DeclusorNamespace())
+        args = active_parser.parse_args(argv_list, namespace=DeclusorNamespace())
+
+        assert implant_cls is not None
+        assert transport_cls is not None
+
+        incompatibility = check_session_compatibility(implant_cls, transport_cls)
+        if incompatibility is not None:
+            raise config.ParserError(incompatibility)
 
         launcher_kind = config.LauncherKind.from_string(args.launcher_kind)
 
-        if launcher_kind not in plugin_cls.supported_launcher_kinds:
-            supported_kinds = ", ".join(repr(k.value) for k in sorted(plugin_cls.supported_launcher_kinds, key=lambda k: k.value))
+        if launcher_kind not in implant_cls.supported_launcher_kinds:
+            supported_kinds = ", ".join(repr(k.value) for k in sorted(implant_cls.supported_launcher_kinds, key=lambda k: k.value))
             raise config.ParserError(
-                f"Plugin {plugin_cls.name!r} does not support launcher kind {launcher_kind.value!r}. Supported: {supported_kinds}"
+                f"Implant {implant_cls.name!r} does not support launcher kind {launcher_kind.value!r}. Supported: {supported_kinds}"
             )
 
-        plugin_config = self._build_plugin_config(plugin_cls, args)
+        implant_config = self._build_implant_config(implant_cls, args)
+        final_implant_config = self._assemble_final_implant_config(implant_config, args, launcher_kind)
+        implant_cls.validate(final_implant_config)
 
-        final_config = self._assemble_final_config(plugin_config, args, launcher_kind)
-        plugin_cls.validate(final_config)
+        transport_config = self._build_transport_config(transport_cls, args)
+        transport_cls.validate(transport_config)
 
-        return final_config
+        return contract.SessionConfig(
+            implant=final_implant_config,
+            transport=transport_config,
+        )
 
-    def _load_cli_plugin_directory(self, manager: "PluginManager", plugin_dir: Path | None, /) -> None:
-        """Load external plugins from CLI directory if specified."""
+    @staticmethod
+    def _attach_extension_parsers(
+        active_parser: "DeclusorParser",
+        implant_cls: contract.ImplantExtensionType | None,
+        transport_cls: contract.TransportExtensionType | None,
+        /,
+    ) -> None:
+        """Attach implant and transport option groups while trapping flag collisions."""
 
-        if plugin_dir is not None:
+        try:
+            if implant_cls is not None:
+                implant_group = active_parser.add_argument_group(f"implant options ({implant_cls.name})")
+                implant_cls.configure_parser(implant_group)
+
+            if transport_cls is not None:
+                transport_group = active_parser.add_argument_group(f"transport options ({transport_cls.name})")
+                transport_cls.configure_parser(transport_group)
+        except argparse.ArgumentError as error:
+            raise config.ParserError(f"Conflicting extension CLI option: {error}") from error
+
+    def _load_cli_implant_directory(self, manager: "ImplantManager", implant_dir: Path | None, /) -> None:
+        """Load external implants from CLI directory if specified."""
+
+        if implant_dir is not None:
             manager.load_from_directory(
-                plugin_dir,
-                source_label="cli-plugin-dir",
+                implant_dir,
+                source_label="cli-implant-dir",
                 allow_override=True,
             )
 
-    def _resolve_plugin(
+    def _load_cli_transport_directory(self, manager: "TransportManager", transport_dir: Path | None, /) -> None:
+        """Load external transports from CLI directory if specified."""
+
+        if transport_dir is not None:
+            manager.load_from_directory(
+                transport_dir,
+                source_label="cli-transport-dir",
+                allow_override=True,
+            )
+
+    def _resolve_implant(
         self,
-        manager: "PluginManager",
-        requested_plugin: object,
+        manager: "ImplantManager",
+        requested_implant: object,
         /,
-    ) -> contract.PluginExtensionType:
-        """Resolve and validate the target plugin from available registrations."""
+        *,
+        allow_missing: bool = False,
+    ) -> contract.ImplantExtensionType | None:
+        """Resolve and validate the target implant from available registrations."""
 
-        available_plugins = manager.names()
-        default_plugin = self._determine_default_plugin(available_plugins)
-        plugin_name = requested_plugin or default_plugin
+        available_implants = manager.names()
+        default_implant = self._determine_default_implant(available_implants)
+        implant_name = requested_implant or default_implant
 
-        if not plugin_name:
-            raise config.ParserError("No client plugin available.")
+        if not implant_name:
+            if allow_missing:
+                return None
+            raise config.ParserError("No client implant available.")
 
-        if not isinstance(plugin_name, str):
-            raise config.ParserError(f"argument -p/--plugin: expected string, got {type(plugin_name).__name__}")
+        if not isinstance(implant_name, str):
+            raise config.ParserError(f"argument -i/--implant: expected string, got {type(implant_name).__name__}")
 
         try:
-            return manager.get(plugin_name)
-        except config.PluginNotFoundError as error:
-            choices = ", ".join(repr(name) for name in error.available_plugins)
-            raise config.ParserError(f"argument -p/--plugin: invalid choice: {plugin_name!r} (choose from {choices})") from error
+            return manager.get(implant_name)
+        except config.ImplantNotFoundError as error:
+            if allow_missing:
+                return None
+            choices = ", ".join(repr(name) for name in error.available_implants)
+            raise config.ParserError(f"argument -i/--implant: invalid choice: {implant_name!r} (choose from {choices})") from error
+
+    def _resolve_transport(
+        self,
+        manager: "TransportManager",
+        requested_transport: object,
+        /,
+        *,
+        allow_missing: bool = False,
+    ) -> contract.TransportExtensionType | None:
+        """Resolve and validate the target transport from available registrations."""
+
+        available_transports = manager.names()
+        default_transport = self._determine_default_transport(available_transports)
+        transport_name = requested_transport or default_transport
+
+        if not transport_name:
+            if allow_missing:
+                return None
+            raise config.ParserError("No wire transport available.")
+
+        if not isinstance(transport_name, str):
+            raise config.ParserError(f"argument -T/--transport: expected string, got {type(transport_name).__name__}")
+
+        try:
+            return manager.get(transport_name)
+        except config.TransportNotFoundError as error:
+            if allow_missing:
+                return None
+            choices = ", ".join(repr(name) for name in error.available_transports)
+            raise config.ParserError(f"argument -T/--transport: invalid choice: {transport_name!r} (choose from {choices})") from error
 
     @staticmethod
-    def _determine_default_plugin(available_plugins: Sequence[str], /) -> str | None:
-        """Determine default plugin identifier from available plugins."""
+    def _determine_default_implant(available_implants: Sequence[str], /) -> str | None:
+        """Determine default implant identifier from available implants."""
 
-        if config.DEFAULT_DECLUSOR_PLUGIN.value in available_plugins:
-            return config.DEFAULT_DECLUSOR_PLUGIN.value
+        if config.DEFAULT_DECLUSOR_IMPLANT.value in available_implants:
+            return config.DEFAULT_DECLUSOR_IMPLANT.value
 
-        if available_plugins:
-            return available_plugins[0]
+        if available_implants:
+            return available_implants[0]
 
         return None
 
-    def _build_plugin_config(
-        self,
-        Plugin: contract.PluginExtensionType,
-        args: DeclusorNamespace,
-        /,
-    ) -> contract.PluginConfig[contract.ParsedArguments]:
-        """Extract options and build base plugin configuration."""
+    @staticmethod
+    def _determine_default_transport(available_transports: Sequence[str], /) -> str | None:
+        """Determine default transport identifier from available transports."""
+
+        if config.DEFAULT_DECLUSOR_TRANSPORT.value in available_transports:
+            return config.DEFAULT_DECLUSOR_TRANSPORT.value
+
+        if available_transports:
+            return available_transports[0]
+
+        return None
+
+    def _residual_options(self, args: DeclusorNamespace, /) -> dict[str, object]:
+        """Return CLI namespace keys not owned by core Declusor arguments."""
 
         declusor_arg_names = frozenset(t.arg_name for t in self.declusor_arg_types)
+        return {key: value for key, value in vars(args).items() if key not in declusor_arg_names}
 
-        plugin_options = {key: value for key, value in vars(args).items() if key not in declusor_arg_names}
-        plugin_filesystem = contract.PluginFilesystem.from_root(args.assets_dir) if args.assets_dir is not None else None
+    def _build_implant_config(
+        self,
+        Implant: contract.ImplantExtensionType,
+        args: DeclusorNamespace,
+        /,
+    ) -> contract.ImplantConfig[contract.ParsedArguments]:
+        """Extract options and build base implant configuration."""
 
-        options: contract.ParsedArguments = Plugin.extract_options(plugin_options)
+        implant_options = self._residual_options(args)
+        implant_filesystem = contract.ImplantFilesystem.from_root(args.assets_dir) if args.assets_dir is not None else None
 
-        return Plugin.build_config(
+        options: contract.ParsedArguments = Implant.extract_options(implant_options)
+
+        return Implant.build_config(
             args.host,
             args.port,
             options,
-            filesystem=plugin_filesystem,
+            filesystem=implant_filesystem,
             mode=config.ExecutionMode(args.mode),
         )
 
-    def _assemble_final_config(
+    def _assemble_final_implant_config(
         self,
-        plugin_config: contract.PluginConfig[contract.ParsedArguments],
+        implant_config: contract.ImplantConfig[contract.ParsedArguments],
         args: DeclusorNamespace,
         launcher_kind: config.LauncherKind,
         /,
-    ) -> contract.PluginConfig[contract.ParsedArguments]:
-        """Apply global CLI overrides to plugin configuration."""
+    ) -> contract.ImplantConfig[contract.ParsedArguments]:
+        """Apply global CLI overrides to implant configuration."""
 
         output_mode, output_path = self.parse_launcher_output(args.launcher_output)
 
-        transport_key = args.transport_key.encode("utf-8") if args.transport_key is not None else None
-
         return dataclasses.replace(
-            plugin_config,
+            implant_config,
             timeout=args.timeout,
             launcher_kind=launcher_kind,
             launcher_output_mode=output_mode,
             launcher_output_path=output_path,
             launcher_wrapper=args.launcher_wrapper,
-            transport_layer=config.TransportLayer(args.transport_layer),
-            transport_key=transport_key,
+        )
+
+    def _build_transport_config(
+        self,
+        Transport: contract.TransportExtensionType,
+        args: DeclusorNamespace,
+        /,
+    ) -> contract.TransportConfig[contract.ParsedArguments]:
+        """Extract options and build transport configuration."""
+
+        transport_options = self._residual_options(args)
+        options: contract.ParsedArguments = Transport.extract_options(transport_options)
+
+        return Transport.build_config(
+            args.host,
+            args.port,
+            options,
+            timeout=args.timeout,
         )

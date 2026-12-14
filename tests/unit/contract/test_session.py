@@ -51,37 +51,37 @@ class TestSessionContextLifecycle:
 
         connection = testing.DummyConnection()
         view = testing.DummyView()
-        plugin_processor = testing.DummyPluginFileStore()
+        implant_processor = testing.DummyImplantFileStore()
 
         session = contract.SessionContext(
             connection=connection,
             view=view,
-            plugin_processor=plugin_processor,
+            implant_processor=implant_processor,
         )
 
         assert session.connection is connection
         assert session.view is view
-        assert session.plugin is plugin_processor
+        assert session.implant is implant_processor
         assert session.input is None
 
     def test_session_context_init__explicit_input_provided__retains_all_collaborators(self) -> None:
-        """SessionContext retains explicit input_source alongside connection, view, and plugin_processor."""
+        """SessionContext retains explicit input_source alongside connection, view, and implant_processor."""
 
         connection = testing.DummyConnection()
         view = testing.DummyView()
-        plugin_processor = testing.DummyPluginFileStore()
+        implant_processor = testing.DummyImplantFileStore()
         input_source = testing.DummyInputSource()
 
         session = contract.SessionContext(
             connection=connection,
             view=view,
-            plugin_processor=plugin_processor,
+            implant_processor=implant_processor,
             input_source=input_source,
         )
 
         assert session.connection is connection
         assert session.view is view
-        assert session.plugin is plugin_processor
+        assert session.implant is implant_processor
         assert session.input is input_source
 
 
@@ -93,20 +93,20 @@ class TestSessionContextProperties:
 
         connection = testing.DummyConnection()
         view = testing.DummyView()
-        plugin_processor = testing.DummyPluginFileStore()
+        implant_processor = testing.DummyImplantFileStore()
         input_source = testing.DummyInputSource()
 
         session = contract.SessionContext(
             connection=connection,
             view=view,
-            plugin_processor=plugin_processor,
+            implant_processor=implant_processor,
             input_source=input_source,
         )
 
         assert session.connection is connection
         assert session.view is view
         assert session.input is input_source
-        assert session.plugin is plugin_processor
+        assert session.implant is implant_processor
 
     def test_session_context_properties__are_read_only__reassignment_raises_attribute_error(self) -> None:
         """Verify SessionContext properties do not expose setters and reject reassignment."""
@@ -114,7 +114,7 @@ class TestSessionContextProperties:
         session = contract.SessionContext(
             connection=testing.DummyConnection(),
             view=testing.DummyView(),
-            plugin_processor=testing.DummyPluginFileStore(),
+            implant_processor=testing.DummyImplantFileStore(),
         )
 
         with pytest.raises(AttributeError):
@@ -124,7 +124,7 @@ class TestSessionContextProperties:
             session.view = testing.DummyView()  # type: ignore[misc]
 
         with pytest.raises(AttributeError):
-            session.plugin = testing.DummyPluginFileStore()  # type: ignore[misc]
+            session.implant = testing.DummyImplantFileStore()  # type: ignore[misc]
 
         with pytest.raises(AttributeError):
             session.input = testing.DummyInputSource()  # type: ignore[misc]

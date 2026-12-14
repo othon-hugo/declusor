@@ -1,33 +1,31 @@
-"""Core integration tests for loopback TCP transport stacks (TCP, XOR, HMAC)."""
+"""Core integration tests for loopback TCP transport primitives and ITransportLayer decorators."""
 
 import socket
 import threading
 
-import pytest
+from declusor import config, contract, transport, util
 
-from declusor import config, transport
+
+class _InvertLayer(contract.ITransportLayer):
+    """Minimal deterministic byte-stream decorator for loopback primitive integration tests."""
+
+    def read(self, max_bytes: int = config.DEFAULT_BUFFER_SIZE, /) -> bytes:
+        chunk = self._transport.read(max_bytes)
+        return util.xor_bytes(chunk, b"\xff") if chunk else b""
+
+    def write(self, data: bytes, /) -> None:
+        if data:
+            self._transport.write(util.xor_bytes(data, b"\xff"))
 
 
 class TestLoopbackTransportStack:
-    """Integration tests exercising TcpListener + SocketTransport + wrap_transport over loopback."""
+    """Integration tests exercising TcpListener + SocketTransport + ITransportLayer over loopback."""
 
-    @pytest.mark.parametrize(
-        ("layer", "custom_key"),
-        [
-            (config.TransportLayer.TCP, None),
-            (config.TransportLayer.XOR, None),
-            (config.TransportLayer.XOR, b"custom-xor-loopback-key"),
-            (config.TransportLayer.HMAC, None),
-            (config.TransportLayer.HMAC, b"custom-hmac-loopback-key"),
-        ],
-    )
-    def test_loopback_roundtrip__all_transport_layers__preserves_bidirectional_payload(
+    def test_loopback_roundtrip__plain_socket_transport__preserves_bidirectional_payload(
         self,
         loopback_tcp_listener: transport.TcpListener,
-        layer: config.TransportLayer,
-        custom_key: bytes | None,
     ) -> None:
-        """Verify TCP, XOR, and HMAC layers roundtrip bidirectional data over real loopback sockets."""
+        """Verify TcpListener and SocketTransport roundtrip bidirectional data over loopback."""
 
         client_errors: list[BaseException] = []
         client_received = bytearray()
@@ -38,16 +36,10 @@ class TestLoopbackTransportStack:
             try:
                 client_sock = socket.create_connection(("127.0.0.1", loopback_tcp_listener.port), timeout=5.0)
                 client_tx = transport.SocketTransport(client_sock, timeout=5.0)
-                wrapped_client = transport.wrap_transport(
-                    client_tx,
-                    layer,
-                    key=custom_key,
-                    hmac_role="initiator",
-                )
-                wrapped_client.establish()
-                wrapped_client.write(b"ping-from-client")
-                client_received.extend(wrapped_client.read(1024))
-                wrapped_client.close()
+                client_tx.establish()
+                client_tx.write(b"ping-from-client")
+                client_received.extend(client_tx.read(1024))
+                client_tx.close()
             except BaseException as exc:
                 client_errors.append(exc)
             finally:
@@ -59,22 +51,60 @@ class TestLoopbackTransportStack:
         thread = threading.Thread(target=run_client, daemon=True)
         thread.start()
 
-        server_base = loopback_tcp_listener.accept(timeout=5.0)
-        server_wrapped = transport.wrap_transport(
-            server_base,
-            layer,
-            key=custom_key,
-            hmac_role="responder",
-        )
+        server_tx = loopback_tcp_listener.accept(timeout=5.0)
         try:
-            server_wrapped.establish()
-            received_from_client = server_wrapped.read(1024)
-            server_wrapped.write(b"pong-from-server")
+            server_tx.establish()
+            received_from_client = server_tx.read(1024)
+            server_tx.write(b"pong-from-server")
         finally:
-            server_wrapped.close()
+            server_tx.close()
             thread.join(timeout=5.0)
 
         assert not client_errors, f"Client thread failed: {client_errors!r}"
         assert received_from_client == b"ping-from-client"
         assert bytes(client_received) == b"pong-from-server"
-        assert server_wrapped.is_closed
+        assert server_tx.is_closed
+
+    def test_loopback_roundtrip__transport_layer_decorator__preserves_bidirectional_payload(
+        self,
+        loopback_tcp_listener: transport.TcpListener,
+    ) -> None:
+        """Verify ITransportLayer decorators compose cleanly over SocketTransport on loopback."""
+
+        client_errors: list[BaseException] = []
+        client_received = bytearray()
+
+        def run_client() -> None:
+            client_sock: socket.socket | None = None
+            client_layer: _InvertLayer | None = None
+            try:
+                client_sock = socket.create_connection(("127.0.0.1", loopback_tcp_listener.port), timeout=5.0)
+                client_layer = _InvertLayer(transport.SocketTransport(client_sock, timeout=5.0))
+                client_layer.establish()
+                client_layer.write(b"layered-ping")
+                client_received.extend(client_layer.read(1024))
+                client_layer.close()
+            except BaseException as exc:
+                client_errors.append(exc)
+            finally:
+                if client_layer is not None:
+                    client_layer.close()
+                elif client_sock is not None:
+                    client_sock.close()
+
+        thread = threading.Thread(target=run_client, daemon=True)
+        thread.start()
+
+        server_layer = _InvertLayer(loopback_tcp_listener.accept(timeout=5.0))
+        try:
+            server_layer.establish()
+            received_from_client = server_layer.read(1024)
+            server_layer.write(b"layered-pong")
+        finally:
+            server_layer.close()
+            thread.join(timeout=5.0)
+
+        assert not client_errors, f"Client thread failed: {client_errors!r}"
+        assert received_from_client == b"layered-ping"
+        assert bytes(client_received) == b"layered-pong"
+        assert server_layer.is_closed

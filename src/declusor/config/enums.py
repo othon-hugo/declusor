@@ -3,14 +3,53 @@
 from enum import IntEnum, StrEnum
 
 
-class DeclusorPlugins(StrEnum):
-    """Canonical built-in plugin identifiers."""
+class DeclusorImplants(StrEnum):
+    """Canonical built-in implant identifiers."""
 
     SHELL_SOCKET = "shell_socket"
-    """POSIX shell socket client transport plugin."""
+    """POSIX shell client implant."""
 
     PY_SOCKET = "py_socket"
-    """Cross-platform Python socket client transport plugin."""
+    """Cross-platform Python client implant."""
+
+
+class DeclusorTransports(StrEnum):
+    """Canonical built-in transport identifiers."""
+
+    TCP = "tcp"
+    """Plain TCP byte-stream transport without additional framing or obfuscation."""
+
+    XOR = "xor"
+    """Symmetric XOR obfuscation transport stream cipher."""
+
+    HMAC = "hmac"
+    """HMAC-SHA256 integrity and authentication transport."""
+
+    @classmethod
+    def from_string(cls, value: str, /) -> "DeclusorTransports":
+        """Parse transport identifier from string in a case-insensitive manner.
+
+        Args:
+            value: Transport identifier ('tcp', 'xor', or 'hmac').
+
+        Returns:
+            Matching DeclusorTransports member.
+
+        Raises:
+            ValueError: If the string does not match any built-in transport.
+        """
+
+        return _parse_str_enum(cls, value, "transport")
+
+
+class TargetRuntime(StrEnum):
+    """Canonical target runtime environment identifiers for M x N composition."""
+
+    PYTHON = "python"
+    """Target agent executing inside a Python 3.6+ runtime."""
+
+    POSIX_SH = "posix_sh"
+    """Target agent executing inside a POSIX/Bash shell runtime using FD 3."""
 
 
 class LauncherOutputMode(StrEnum):
@@ -133,39 +172,10 @@ class RouteCompletionMode(StrEnum):
     """Complete file and directory paths on the local operator host filesystem."""
 
     MODULE_PATH = "module_path"
-    """Complete module paths within the active plugin assets/modules directory."""
+    """Complete module paths within the active implant assets/modules directory."""
 
     ASSET_PATH = "asset_path"
-    """Complete asset file paths within the active plugin assets directory."""
-
-
-class TransportLayer(StrEnum):
-    """Recognized transport layer protocols for client connections."""
-
-    TCP = "tcp"
-    """Plain TCP byte-stream transport without additional framing or obfuscation."""
-
-    XOR = "xor"
-    """Symmetric XOR obfuscation transport stream cipher layer."""
-
-    HMAC = "hmac"
-    """HMAC-SHA256 integrity and authentication layer."""
-
-    @classmethod
-    def from_string(cls, value: str, /) -> "TransportLayer":
-        """Parse transport layer from string in a case-insensitive manner.
-
-        Args:
-            value: Transport layer identifier ('tcp', 'xor', or 'hmac').
-
-        Returns:
-            Matching TransportLayer member.
-
-        Raises:
-            ValueError: If the string does not match any valid transport layer.
-        """
-
-        return _parse_str_enum(cls, value, "transport layer")
+    """Complete asset file paths within the active implant assets directory."""
 
 
 class OperationCode(StrEnum):

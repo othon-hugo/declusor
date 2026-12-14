@@ -20,46 +20,54 @@ class TestTestingExports:
             "DisconnectAwareInputSource",
             "DummyApplication",
             "DummyCommand",
-            "DummyConfig",
             "DummyConnection",
+            "DummyImplant",
+            "DummyImplantConfig",
+            "DummyImplantFileStore",
+            "DummyImplantRuntime",
             "DummyInputSource",
             "DummyOperationRenderer",
-            "DummyPlugin",
-            "DummyPluginFileStore",
-            "DummyPluginRuntime",
             "DummyReadlineAdapter",
             "DummyRouter",
             "DummySessionRunner",
             "DummySocket",
             "DummyTransport",
+            "DummyTransportConfig",
+            "DummyTransportExtension",
+            "DummyTransportRuntime",
             "DummyView",
+            "ImplantConformanceTestSuite",
             "InteractiveShellTestSuite",
             "MemoryTransport",
             "MemoryTransportListener",
             "PacedInteractiveInputSource",
-            "PluginConformanceTestSuite",
-            "assert_conforms_to_client_plugin",
+            "TransportConformanceTestSuite",
+            "assert_conforms_to_implant",
+            "assert_conforms_to_transport",
             "create_dummy_controller_request",
             "create_dummy_filesystem",
-            "create_dummy_plugin_config",
+            "create_dummy_implant_config",
+            "create_dummy_session_config",
+            "create_dummy_transport_config",
             "create_memory_transport_pair",
             "create_test_session",
             "pytest_plugin",
         ]
         assert sorted(testing.__all__) == sorted(expected)
-        assert len(testing.__all__) == 28
+        assert len(testing.__all__) == len(expected)
 
     def test_reexports_identity(self) -> None:
         """Verify re-exported types and functions match their origin implementations."""
 
-        from declusor.testing.conformance import PluginConformanceTestSuite
+        from declusor.testing.conformance import ImplantConformanceTestSuite, TransportConformanceTestSuite
         from declusor.testing.doubles.connection import DummyConnection
         from declusor.testing.doubles.readline import DummyReadlineAdapter
         from declusor.testing.doubles.transport import DummyTransport, MemoryTransport, MemoryTransportListener
         from declusor.testing.doubles.view import DummyView
         from declusor.testing.factories import create_test_session
 
-        assert testing.PluginConformanceTestSuite is PluginConformanceTestSuite
+        assert testing.ImplantConformanceTestSuite is ImplantConformanceTestSuite
+        assert testing.TransportConformanceTestSuite is TransportConformanceTestSuite
         assert testing.DummyConnection is DummyConnection
         assert testing.DummyReadlineAdapter is DummyReadlineAdapter
         assert testing.DummyTransport is DummyTransport
@@ -93,7 +101,7 @@ class TestRootExports:
         assert sorted(declusor.__all__) == sorted(expected)
         assert len(declusor.__all__) == 12
         for symbol in expected:
-            assert symbol in dir(declusor), f"declusor is missing export: {symbol}"
+            assert hasattr(declusor, symbol), f"declusor is missing export: {symbol}"
 
 
 class TestTestingDoublesExports:
@@ -103,29 +111,32 @@ class TestTestingDoublesExports:
         """Every declared doubles symbol is exported and accessible."""
 
         expected = [
-            "create_memory_transport_pair",
             "DisconnectAwareInputSource",
             "DummyApplication",
             "DummyCommand",
-            "DummyConfig",
             "DummyConnection",
+            "DummyImplant",
+            "DummyImplantConfig",
+            "DummyImplantFileStore",
+            "DummyImplantRuntime",
             "DummyInputSource",
             "DummyOperationRenderer",
-            "DummyPlugin",
-            "DummyPluginFileStore",
-            "DummyPluginRuntime",
             "DummyReadlineAdapter",
             "DummyRouter",
             "DummySessionRunner",
             "DummySocket",
             "DummyTransport",
+            "DummyTransportConfig",
+            "DummyTransportExtension",
+            "DummyTransportRuntime",
             "DummyView",
             "MemoryTransport",
             "MemoryTransportListener",
             "PacedInteractiveInputSource",
+            "create_memory_transport_pair",
         ]
 
         assert sorted(testing.doubles.__all__) == sorted(expected)
-        assert len(testing.doubles.__all__) == 20
+        assert len(testing.doubles.__all__) == len(expected)
         for symbol in expected:
             assert symbol in dir(testing.doubles), f"declusor.testing.doubles is missing export: {symbol}"

@@ -8,7 +8,9 @@ from declusor import contract
 from declusor.testing import doubles
 
 from .factories import (
-    create_dummy_plugin_config,
+    create_dummy_implant_config,
+    create_dummy_session_config,
+    create_dummy_transport_config,
     create_test_session,
 )
 
@@ -49,10 +51,10 @@ def dummy_connection(dummy_renderer: doubles.DummyOperationRenderer) -> doubles.
 
 
 @pytest.fixture
-def dummy_file_store() -> doubles.DummyPluginFileStore:
-    """Provide a fresh doubles.DummyPluginFileStore."""
+def dummy_file_store() -> doubles.DummyImplantFileStore:
+    """Provide a fresh doubles.DummyImplantFileStore."""
 
-    return doubles.DummyPluginFileStore()
+    return doubles.DummyImplantFileStore()
 
 
 @pytest.fixture
@@ -60,7 +62,7 @@ def test_session(
     dummy_connection: doubles.DummyConnection,
     dummy_view: doubles.DummyView,
     dummy_input_source: doubles.DummyInputSource,
-    dummy_file_store: doubles.DummyPluginFileStore,
+    dummy_file_store: doubles.DummyImplantFileStore,
 ) -> contract.SessionContext:
     """Provide a SessionContext wired to isolated test doubles."""
 
@@ -73,19 +75,28 @@ def test_session(
 
 
 @pytest.fixture
-def dummy_runtime(dummy_file_store: doubles.DummyPluginFileStore) -> doubles.DummyPluginRuntime:
-    """Provide a fresh doubles.DummyPluginRuntime."""
+def dummy_runtime(dummy_file_store: doubles.DummyImplantFileStore) -> doubles.DummyImplantRuntime:
+    """Provide a fresh doubles.DummyImplantRuntime."""
 
-    return doubles.DummyPluginRuntime(file_store=dummy_file_store)
+    return doubles.DummyImplantRuntime(file_store=dummy_file_store)
 
 
 @pytest.fixture
-def dummy_plugin() -> Generator[type[doubles.DummyPlugin], None, None]:
-    """Provide a clean doubles.DummyPlugin class with isolated static state."""
+def dummy_implant() -> Generator[type[doubles.DummyImplant], None, None]:
+    """Provide a clean doubles.DummyImplant class with isolated static state."""
 
-    doubles.DummyPlugin.reset()
-    yield doubles.DummyPlugin
-    doubles.DummyPlugin.reset()
+    doubles.DummyImplant.reset()
+    yield doubles.DummyImplant
+    doubles.DummyImplant.reset()
+
+
+@pytest.fixture
+def dummy_transport_extension() -> Generator[type[doubles.DummyTransportExtension], None, None]:
+    """Provide a clean doubles.DummyTransportExtension class with isolated static state."""
+
+    doubles.DummyTransportExtension.reset()
+    yield doubles.DummyTransportExtension
+    doubles.DummyTransportExtension.reset()
 
 
 @pytest.fixture
@@ -103,10 +114,24 @@ def dummy_socket() -> doubles.DummySocket:
 
 
 @pytest.fixture
-def dummy_plugin_config() -> contract.PluginConfig[contract.ParsedArguments]:
-    """Provide a standard test PluginConfig."""
+def dummy_implant_config() -> contract.ImplantConfig[contract.ParsedArguments]:
+    """Provide a standard test ImplantConfig."""
 
-    return create_dummy_plugin_config()
+    return create_dummy_implant_config()
+
+
+@pytest.fixture
+def dummy_transport_config() -> contract.TransportConfig[contract.ParsedArguments]:
+    """Provide a standard test TransportConfig."""
+
+    return create_dummy_transport_config()
+
+
+@pytest.fixture
+def dummy_session_config() -> contract.SessionConfig:
+    """Provide a standard test SessionConfig."""
+
+    return create_dummy_session_config()
 
 
 @pytest.fixture
@@ -139,10 +164,11 @@ def dummy_session_runner() -> doubles.DummySessionRunner:
 
 @pytest.fixture
 def dummy_app() -> doubles.DummyApplication:
-    """Provide a fresh doubles.DummyApplication with doubles.DummyPlugin registered."""
+    """Provide a fresh doubles.DummyApplication with DummyImplant and DummyTransportExtension registered."""
 
     declusor_app = doubles.DummyApplication()
-    declusor_app.plugin_manager.register(doubles.DummyPlugin)
+    declusor_app.implant_manager.register(doubles.DummyImplant)
+    declusor_app.transport_manager.register(doubles.DummyTransportExtension)
 
     return declusor_app
 
@@ -151,16 +177,19 @@ __all__ = [
     "dummy_app",
     "dummy_connection",
     "dummy_file_store",
+    "dummy_implant",
+    "dummy_implant_config",
     "dummy_input_source",
-    "dummy_plugin",
-    "dummy_plugin_config",
     "dummy_readline",
     "dummy_renderer",
     "dummy_router",
     "dummy_runtime",
+    "dummy_session_config",
     "dummy_session_runner",
     "dummy_socket",
     "dummy_transport",
+    "dummy_transport_config",
+    "dummy_transport_extension",
     "dummy_view",
     "memory_transport_listener",
     "memory_transport_pair",

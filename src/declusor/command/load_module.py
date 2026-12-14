@@ -46,17 +46,17 @@ class LoadModule(BaseStreamCommand):
         session.connection.write(self._payload(session))
 
     def _payload(self, session: contract.SessionContext, /) -> bytes:
-        """Load module from plugin assets and render using the active renderer."""
+        """Load module from implant assets and render using the active renderer."""
 
-        module_path = session.plugin.find_module(self._dto.module_name)
+        module_path = session.implant.find_module(self._dto.module_name)
 
         if not module_path:
             raise config.InvalidOperation(f"Module {self._dto.module_name!r} could not be found.")
 
-        if not util.validate_file_relative(module_path, session.plugin.filesystem.modules):
+        if not util.validate_file_relative(module_path, session.implant.filesystem.modules):
             raise config.InvalidOperation(f"Module path {self._dto.module_name!r} is outside the permitted modules directory.")
 
-        module_bytes = session.plugin.load_module(module_path)
+        module_bytes = session.implant.load_module(module_path)
         module_b64 = util.convert_to_base64(module_bytes)
 
         return render_encoded_command(

@@ -5,13 +5,13 @@ import pytest
 from declusor import config, contract, core, testing, util
 
 
-class TestDummyPluginFileStore:
-    """Verify behavior of the DummyPluginFileStore double."""
+class TestDummyImplantFileStore:
+    """Verify behavior of the DummyImplantFileStore double."""
 
     def test_render_launcher_substitutions(self) -> None:
         """Ensure render_launcher substitutes host, port, and token into script."""
 
-        store = testing.DummyPluginFileStore()
+        store = testing.DummyImplantFileStore()
         rendered = store.render_launcher("10.0.0.1", 4444, acknowledge=b"\xaa\xbb")
 
         assert b"10.0.0.1" in rendered
@@ -22,7 +22,7 @@ class TestDummyPluginFileStore:
     def test_load_libraries(self) -> None:
         """Ensure load_all_libraries and load_library return payloads and record calls."""
 
-        store = testing.DummyPluginFileStore()
+        store = testing.DummyImplantFileStore()
 
         libraries = store.load_all_libraries()
         assert libraries == {"default.sh": b"dummy_library_payload"}
@@ -35,7 +35,7 @@ class TestDummyPluginFileStore:
     def test_load_modules_and_overrides(self) -> None:
         """Ensure load_module supports default and custom module registrations."""
 
-        store = testing.DummyPluginFileStore()
+        store = testing.DummyImplantFileStore()
 
         assert store.load_module("default_mod") == b"module_bytes:default_mod"
 
@@ -46,7 +46,7 @@ class TestDummyPluginFileStore:
     def test_simulated_errors(self) -> None:
         """Ensure configured errors raise on library, module, or render operations."""
 
-        store = testing.DummyPluginFileStore()
+        store = testing.DummyImplantFileStore()
 
         store.load_library_error = config.ConnectionError("library load fail")
         with pytest.raises(config.ConnectionError, match="library load fail"):
@@ -63,22 +63,22 @@ class TestDummyPluginFileStore:
     def test_find_module_modules_prefix_normalization(self) -> None:
         """Ensure find_module normalizes module names prefixed with modules/."""
 
-        store = testing.DummyPluginFileStore(modules={"discovery/sysinfo": b"sysinfo"})
+        store = testing.DummyImplantFileStore(modules={"discovery/sysinfo": b"sysinfo"})
 
         resolved = store.find_module("modules/discovery/sysinfo")
         assert resolved is not None
         assert resolved.name == "sysinfo"
 
 
-class TestDummyPluginRuntime:
-    """Verify behavior of the DummyPluginRuntime double."""
+class TestDummyImplantRuntime:
+    """Verify behavior of the DummyImplantRuntime double."""
 
     def test_launcher_delivery_properties(self) -> None:
         """Ensure launcher exposes text and script bytes matching client_script."""
 
-        runtime = testing.DummyPluginRuntime(client_script="echo hello")
+        runtime = testing.DummyImplantRuntime(client_script="echo hello")
 
-        assert isinstance(runtime.processor, contract.IPluginProcessor)
+        assert isinstance(runtime.processor, contract.IImplantProcessor)
         assert isinstance(runtime.launcher, contract.LauncherDelivery)
         assert runtime.launcher.text == "echo hello"
         assert runtime.launcher.script == b"echo hello"
@@ -87,7 +87,7 @@ class TestDummyPluginRuntime:
         """Ensure create_connection returns target connection and records instance."""
 
         conn = testing.DummyConnection()
-        runtime = testing.DummyPluginRuntime(connection_to_return=conn)
+        runtime = testing.DummyImplantRuntime(connection_to_return=conn)
 
         dummy_transport = testing.DummyTransport()
         created = runtime.create_connection(dummy_transport)
@@ -96,27 +96,27 @@ class TestDummyPluginRuntime:
         assert runtime.created_connections == [conn]
 
 
-class TestDummyPlugin:
-    """Verify behavior of the DummyPlugin extension double."""
+class TestDummyImplant:
+    """Verify behavior of the DummyImplant extension double."""
 
     def test_metadata_and_parser_configuration(self) -> None:
-        """Ensure DummyPlugin exposes metadata and records parser configuration."""
+        """Ensure DummyImplant exposes metadata and records parser configuration."""
 
-        testing.DummyPlugin.reset()
-        assert testing.DummyPlugin.name == "dummy"
+        testing.DummyImplant.reset()
+        assert testing.DummyImplant.name == "dummy"
 
         parser = util.Parser()
-        testing.DummyPlugin.configure_parser(parser)
-        assert testing.DummyPlugin.configured_parsers == [parser]
+        testing.DummyImplant.configure_parser(parser)
+        assert testing.DummyImplant.configured_parsers == [parser]
 
     def test_options_extraction_and_config_building(self) -> None:
         """Ensure extract_options and build_config construct valid PluginConfig."""
 
         raw = {"sample_key": "sample_val"}
-        options = testing.DummyPlugin.extract_options(raw)
+        options = testing.DummyImplant.extract_options(raw)
         assert isinstance(options, dict)
 
-        cfg = testing.DummyPlugin.build_config("10.0.0.5", 8000, options)
+        cfg = testing.DummyImplant.build_config("10.0.0.5", 8000, options)
         assert cfg.kind == "dummy"
         assert cfg.host == "10.0.0.5"
         assert cfg.port == 8000
@@ -125,31 +125,31 @@ class TestDummyPlugin:
     def test_validation_and_simulated_errors(self) -> None:
         """Ensure validate enforces invariants and supports error injection."""
 
-        testing.DummyPlugin.reset()
-        cfg = testing.DummyPlugin.build_config("10.0.0.5", 8000, {})
+        testing.DummyImplant.reset()
+        cfg = testing.DummyImplant.build_config("10.0.0.5", 8000, {})
 
-        testing.DummyPlugin.validate(cfg)
+        testing.DummyImplant.validate(cfg)
 
-        testing.DummyPlugin.validation_error = config.ParserError("invalid options")
+        testing.DummyImplant.validation_error = config.ParserError("invalid options")
         with pytest.raises(config.ParserError, match="invalid options"):
-            testing.DummyPlugin.validate(cfg)
+            testing.DummyImplant.validate(cfg)
 
     def test_build_runtime_and_reset(self) -> None:
-        """Ensure build_runtime instantiates IPluginRuntime and reset() clears state."""
+        """Ensure build_runtime instantiates IImplantRuntime and reset() clears state."""
 
-        testing.DummyPlugin.reset()
-        cfg = testing.DummyPlugin.build_config("10.0.0.5", 8000, {})
-        runtime = testing.DummyPlugin.build_runtime(cfg)
+        testing.DummyImplant.reset()
+        cfg = testing.DummyImplant.build_config("10.0.0.5", 8000, {})
+        runtime = testing.DummyImplant.build_runtime(cfg)
 
-        assert isinstance(runtime, contract.IPluginRuntime)
+        assert isinstance(runtime, contract.IImplantRuntime)
 
         parser = util.Parser()
-        testing.DummyPlugin.configure_parser(parser)
-        assert len(testing.DummyPlugin.configured_parsers) == 1
+        testing.DummyImplant.configure_parser(parser)
+        assert len(testing.DummyImplant.configured_parsers) == 1
 
-        testing.DummyPlugin.reset()
-        assert len(testing.DummyPlugin.configured_parsers) == 0
-        assert testing.DummyPlugin.validation_error is None
+        testing.DummyImplant.reset()
+        assert len(testing.DummyImplant.configured_parsers) == 0
+        assert testing.DummyImplant.validation_error is None
 
 
 class TestDummyRouter:
@@ -273,7 +273,7 @@ class TestDummyApplication:
     def test_run_calls_recording(self) -> None:
         """Ensure run records PluginConfig calls."""
 
-        cfg = testing.create_dummy_plugin_config()
+        cfg = testing.create_dummy_session_config()
         app = testing.DummyApplication()
 
         app.run(cfg)
@@ -283,15 +283,16 @@ class TestDummyApplication:
         """Ensure register_plugin adds plugin to internal PluginManager."""
 
         app = testing.DummyApplication()
-        assert isinstance(app.manager, core.PluginManager)
+        assert isinstance(app.implant_manager, core.ImplantManager)
+        assert isinstance(app.transport_manager, core.TransportManager)
 
-        app.plugin_manager.register(testing.DummyPlugin)
-        assert testing.DummyPlugin.name in app.manager.names()
+        app.implant_manager.register(testing.DummyImplant)
+        assert testing.DummyImplant.name in app.implant_manager.names()
 
     def test_simulated_run_error(self) -> None:
         """Ensure run_error raises when run is invoked."""
 
-        cfg = testing.create_dummy_plugin_config()
+        cfg = testing.create_dummy_session_config()
         app = testing.DummyApplication()
         app.run_error = config.ConnectionError("run failed")
 

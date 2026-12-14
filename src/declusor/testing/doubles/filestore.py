@@ -1,4 +1,4 @@
-"""In-memory plugin file store double."""
+"""In-memory implant file store double."""
 
 import os
 from collections.abc import Mapping
@@ -7,7 +7,7 @@ from pathlib import Path
 from declusor import config, contract
 
 
-class DummyPluginFileStore(contract.IPluginProcessor):
+class DummyImplantFileStore(contract.IImplantProcessor):
     """Fully-typed in-memory file store for client scripts, libraries, and modules."""
 
     def __init__(
@@ -16,9 +16,9 @@ class DummyPluginFileStore(contract.IPluginProcessor):
         library_bytes: bytes = b"dummy_library_payload",
         modules: dict[str, bytes] | None = None,
         libraries_map: dict[str, bytes] | None = None,
-        filesystem: contract.PluginFilesystem | None = None,
+        filesystem: contract.ImplantFilesystem | None = None,
     ) -> None:
-        """Initialize in-memory plugin file store double with mock assets and filesystem."""
+        """Initialize in-memory implant file store double with mock assets and filesystem."""
 
         self.script_template: str = script_template
         self.library_bytes: bytes = library_bytes
@@ -38,7 +38,7 @@ class DummyPluginFileStore(contract.IPluginProcessor):
             self._filesystem = filesystem
         else:
             root = Path("/tmp/dummy_assets")
-            self._filesystem = contract.PluginFilesystem(
+            self._filesystem = contract.ImplantFilesystem(
                 root=root,
                 assets=root,
                 launchers=root / "launchers",
@@ -47,8 +47,8 @@ class DummyPluginFileStore(contract.IPluginProcessor):
             )
 
     @property
-    def filesystem(self) -> contract.PluginFilesystem:
-        """In-memory or mock plugin filesystem layout."""
+    def filesystem(self) -> contract.ImplantFilesystem:
+        """In-memory or mock implant filesystem layout."""
 
         return self._filesystem
 
@@ -65,12 +65,11 @@ class DummyPluginFileStore(contract.IPluginProcessor):
         *,
         acknowledge: bytes = b"",
         kind: config.LauncherKind = config.LauncherKind.STAGELESS,
-        transport_layer: config.TransportLayer = config.DEFAULT_TRANSPORT_LAYER,
-        transport_key: bytes | None = None,
+        client_connector: str = "",
     ) -> bytes:
         """Render client script from configured template as bytes."""
 
-        del transport_layer, transport_key
+        del client_connector
 
         if self.render_error is not None:
             raise self.render_error
@@ -140,7 +139,7 @@ class DummyPluginFileStore(contract.IPluginProcessor):
             return self.modules[str(module_path)]
 
         if self.modules:
-            raise FileNotFoundError(f"Module {rel_name!r} not found in DummyPluginFileStore.")
+            raise FileNotFoundError(f"Module {rel_name!r} not found in DummyImplantFileStore.")
 
         return f"module_bytes:{rel_name}".encode()
 

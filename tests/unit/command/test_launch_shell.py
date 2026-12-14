@@ -164,7 +164,7 @@ class TestLaunchShell:
         self,
         dummy_connection: testing.DummyConnection,
         dummy_view: testing.DummyView,
-        dummy_file_store: testing.DummyPluginFileStore,
+        dummy_file_store: testing.DummyImplantFileStore,
     ) -> None:
         """LaunchShell raises InvalidOperation when session context has no active input source."""
 
@@ -172,7 +172,7 @@ class TestLaunchShell:
             connection=dummy_connection,
             view=dummy_view,
             input_source=None,
-            plugin_processor=dummy_file_store,
+            implant_processor=dummy_file_store,
         )
         command = LaunchShell(LaunchShellDTO())
 
@@ -256,7 +256,7 @@ class TestLaunchShell:
         self,
         dummy_connection: testing.DummyConnection,
         dummy_view: testing.DummyView,
-        dummy_file_store: testing.DummyPluginFileStore,
+        dummy_file_store: testing.DummyImplantFileStore,
     ) -> None:
         """LaunchShell ensures task pool stop and wait_all run even when input handling raises an unhandled exception."""
 
@@ -269,7 +269,7 @@ class TestLaunchShell:
             connection=dummy_connection,
             view=dummy_view,
             input_source=CrashingInputSource(),
-            plugin_processor=dummy_file_store,
+            implant_processor=dummy_file_store,
         )
         command = LaunchShell(LaunchShellDTO())
         command.send_request(session)
@@ -642,7 +642,7 @@ class TestLaunchShell:
         self,
         dummy_connection: testing.DummyConnection,
         dummy_view: testing.DummyView,
-        dummy_file_store: testing.DummyPluginFileStore,
+        dummy_file_store: testing.DummyImplantFileStore,
         dummy_renderer: testing.DummyOperationRenderer,
     ) -> None:
         """LaunchShell displays banner, forwards inputs, streams output, and terminates cleanly on interrupt."""
@@ -660,7 +660,7 @@ class TestLaunchShell:
             connection=dummy_connection,
             view=dummy_view,
             input_source=input_source,
-            plugin_processor=dummy_file_store,
+            implant_processor=dummy_file_store,
         )
 
         dto = LaunchShellDTO(banner=banner)
@@ -682,7 +682,7 @@ class TestLaunchShell:
         self,
         dummy_connection: testing.DummyConnection,
         dummy_view: testing.DummyView,
-        dummy_file_store: testing.DummyPluginFileStore,
+        dummy_file_store: testing.DummyImplantFileStore,
         dummy_renderer: testing.DummyOperationRenderer,
     ) -> None:
         """LaunchShell surfaces ConnectionError in output streamer to view and cleanly shuts down session."""
@@ -698,7 +698,7 @@ class TestLaunchShell:
             connection=dummy_connection,
             view=dummy_view,
             input_source=input_source,
-            plugin_processor=dummy_file_store,
+            implant_processor=dummy_file_store,
         )
 
         dto = LaunchShellDTO()

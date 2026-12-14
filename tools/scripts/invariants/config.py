@@ -10,8 +10,39 @@ CI_WORKFLOW_PATH: Final[Path] = WORKFLOWS_DIR / "ci.yml"
 SRC_ROOT: Final[Path] = REPO_ROOT / "src" / "declusor"
 TESTS_ROOT: Final[Path] = REPO_ROOT / "tests"
 UNIT_ROOT: Final[Path] = TESTS_ROOT / "unit"
+IMPLANTS_ROOT: Final[Path] = REPO_ROOT / "implants"
+TRANSPORTS_ROOT: Final[Path] = REPO_ROOT / "transports"
 
-FORBIDDEN_TEST_PLUGIN_IMPORTS: Final[frozenset[str]] = frozenset({"declusor_py_socket", "declusor_shell_socket"})
+
+def discover_extension_packages() -> frozenset[str]:
+    """Discover all top-level Python package names under ``implants/*/src/*`` and ``transports/*/src/*``."""
+
+    packages: set[str] = {
+        "declusor_py_socket",
+        "declusor_shell_socket",
+        "declusor_transport_tcp",
+        "declusor_transport_xor",
+        "declusor_transport_hmac",
+    }
+
+    for root in (IMPLANTS_ROOT, TRANSPORTS_ROOT):
+        if not root.is_dir():
+            continue
+
+        for ext_dir in root.iterdir():
+            src_dir = ext_dir / "src"
+
+            if not src_dir.is_dir():
+                continue
+
+            for pkg in src_dir.iterdir():
+                if pkg.is_dir() and not pkg.name.startswith((".", "_")):
+                    packages.add(pkg.name)
+
+    return frozenset(packages)
+
+
+FORBIDDEN_EXTENSION_IMPORTS: Final[frozenset[str]] = discover_extension_packages()
 
 RUNTIME_DEP_EXEMPT_LAYERS: Final[frozenset[str]] = frozenset({"testing"})
 
@@ -23,9 +54,10 @@ LAYER_ALLOWED_IMPORTS: Final[dict[str, frozenset[str]]] = {
     "command": frozenset({"config", "util", "contract", "command"}),
     "presentation": frozenset({"config", "util", "contract", "presentation"}),
     "controller": frozenset({"config", "util", "contract", "command", "controller"}),
-    "core": frozenset({"config", "util", "contract", "controller", "transport", "core"}),
-    "app": frozenset({"config", "util", "contract", "controller", "transport", "presentation", "core", "app"}),
-    "testing": frozenset({"config", "util", "contract", "command", "controller", "transport", "presentation", "core", "testing"}),
+    "core": frozenset({"config", "util", "contract", "controller", "core"}),
+    "app": frozenset({"config", "util", "contract", "controller", "presentation", "core", "app"}),
+    "main": frozenset({"config", "util", "contract", "presentation", "core", "app", "main"}),
+    "testing": frozenset({"config", "util", "contract", "command", "controller", "presentation", "core", "testing"}),
 }
 
 README_EXEMPT_PACKAGES: Final[frozenset[Path]] = frozenset({Path("."), Path("testing/doubles")})

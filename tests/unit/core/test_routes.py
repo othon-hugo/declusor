@@ -27,11 +27,11 @@ class TestOfficialRoutesAndValidation:
         normalized = core.normalize_and_validate_routes({"  custom  ": core.OFFICIAL_ROUTES["eval"]})
         assert list(normalized) == ["custom"]
 
-        with pytest.raises(config.PluginValidationError, match="protected route"):
+        with pytest.raises(config.ImplantValidationError, match="protected route"):
             core.normalize_and_validate_routes({" help ": core.OFFICIAL_ROUTES["eval"]})
 
     def test_normalize_and_validate_routes__duplicate_after_strip__raises_validation_error(self) -> None:
         """Duplicate route names after whitespace stripping fail fast."""
 
-        with pytest.raises(config.PluginValidationError, match="duplicate"):
+        with pytest.raises(config.ImplantValidationError, match="duplicate"):
             core.normalize_and_validate_routes({"cmd": core.OFFICIAL_ROUTES["eval"], " cmd ": core.OFFICIAL_ROUTES["eval"]})

@@ -1,14 +1,16 @@
 ##@ Testing & Verification
 
-.PHONY: test _test-declusor _test-plugins _test-plugin
+.PHONY: test _test-declusor _test-implants _test-implant _test-transports _test-transport
 
 test: ## Test the selected TARGET
 ifeq ($(TARGET),declusor)
 	$(MAKE) _test-declusor
-else ifeq ($(TARGET),plugins)
-	$(MAKE) _test-plugin
+else ifeq ($(TARGET),implants)
+	$(MAKE) _test-implant
+else ifeq ($(TARGET),transports)
+	$(MAKE) _test-transport
 else ifeq ($(TARGET),all)
-	$(MAKE) _test-declusor _test-plugins
+	$(MAKE) _test-declusor _test-implants _test-transports
 else
 	$(error TARGET=$(TARGET) does not support test)
 endif
@@ -24,15 +26,28 @@ _test-declusor:
 	@echo "==> Running e2e tests in tests/e2e..."; \
 	$(PYTEST_EXEC) tests/e2e
 
-_test-plugins:
-	@for dir in $(PLUGIN_TEST_DIRS); do \
-		echo "==> Running plugin tests in $$dir..."; \
+_test-implants:
+	@for dir in $(IMPLANT_TEST_DIRS); do \
+		echo "==> Running implant tests in $$dir..."; \
 		$(PYTEST_EXEC) "$$dir" || exit 1; \
 	done
 
-_test-plugin:
-	@if [ -n "$(PLUGIN)" ]; then \
-		$(PYTEST_EXEC) "plugins/$(PLUGIN)/tests"; \
+_test-implant:
+	@if [ -n "$(IMPLANT)" ]; then \
+		$(PYTEST_EXEC) "implants/$(IMPLANT)/tests"; \
 	else \
-		$(MAKE) _test-plugins; \
+		$(MAKE) _test-implants; \
+	fi
+
+_test-transports:
+	@for dir in $(TRANSPORT_TEST_DIRS); do \
+		echo "==> Running transport tests in $$dir..."; \
+		$(PYTEST_EXEC) "$$dir" || exit 1; \
+	done
+
+_test-transport:
+	@if [ -n "$(TRANSPORT)" ]; then \
+		$(PYTEST_EXEC) "transports/$(TRANSPORT)/tests"; \
+	else \
+		$(MAKE) _test-transports; \
 	fi

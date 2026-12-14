@@ -11,32 +11,22 @@ def create_test_session(
     connection: contract.IConnection | None = None,
     view: contract.IView | None = None,
     input_source: contract.IInputSource | None = None,
-    files: contract.IPluginProcessor | None = None,
+    files: contract.IImplantProcessor | None = None,
 ) -> contract.SessionContext:
-    """Create a SessionContext populated with test doubles by default.
-
-    Args:
-        connection: Connection double to inject. Defaults to doubles.DummyConnection.
-        view: View double to inject. Defaults to doubles.DummyView.
-        input_source: Input source double to inject. Defaults to doubles.DummyInputSource.
-        files: File store double to inject. Defaults to doubles.DummyPluginFileStore.
-
-    Returns:
-        A ready-to-use SessionContext instance.
-    """
+    """Create a SessionContext populated with test doubles by default."""
 
     return contract.SessionContext(
         connection=connection or doubles.DummyConnection(),
         view=view or doubles.DummyView(),
         input_source=input_source or doubles.DummyInputSource(),
-        plugin_processor=files or doubles.DummyPluginFileStore(),
+        implant_processor=files or doubles.DummyImplantFileStore(),
     )
 
 
-def create_dummy_filesystem(root: Path = Path(".")) -> contract.PluginFilesystem:
-    """Create a PluginFilesystem pointing all directories at ``root``."""
+def create_dummy_filesystem(root: Path = Path(".")) -> contract.ImplantFilesystem:
+    """Create an ImplantFilesystem pointing all directories at ``root``."""
 
-    return contract.PluginFilesystem(
+    return contract.ImplantFilesystem(
         root=root,
         assets=root,
         launchers=root,
@@ -45,12 +35,12 @@ def create_dummy_filesystem(root: Path = Path(".")) -> contract.PluginFilesystem
     )
 
 
-def create_dummy_plugin_config(
+def create_dummy_implant_config(
     kind: str = "dummy",
     host: str = "127.0.0.1",
     port: int = 9000,
-    filesystem: contract.PluginFilesystem | None = None,
-    options: doubles.DummyConfig | None = None,
+    filesystem: contract.ImplantFilesystem | None = None,
+    options: doubles.DummyImplantConfig | None = None,
     mode: config.ExecutionMode = config.DEFAULT_EXECUTION_MODE,
     *,
     timeout: float | None = None,
@@ -58,36 +48,15 @@ def create_dummy_plugin_config(
     launcher_output_mode: config.LauncherOutputMode = config.DEFAULT_LAUNCHER_OUTPUT_MODE,
     launcher_output_path: Path | None = None,
     launcher_wrapper: str | None = None,
-    transport_layer: config.TransportLayer = config.DEFAULT_TRANSPORT_LAYER,
-    transport_key: bytes | None = None,
-) -> contract.PluginConfig[doubles.DummyConfig]:
-    """Create a PluginConfig instance for testing.
+) -> contract.ImplantConfig[doubles.DummyImplantConfig]:
+    """Create an ImplantConfig instance for testing."""
 
-    Args:
-        kind: Client implementation identifier. Defaults to "dummy".
-        host: Host address. Defaults to "127.0.0.1".
-        port: Port number. Defaults to 9000.
-        filesystem: Optional PluginFilesystem instance. Defaults to None.
-        options: Plugin options dictionary. Defaults to empty doubles.DummyConfig.
-        mode: Application execution mode.
-        timeout: Default network socket operation timeout in seconds.
-        launcher_kind: Client launcher delivery style.
-        launcher_output_mode: Delivery mode for the generated client launcher.
-        launcher_output_path: Destination file path when launcher_output_mode is FILE.
-        launcher_wrapper: Optional shell invocation wrapper template.
-        transport_layer: Selected transport layer protocol.
-        transport_key: Optional pre-shared key bytes for the transport layer.
-
-    Returns:
-        An immutable PluginConfig dataclass instance.
-    """
-
-    return contract.PluginConfig(
+    return contract.ImplantConfig(
         kind=kind,
         host=host,
         port=port,
-        options=options if options is not None else doubles.DummyConfig(),
-        options_type=doubles.DummyConfig,
+        options=options if options is not None else doubles.DummyImplantConfig(),
+        options_type=doubles.DummyImplantConfig,
         filesystem=filesystem or create_dummy_filesystem(),
         mode=mode,
         timeout=timeout,
@@ -95,9 +64,75 @@ def create_dummy_plugin_config(
         launcher_output_mode=launcher_output_mode,
         launcher_output_path=launcher_output_path,
         launcher_wrapper=launcher_wrapper,
-        transport_layer=transport_layer,
-        transport_key=transport_key,
     )
+
+
+def create_dummy_transport_config(
+    kind: str = "dummy_transport",
+    host: str = "127.0.0.1",
+    port: int = 9000,
+    options: doubles.DummyTransportConfig | None = None,
+    *,
+    timeout: float | None = None,
+) -> contract.TransportConfig[doubles.DummyTransportConfig]:
+    """Create a TransportConfig instance for testing."""
+
+    return contract.TransportConfig(
+        kind=kind,
+        host=host,
+        port=port,
+        options=options if options is not None else doubles.DummyTransportConfig(),
+        options_type=doubles.DummyTransportConfig,
+        timeout=timeout,
+    )
+
+
+def create_dummy_session_config(
+    implant_kind: str = "dummy",
+    transport_kind: str = "dummy_transport",
+    host: str = "127.0.0.1",
+    port: int = 9000,
+    *,
+    implant: contract.ImplantConfig[contract.ParsedArguments] | None = None,
+    transport: contract.TransportConfig[contract.ParsedArguments] | None = None,
+    filesystem: contract.ImplantFilesystem | None = None,
+    mode: config.ExecutionMode = config.DEFAULT_EXECUTION_MODE,
+    timeout: float | None = None,
+    launcher_kind: config.LauncherKind = config.DEFAULT_LAUNCHER_KIND,
+    launcher_output_mode: config.LauncherOutputMode = config.DEFAULT_LAUNCHER_OUTPUT_MODE,
+    launcher_output_path: Path | None = None,
+    launcher_wrapper: str | None = None,
+) -> contract.SessionConfig:
+    """Create a composed SessionConfig pairing implant and transport test configs."""
+
+    implant_cfg = (
+        implant
+        if implant is not None
+        else create_dummy_implant_config(
+            kind=implant_kind,
+            host=host,
+            port=port,
+            filesystem=filesystem,
+            mode=mode,
+            timeout=timeout,
+            launcher_kind=launcher_kind,
+            launcher_output_mode=launcher_output_mode,
+            launcher_output_path=launcher_output_path,
+            launcher_wrapper=launcher_wrapper,
+        )
+    )
+    transport_cfg = (
+        transport
+        if transport is not None
+        else create_dummy_transport_config(
+            kind=transport_kind,
+            host=host,
+            port=port,
+            timeout=timeout,
+        )
+    )
+
+    return contract.SessionConfig(implant=implant_cfg, transport=transport_cfg)
 
 
 @overload
@@ -118,15 +153,7 @@ def create_dummy_controller_request[T: contract.ControllerArguments](
     text: str = "",
     argument_type: type[T] | None = None,
 ) -> contract.IControllerRequest[T] | contract.IControllerRequest[contract.ControllerArguments]:
-    """Create a ControllerRequest instance wrapping command text.
-
-    Args:
-        text: Raw command string passed to the controller.
-        argument_type: Optional expected ControllerArguments TypedDict type.
-
-    Returns:
-        An IControllerRequest instance.
-    """
+    """Create a ControllerRequest instance wrapping command text."""
 
     from declusor.presentation.request import ControllerRequest
 

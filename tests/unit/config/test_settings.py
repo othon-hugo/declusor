@@ -29,17 +29,17 @@ class TestPathSettings:
         assert config.ROOT_DIR.is_absolute()
         assert (config.ROOT_DIR / "pyproject.toml").exists()
 
-    def test_settings__plugins_dir__is_child_of_root_dir(self) -> None:
-        """Verify PLUGINS_DIR resolves to the repository plugins directory."""
+    def test_settings__implants_and_transports_dirs__are_children_of_root_dir(self) -> None:
+        """Verify IMPLANTS_DIR and TRANSPORTS_DIR resolve under repository root."""
 
-        expected = (config.ROOT_DIR / "plugins").resolve()
-        assert expected == config.PLUGINS_DIR
+        assert (config.ROOT_DIR / "implants").resolve() == config.IMPLANTS_DIR
+        assert (config.ROOT_DIR / "transports").resolve() == config.TRANSPORTS_DIR
 
-    def test_settings__user_plugins_dir__is_child_of_home_declusor_dir(self) -> None:
-        """Verify USER_PLUGINS_DIR resolves to ~/.declusor/plugins."""
+    def test_settings__user_extension_dirs__are_children_of_home_declusor_dir(self) -> None:
+        """Verify USER_IMPLANTS_DIR and USER_TRANSPORTS_DIR resolve under ~/.declusor."""
 
-        expected = (Path.home() / ".declusor" / "plugins").resolve()
-        assert expected == config.USER_PLUGINS_DIR
+        assert (Path.home() / ".declusor" / "implants").resolve() == config.USER_IMPLANTS_DIR
+        assert (Path.home() / ".declusor" / "transports").resolve() == config.USER_TRANSPORTS_DIR
 
 
 class TestProtocolSettings:
@@ -70,15 +70,17 @@ class TestProtocolSettings:
 class TestDefaultModeSettings:
     """Tests for default mode and plugin configuration constants."""
 
-    def test_settings__entry_point_group__matches_plugin_metadata_group(self) -> None:
-        """Verify ENTRY_POINT_GROUP identifies the standard plugin metadata group."""
+    def test_settings__entry_point_groups__match_implant_and_transport_groups(self) -> None:
+        """Verify entry point groups identify declusor.implants and declusor.transports."""
 
-        assert config.ENTRY_POINT_GROUP == "declusor.plugins"
+        assert config.IMPLANT_ENTRY_POINT_GROUP == "declusor.implants"
+        assert config.TRANSPORT_ENTRY_POINT_GROUP == "declusor.transports"
 
-    def test_settings__default_declusor_plugin__is_shell_socket(self) -> None:
-        """Verify DEFAULT_DECLUSOR_PLUGIN defaults to SHELL_SOCKET."""
+    def test_settings__default_declusor_implant_and_transport__match_expected_defaults(self) -> None:
+        """Verify DEFAULT_DECLUSOR_IMPLANT defaults to SHELL_SOCKET and TRANSPORT to TCP."""
 
-        assert config.DEFAULT_DECLUSOR_PLUGIN == config.DeclusorPlugins.SHELL_SOCKET
+        assert config.DEFAULT_DECLUSOR_IMPLANT == config.DeclusorImplants.SHELL_SOCKET
+        assert config.DEFAULT_DECLUSOR_TRANSPORT == config.DeclusorTransports.TCP
 
     def test_settings__default_execution_mode__is_cli(self) -> None:
         """Verify DEFAULT_EXECUTION_MODE defaults to CLI."""

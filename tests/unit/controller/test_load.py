@@ -30,7 +30,7 @@ class TestLoadController:
         self,
         test_session: contract.SessionContext,
         dummy_connection: testing.DummyConnection,
-        dummy_file_store: testing.DummyPluginFileStore,
+        dummy_file_store: testing.DummyImplantFileStore,
         dummy_renderer: testing.DummyOperationRenderer,
         dummy_view: testing.DummyView,
     ) -> None:
@@ -52,7 +52,7 @@ class TestLoadController:
         self,
         test_session: contract.SessionContext,
         dummy_connection: testing.DummyConnection,
-        dummy_file_store: testing.DummyPluginFileStore,
+        dummy_file_store: testing.DummyImplantFileStore,
         dummy_renderer: testing.DummyOperationRenderer,
     ) -> None:
         """call_load normalizes whitespace in module identifiers before lookup."""
@@ -107,7 +107,7 @@ class TestLoadController:
     def test_call_load__missing_module_in_store__raises_invalid_operation(
         self,
         test_session: contract.SessionContext,
-        dummy_file_store: testing.DummyPluginFileStore,
+        dummy_file_store: testing.DummyImplantFileStore,
     ) -> None:
         """call_load raises InvalidOperation when module cannot be located in the file store."""
 
@@ -123,20 +123,20 @@ class TestLoadController:
         dummy_view: testing.DummyView,
         dummy_input_source: testing.DummyInputSource,
     ) -> None:
-        """SessionContext fails fast when plugin_processor is None."""
+        """SessionContext fails fast when implant_processor is None."""
 
-        with pytest.raises(TypeError, match="plugin_processor"):
+        with pytest.raises(TypeError, match="implant_processor"):
             contract.SessionContext(
                 connection=dummy_connection,
                 view=dummy_view,
                 input_source=dummy_input_source,
-                plugin_processor=cast(contract.IPluginProcessor, None),
+                implant_processor=cast(contract.IImplantProcessor, None),
             )
 
     def test_call_load__unrendered_operation_payload__raises_invalid_operation(
         self,
         test_session: contract.SessionContext,
-        dummy_file_store: testing.DummyPluginFileStore,
+        dummy_file_store: testing.DummyImplantFileStore,
         dummy_renderer: testing.DummyOperationRenderer,
     ) -> None:
         """call_load raises InvalidOperation when client profile fails to render module script data."""
@@ -152,7 +152,7 @@ class TestLoadController:
         self,
         test_session: contract.SessionContext,
         dummy_connection: testing.DummyConnection,
-        dummy_file_store: testing.DummyPluginFileStore,
+        dummy_file_store: testing.DummyImplantFileStore,
         dummy_renderer: testing.DummyOperationRenderer,
     ) -> None:
         """call_load propagates connection write errors without swallowing them."""

@@ -25,33 +25,38 @@ class TestContractExports:
             "IConnection",
             "IControllerRequest",
             "IEntryPoint",
+            "IImplantExtension",
+            "IImplantProcessor",
+            "IImplantRuntime",
             "IInputSource",
             "InvalidOperation",
             "IOperationRenderer",
-            "IPluginExtension",
-            "IPluginProcessor",
-            "IPluginRuntime",
             "IReadlineAdapter",
             "IRouter",
             "ISessionRunner",
             "ISocket",
             "ITransport",
+            "ITransportExtension",
             "ITransportLayer",
             "ITransportListener",
+            "ITransportRuntime",
             "IView",
+            "ImplantConfig",
+            "ImplantExtensionType",
+            "ImplantFilesystem",
             "LauncherDelivery",
             "ParsedArguments",
-            "PluginConfig",
-            "PluginExtensionType",
-            "PluginFilesystem",
             "RouteHelp",
             "RouteRegistration",
             "RouteTable",
+            "SessionConfig",
             "SessionContext",
+            "TransportConfig",
+            "TransportExtensionType",
         ]
 
         assert sorted(contract.__all__) == sorted(expected)
-        assert len(contract.__all__) == 38
+        assert len(contract.__all__) == len(expected)
 
         for symbol in expected:
             assert symbol in dir(contract), f"declusor.contract is missing export: {symbol}"

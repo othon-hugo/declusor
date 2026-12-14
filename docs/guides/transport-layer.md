@@ -109,24 +109,25 @@ Encapsulates the raw transport stream inside standard WebSocket binary frames pr
 
 ## Available Layers
 
-Operators can enable one or more transport layers at startup using the `-L` / `--transport-layer` flag:
+Operators can select any discovered transport at startup using the `-T` / `--transport` flag (and load custom transports via `--transport-dir`):
 
-| Layer                   | CLI Flag       |      Status      | Description                                                                               |
+| Transport               | CLI Flag       |      Status      | Description                                                                               |
 | :---------------------- | :------------- | :--------------: | :---------------------------------------------------------------------------------------- |
-| **`xor`**               | `-L xor`       |  **Available**   | Repeating-key symmetric XOR stream obfuscation.                                           |
-| **`hmac`**              | `-L hmac`      | **Programmatic** | Keyed-hash message integrity and authentication without confidentiality.                  |
-| **`tls13`**             | `-L tls13`     |   **Upcoming**   | TLS 1.3 standard confidentiality, integrity, and authentication.                          |
-| **`noise_psk`**         | `-L noise_psk` |   **Upcoming**   | Mutual authentication and secure channel using Noise Protocol with pre-shared keys (PSK). |
-| **`chacha20_poly1305`** | `-L chacha20`  |   _Extensible_   | High-speed authenticated stream cipher (AEAD) ideal for embedded and non-AES-NI targets.  |
-| **`zlib`**              | `-L zlib`      |   _Extensible_   | Real-time stream compression to reduce bandwidth and speed up large transfers.            |
-| **`websocket`**         | `-L ws`        |   _Extensible_   | RFC 6455 WebSocket encapsulation for traversing HTTP proxies and Layer-7 firewalls.       |
+| **`tcp`**               | `-T tcp`       |  **Available**   | Plain bidirectional TCP byte-stream transport (default).                                  |
+| **`xor`**               | `-T xor`       |  **Available**   | Repeating-key symmetric XOR stream obfuscation (`--transport-key`).                       |
+| **`hmac`**              | `-T hmac`      |  **Available**   | Mutual HMAC-SHA256 integrity and authentication (`--transport-key`).                      |
+| **`tls13`**             | `-T tls13`     |   **Upcoming**   | TLS 1.3 standard confidentiality, integrity, and authentication.                          |
+| **`noise_psk`**         | `-T noise_psk` |   **Upcoming**   | Mutual authentication and secure channel using Noise Protocol with pre-shared keys (PSK). |
+| **`chacha20_poly1305`** | `-T chacha20`  |   _Extensible_   | High-speed authenticated stream cipher (AEAD) ideal for embedded and non-AES-NI targets.  |
+| **`zlib`**              | `-T zlib`      |   _Extensible_   | Real-time stream compression to reduce bandwidth and speed up large transfers.            |
+| **`websocket`**         | `-T ws`        |   _Extensible_   | RFC 6455 WebSocket encapsulation for traversing HTTP proxies and Layer-7 firewalls.       |
 
 ## Usage Examples
 
 ```bash
-# Wrap the session in a symmetric XOR obfuscation layer
-declusor 127.0.0.1 4444 -L xor
+# Wrap the session in a symmetric XOR obfuscation transport
+declusor 127.0.0.1 4444 -i py_socket -T xor --transport-key mysecret
 
-# Combine transport layers with any client plugin
-declusor 127.0.0.1 4444 -p py_socket -L xor
+# Combine mutual HMAC authentication with py_socket
+declusor 127.0.0.1 4444 -i py_socket -T hmac --transport-key mysecret
 ```

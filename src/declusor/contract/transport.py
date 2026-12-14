@@ -1,9 +1,17 @@
 """Physical transport abstractions, stream decorators, and network listener interfaces."""
 
 from abc import ABC, abstractmethod
-from typing import Protocol, Self
+from collections.abc import Mapping
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Protocol, Self
 
 from declusor import config
+
+if TYPE_CHECKING:
+    from .parser import IArgumentParser, ParsedArguments
+
+type TransportExtensionType = type["ITransportExtension[ParsedArguments]"]
+"""Concrete transport extension class type."""
 
 
 class ISocket(Protocol):
@@ -305,3 +313,184 @@ class ITransportListener(ABC):
         """Exit context manager, closing the listener."""
 
         self.close()
+
+
+@dataclass(frozen=True)
+class TransportConfig[T: ParsedArguments]:
+    """Configuration produced by a transport extension.
+
+    Stores the server listener endpoint and transport-specific options produced
+    during command-line parsing.
+    """
+
+    kind: str
+    """Registered identifier of the transport implementation."""
+
+    host: str
+    """Host address used by the transport listener."""
+
+    port: int
+    """Port used by the transport listener."""
+
+    options: T
+    """Transport-specific configuration options, typed to the transport's TypedDict."""
+
+    options_type: type[T]
+    """The concrete TypedDict class for this transport's parsed options."""
+
+    timeout: float | None = None
+    """Optional transport I/O timeout in seconds."""
+
+
+class ITransportRuntime(ABC):
+    """Runtime used by the service to operate a configured transport.
+
+    Encapsulates both sides of the wire protocol: server-side listener/wrapper
+    creation and target-side client connector generation for supported target
+    runtimes.
+    """
+
+    @abstractmethod
+    def create_listener(self) -> ITransportListener:
+        """Create and bind a server-side transport listener for this configuration.
+
+        Returns:
+            An active ``ITransportListener`` ready to accept incoming connections.
+        """
+
+        raise NotImplementedError
+
+    @abstractmethod
+    def wrap_transport(self, transport: ITransport, /) -> ITransport:
+        """Wrap an accepted physical transport with this transport's protocol layer.
+
+        Args:
+            transport: Accepted raw transport channel.
+
+        Returns:
+            The base transport itself (for plain transports) or a wrapped ``ITransportLayer``.
+        """
+
+        raise NotImplementedError
+
+    @abstractmethod
+    def render_client_connector(self, target_runtime: str, /) -> str:
+        """Render the target-side client connector snippet for ``target_runtime``.
+
+        Args:
+            target_runtime: Target runtime identifier (e.g. 'python', 'posix_sh').
+
+        Returns:
+            Self-contained connector code snippet compatible with ``target_runtime``.
+
+        Raises:
+            config.TransportError: If ``target_runtime`` is not supported by this transport.
+        """
+
+        raise NotImplementedError
+
+
+class ITransportExtension[T: ParsedArguments](ABC):
+    """Extension point for registering dynamically discoverable wire transports.
+
+    Each autonomous transport subclasses ``ParsedArguments`` to declare its own
+    typed options (e.g. ``XorTransportConfig``), then subclasses
+    ``ITransportExtension[XorTransportConfig]`` and provides concrete
+    implementations for all abstract methods.
+    """
+
+    name: str = ""
+    """Unique identifier used to select the transport from the command line."""
+
+    description: str = ""
+    """Brief human-readable description shown in CLI help."""
+
+    version: str = "1.0.0"
+    """Semantic version of the transport extension."""
+
+    author: str = ""
+    """Author or maintainer of the transport extension."""
+
+    options_type: type[T]
+    """The concrete TypedDict class for this transport's parsed options."""
+
+    supported_target_runtimes: frozenset[str] = frozenset()
+    """Set of target runtime identifiers supported by this transport's client connectors."""
+
+    @classmethod
+    @abstractmethod
+    def configure_parser(cls, parser: "IArgumentParser", /) -> None:
+        """Register transport-specific command-line arguments.
+
+        Args:
+            parser: Argument parser that receives the transport-specific options.
+        """
+
+        raise NotImplementedError
+
+    @classmethod
+    @abstractmethod
+    def extract_options(cls, raw: Mapping[str, object], /) -> T:
+        """Construct transport-specific typed options from the parsed namespace dict.
+
+        Args:
+            raw: Residual argument mapping after common keys have been removed.
+
+        Returns:
+            A fully typed instance of ``T``.
+        """
+
+        raise NotImplementedError
+
+    @classmethod
+    @abstractmethod
+    def validate(cls, transport_config: "TransportConfig[T]", /) -> None:
+        """Validate a transport configuration.
+
+        Args:
+            transport_config: Configuration produced by ``build_config``.
+
+        Raises:
+            config.ParserError: If the configuration is invalid.
+        """
+
+        raise NotImplementedError
+
+    @classmethod
+    @abstractmethod
+    def build_config(
+        cls,
+        host: str,
+        port: int,
+        options: T,
+        /,
+        *,
+        timeout: float | None = None,
+    ) -> "TransportConfig[T]":
+        """Build a transport configuration from endpoint parameters and typed options.
+
+        Args:
+            host: Host address the transport listener will bind to.
+            port: Port the transport listener will listen on.
+            options: Transport-specific options produced by ``extract_options``.
+            timeout: Optional transport I/O timeout in seconds.
+
+        Returns:
+            Immutable configuration object for the selected transport.
+        """
+
+        raise NotImplementedError
+
+    @classmethod
+    @abstractmethod
+    def build_runtime(cls, transport_config: "TransportConfig[T]", /) -> "ITransportRuntime":
+        """Build the runtime for a validated transport configuration.
+
+        Args:
+            transport_config: Configuration produced by ``build_config``.
+
+        Returns:
+            Runtime providing listener creation, stream wrapping, and client connectors.
+        """
+
+        raise NotImplementedError

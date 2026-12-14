@@ -165,53 +165,53 @@ class DuplicateRouteError(RouterError):
         super().__init__(route, description)
 
 
-class PluginError(DeclusorException):
-    """Base exception for client plugin discovery, loading, and runtime errors."""
+class ImplantError(DeclusorException):
+    """Base exception for client implant discovery, loading, and runtime errors."""
 
-    def __init__(self, message: str, *, plugin_name: str | None = None) -> None:
-        """Initialize plugin error with failure message and optional plugin name."""
+    def __init__(self, message: str, *, implant_name: str | None = None) -> None:
+        """Initialize implant error with failure message and optional implant name."""
 
-        self.plugin_name = plugin_name
+        self.implant_name = implant_name
 
         super().__init__(message)
 
 
-class PluginNotFoundError(PluginError):
-    """Raised when a requested client plugin is not registered or discovered."""
+class ImplantNotFoundError(ImplantError):
+    """Raised when a requested client implant is not registered or discovered."""
 
     def __init__(
         self,
-        plugin_name: str,
-        available_plugins: tuple[str, ...] | list[str] = (),
+        implant_name: str,
+        available_implants: tuple[str, ...] | list[str] = (),
         message: str | None = None,
     ) -> None:
-        """Initialize plugin not found error with available plugins context."""
+        """Initialize implant not found error with available implants context."""
 
-        self.available_plugins = tuple(available_plugins)
-        available_str = ", ".join(repr(k) for k in sorted(self.available_plugins)) or "none"
-        msg = message or f"Unknown client {plugin_name!r}. Available clients: {available_str}"
+        self.available_implants = tuple(available_implants)
+        available_str = ", ".join(repr(k) for k in sorted(self.available_implants)) or "none"
+        msg = message or f"Unknown implant {implant_name!r}. Available implants: {available_str}"
 
-        super().__init__(msg, plugin_name=plugin_name)
+        super().__init__(msg, implant_name=implant_name)
 
 
-class PluginValidationError(PluginError):
-    """Raised when a candidate plugin fails contract validation during discovery or registration."""
+class ImplantValidationError(ImplantError):
+    """Raised when a candidate implant fails contract validation during discovery or registration."""
 
     def __init__(
         self,
         message: str,
         *,
-        plugin_name: str | None = None,
+        implant_name: str | None = None,
         candidate: type | None = None,
     ) -> None:
-        """Initialize plugin validation error with candidate type context."""
+        """Initialize implant validation error with candidate type context."""
 
         self.candidate = candidate
 
-        super().__init__(message, plugin_name=plugin_name)
+        super().__init__(message, implant_name=implant_name)
 
 
-class LauncherDeliveryError(PluginError):
+class LauncherDeliveryError(ImplantError):
     """Raised when rendering or writing a client launcher script delivery envelope fails."""
 
     def __init__(
@@ -219,13 +219,59 @@ class LauncherDeliveryError(PluginError):
         message: str,
         *,
         output_path: Path | str | None = None,
-        plugin_name: str | None = None,
+        implant_name: str | None = None,
     ) -> None:
         """Initialize launcher delivery error with destination path context."""
 
         self.output_path = Path(output_path) if output_path is not None else None
 
-        super().__init__(message, plugin_name=plugin_name)
+        super().__init__(message, implant_name=implant_name)
+
+
+class TransportError(DeclusorException):
+    """Base exception for transport extension discovery, loading, and validation errors."""
+
+    def __init__(self, message: str, *, transport_name: str | None = None) -> None:
+        """Initialize transport error with failure message and optional transport name."""
+
+        self.transport_name = transport_name
+
+        super().__init__(message)
+
+
+class TransportNotFoundError(TransportError):
+    """Raised when a requested transport extension is not registered or discovered."""
+
+    def __init__(
+        self,
+        transport_name: str,
+        available_transports: tuple[str, ...] | list[str] = (),
+        message: str | None = None,
+    ) -> None:
+        """Initialize transport not found error with available transports context."""
+
+        self.available_transports = tuple(available_transports)
+        available_str = ", ".join(repr(k) for k in sorted(self.available_transports)) or "none"
+        msg = message or f"Unknown transport {transport_name!r}. Available transports: {available_str}"
+
+        super().__init__(msg, transport_name=transport_name)
+
+
+class TransportValidationError(TransportError):
+    """Raised when a candidate transport fails contract validation during discovery or registration."""
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        transport_name: str | None = None,
+        candidate: type | None = None,
+    ) -> None:
+        """Initialize transport validation error with candidate type context."""
+
+        self.candidate = candidate
+
+        super().__init__(message, transport_name=transport_name)
 
 
 class PromptError(DeclusorException):

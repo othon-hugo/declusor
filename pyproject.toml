@@ -62,7 +62,7 @@ default-groups = ["dev"]
 link-mode = "copy"
 
 [tool.uv.workspace]
-members = ["plugins/*"]
+members = ["implants/*", "transports/*"]
 
 [tool.uv.sources]
 declusor = { workspace = true }
@@ -71,7 +71,7 @@ declusor = { workspace = true }
 line-length = 150
 target-version = "py312"
 exclude = [
-    "plugins/*/assets/*",
+    "implants/*/assets/*",
     "data/*",
 ]
 
@@ -102,9 +102,9 @@ indent-style = "space"
 
 [tool.mypy]
 python_version = "3.12"
-mypy_path = "src:.:tools/scripts:plugins/shell_socket/src:plugins/py_socket/src:plugins/py_socket/assets/libraries"
+mypy_path = "src:.:tools/scripts:implants/shell_socket/src:implants/py_socket/src:implants/py_socket/assets/libraries:transports/tcp/src:transports/xor/src:transports/hmac/src"
 explicit_package_bases = true
-exclude = ["plugins/.*/assets/.*"]
+exclude = ["implants/.*/assets/.*"]
 pretty = true
 strict = true
 disallow_any_explicit = true
@@ -114,8 +114,8 @@ disallow_subclassing_any = false
 
 [tool.pytest.ini_options]
 addopts = "-ra --no-header --no-summary --strict-markers --quiet --tb=short --disable-warnings --import-mode=importlib"
-pythonpath = ["src", ".", "tools/scripts", "plugins/shell_socket/src", "plugins/py_socket/src"]
-testpaths = ["tests", "plugins"]
+pythonpath = ["src", ".", "tools/scripts", "implants/shell_socket/src", "implants/py_socket/src", "transports/tcp/src", "transports/xor/src", "transports/hmac/src"]
+testpaths = ["tests", "implants", "transports"]
 markers = [
     "unit: isolated single-component unit tests using doubles",
     "integration: multi-component core integration tests (in-memory or loopback TCP)",
@@ -130,7 +130,10 @@ norecursedirs = [
 extraPaths = [
     "src",
     "tools/scripts",
-    "plugins/py_socket/src",
-    "plugins/py_socket/assets/libraries",
-    "plugins/shell_socket/src",
+    "implants/py_socket/src",
+    "implants/py_socket/assets/libraries",
+    "implants/shell_socket/src",
+    "transports/tcp/src",
+    "transports/xor/src",
+    "transports/hmac/src",
 ]

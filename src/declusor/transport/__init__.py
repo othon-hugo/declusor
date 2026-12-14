@@ -1,4 +1,4 @@
-"""Transport package providing network listeners, socket transports, and selectable transport layers."""
+"""Reusable low-level TCP transport primitives for Declusor transport extensions."""
 
 from declusor.config import (
     ConnectionClosed,
@@ -6,29 +6,17 @@ from declusor.config import (
     ConnectionTimeoutError,
 )
 
-from .factory import (
-    wrap_transport,
-)
-from .hmac_transport import (
-    HmacTransport,
-)
 from .socket_transport import (
     SocketTransport,
 )
 from .tcp_listener import (
     TcpListener,
 )
-from .xor_transport import (
-    XorTransport,
-)
 
 __all__ = [
     "ConnectionClosed",
     "ConnectionError",
     "ConnectionTimeoutError",
-    "HmacTransport",
     "SocketTransport",
     "TcpListener",
-    "wrap_transport",
-    "XorTransport",
 ]

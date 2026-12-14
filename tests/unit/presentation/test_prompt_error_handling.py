@@ -253,14 +253,14 @@ class TestPromptLoopDefensiveGuards:
         self,
         dummy_connection: testing.DummyConnection,
         dummy_view: testing.DummyView,
-        dummy_file_store: testing.DummyPluginFileStore,
+        dummy_file_store: testing.DummyImplantFileStore,
     ) -> None:
         """_read_command defends against session input dynamically becoming None."""
 
         session_without_input = contract.SessionContext(
             connection=dummy_connection,
             view=dummy_view,
-            plugin_processor=dummy_file_store,
+            implant_processor=dummy_file_store,
             input_source=None,
         )
         prompt = presentation.PromptLoop()

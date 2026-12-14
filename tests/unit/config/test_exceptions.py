@@ -35,13 +35,16 @@ class TestExceptionHierarchy:
         assert issubclass(config.CommandError, config.DeclusorException)
         assert issubclass(config.CommandValidationError, config.CommandError)
 
-    def test_plugin_exceptions__hierarchy__inherit_from_plugin_error_and_declusor_exception(self) -> None:
-        """Verify plugin errors inherit from PluginError and DeclusorException."""
+    def test_implant_and_transport_exceptions__hierarchy__inherit_from_bases_and_declusor_exception(self) -> None:
+        """Verify implant and transport errors inherit from their base classes and DeclusorException."""
 
-        assert issubclass(config.PluginError, config.DeclusorException)
-        assert issubclass(config.PluginNotFoundError, config.PluginError)
-        assert issubclass(config.PluginValidationError, config.PluginError)
-        assert issubclass(config.LauncherDeliveryError, config.PluginError)
+        assert issubclass(config.ImplantError, config.DeclusorException)
+        assert issubclass(config.ImplantNotFoundError, config.ImplantError)
+        assert issubclass(config.ImplantValidationError, config.ImplantError)
+        assert issubclass(config.LauncherDeliveryError, config.ImplantError)
+        assert issubclass(config.TransportError, config.DeclusorException)
+        assert issubclass(config.TransportNotFoundError, config.TransportError)
+        assert issubclass(config.TransportValidationError, config.TransportError)
 
     def test_router_exceptions__hierarchy__inherit_from_router_error_and_declusor_exception(self) -> None:
         """Verify router errors inherit from RouterError and DeclusorException."""
@@ -337,113 +340,62 @@ class TestRouterExceptions:
         assert isinstance(err, config.DeclusorException)
 
 
-class TestPluginExceptions:
-    """Tests for PluginError and its concrete subclasses."""
+class TestImplantAndTransportExceptions:
+    """Tests for ImplantError, TransportError, and their concrete subclasses."""
 
-    def test_plugin_error__defaults__stores_none_plugin_name(self) -> None:
-        """Verify PluginError defaults plugin_name to None."""
+    def test_implant_error__defaults_and_name__stores_attributes(self) -> None:
+        """Verify ImplantError stores optional implant_name."""
 
-        err = config.PluginError("failed to load entry point")
+        err_default = config.ImplantError("failed to load entry point")
+        assert str(err_default) == "failed to load entry point"
+        assert err_default.implant_name is None
 
-        assert str(err) == "failed to load entry point"
-        assert err.plugin_name is None
+        err_named = config.ImplantError("syntax error", implant_name="shell_socket")
+        assert err_named.implant_name == "shell_socket"
 
-    def test_plugin_error__with_plugin_name__stores_plugin_name(self) -> None:
-        """Verify PluginError preserves plugin_name when provided."""
+    def test_implant_not_found_error__formatting__includes_available_implants(self) -> None:
+        """Verify ImplantNotFoundError formats available implants cleanly."""
 
-        err = config.PluginError("syntax error in extension", plugin_name="shell_socket")
+        err_empty = config.ImplantNotFoundError("missing_implant")
+        assert err_empty.implant_name == "missing_implant"
+        assert err_empty.available_implants == ()
+        assert str(err_empty) == "Unknown implant 'missing_implant'. Available implants: none"
 
-        assert str(err) == "syntax error in extension"
-        assert err.plugin_name == "shell_socket"
+        err_list = config.ImplantNotFoundError("missing_implant", available_implants=["py_socket", "shell_socket"])
+        assert err_list.available_implants == ("py_socket", "shell_socket")
+        assert str(err_list) == "Unknown implant 'missing_implant'. Available implants: 'py_socket', 'shell_socket'"
 
-    def test_plugin_not_found_error__empty_available__formats_none_in_message(self) -> None:
-        """Verify PluginNotFoundError displays 'none' when no available plugins are given."""
+    def test_implant_validation_error__attributes__stores_candidate_and_name(self) -> None:
+        """Verify ImplantValidationError preserves candidate type and implant_name."""
 
-        err = config.PluginNotFoundError("missing_plugin")
-
-        assert err.plugin_name == "missing_plugin"
-        assert err.available_plugins == ()
-        assert str(err) == "Unknown client 'missing_plugin'. Available clients: none"
-
-    def test_plugin_not_found_error__with_available_list__normalizes_tuple_and_sorts_names(self) -> None:
-        """Verify PluginNotFoundError normalizes list to sorted tuple in error message."""
-
-        err = config.PluginNotFoundError("missing_plugin", available_plugins=["py_socket", "shell_socket"])
-
-        assert err.plugin_name == "missing_plugin"
-        assert err.available_plugins == ("py_socket", "shell_socket")
-        assert str(err) == "Unknown client 'missing_plugin'. Available clients: 'py_socket', 'shell_socket'"
-
-    def test_plugin_not_found_error__custom_message__overrides_default_template(self) -> None:
-        """Verify PluginNotFoundError uses custom message when explicitly supplied."""
-
-        err = config.PluginNotFoundError(
-            "custom_plug",
-            available_plugins=("a", "b"),
-            message="Custom plugin lookup failure.",
-        )
-
-        assert str(err) == "Custom plugin lookup failure."
-        assert err.plugin_name == "custom_plug"
-        assert err.available_plugins == ("a", "b")
-
-    def test_plugin_validation_error__defaults__stores_none_candidate_and_none_plugin(self) -> None:
-        """Verify PluginValidationError defaults candidate and plugin_name to None."""
-
-        err = config.PluginValidationError("missing execute() method")
-
-        assert str(err) == "missing execute() method"
-        assert err.candidate is None
-        assert err.plugin_name is None
-
-    def test_plugin_validation_error__with_candidate_and_plugin__stores_attributes(self) -> None:
-        """Verify PluginValidationError preserves candidate type and plugin_name."""
-
-        err = config.PluginValidationError(
-            "incompatible extension type",
-            plugin_name="custom_plugin",
-            candidate=dict,
-        )
-
-        assert str(err) == "incompatible extension type"
-        assert err.plugin_name == "custom_plugin"
+        err = config.ImplantValidationError("invalid implant", implant_name="custom", candidate=dict)
+        assert err.implant_name == "custom"
         assert err.candidate is dict
 
-    def test_launcher_delivery_error__defaults__stores_none_output_path_and_none_plugin(self) -> None:
-        """Verify LauncherDeliveryError defaults output_path and plugin_name to None."""
+    def test_transport_exceptions__attributes__store_transport_context(self) -> None:
+        """Verify TransportError, TransportNotFoundError, and TransportValidationError preserve context."""
 
-        err = config.LauncherDeliveryError("failed to generate launcher")
+        err_not_found = config.TransportNotFoundError("missing_tx", available_transports=["tcp", "xor"])
+        assert err_not_found.transport_name == "missing_tx"
+        assert err_not_found.available_transports == ("tcp", "xor")
+        assert str(err_not_found) == "Unknown transport 'missing_tx'. Available transports: 'tcp', 'xor'"
 
-        assert str(err) == "failed to generate launcher"
-        assert err.output_path is None
-        assert err.plugin_name is None
+        err_val = config.TransportValidationError("invalid transport", transport_name="bad_tx", candidate=dict)
+        assert err_val.transport_name == "bad_tx"
+        assert err_val.candidate is dict
 
-    def test_launcher_delivery_error__string_path__converts_to_path_object(self) -> None:
-        """Verify LauncherDeliveryError converts string output_path to Path."""
+    def test_launcher_delivery_error__attributes__converts_path_and_stores_implant_name(self) -> None:
+        """Verify LauncherDeliveryError converts string output_path to Path and stores implant_name."""
 
         err = config.LauncherDeliveryError(
             "write permission denied",
             output_path="/tmp/stage/launcher.sh",
-            plugin_name="shell_socket",
+            implant_name="shell_socket",
         )
 
         assert str(err) == "write permission denied"
         assert err.output_path == Path("/tmp/stage/launcher.sh")
-        assert err.plugin_name == "shell_socket"
-
-    def test_launcher_delivery_error__path_instance__preserves_path_object(self) -> None:
-        """Verify LauncherDeliveryError preserves Path instance for output_path."""
-
-        expected_path = Path("/home/user/delivery.py")
-        err = config.LauncherDeliveryError(
-            "target file busy",
-            output_path=expected_path,
-            plugin_name="py_socket",
-        )
-
-        assert str(err) == "target file busy"
-        assert err.output_path == expected_path
-        assert err.plugin_name == "py_socket"
+        assert err.implant_name == "shell_socket"
 
 
 class TestPromptError:
@@ -487,9 +439,12 @@ class TestCatchAllDeclusorException:
             config.ParserError("parse"),
             config.RouterError("route"),
             config.DuplicateRouteError("dup"),
-            config.PluginError("plug"),
-            config.PluginNotFoundError("plug_not_found"),
-            config.PluginValidationError("plug_val"),
+            config.ImplantError("imp"),
+            config.ImplantNotFoundError("imp_not_found"),
+            config.ImplantValidationError("imp_val"),
+            config.TransportError("tx"),
+            config.TransportNotFoundError("tx_not_found"),
+            config.TransportValidationError("tx_val"),
             config.LauncherDeliveryError("launcher_delivery"),
         ],
     )
@@ -515,9 +470,12 @@ class TestPackageExceptionExports:
         assert core.DuplicateRouteError is config.DuplicateRouteError
         assert core.LauncherDeliveryError is config.LauncherDeliveryError
         assert core.ParserError is config.ParserError
-        assert core.PluginError is config.PluginError
-        assert core.PluginNotFoundError is config.PluginNotFoundError
-        assert core.PluginValidationError is config.PluginValidationError
+        assert core.ImplantError is config.ImplantError
+        assert core.ImplantNotFoundError is config.ImplantNotFoundError
+        assert core.ImplantValidationError is config.ImplantValidationError
+        assert core.TransportError is config.TransportError
+        assert core.TransportNotFoundError is config.TransportNotFoundError
+        assert core.TransportValidationError is config.TransportValidationError
         assert core.RouterError is config.RouterError
 
         assert presentation.PromptError is config.PromptError

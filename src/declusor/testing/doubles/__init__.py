@@ -10,17 +10,17 @@ from declusor.testing.doubles.connection import (
     DummyConnection,
 )
 from declusor.testing.doubles.filestore import (
-    DummyPluginFileStore,
+    DummyImplantFileStore,
+)
+from declusor.testing.doubles.implants import (
+    DummyImplant,
+    DummyImplantConfig,
+    DummyImplantRuntime,
 )
 from declusor.testing.doubles.input_source import (
     DisconnectAwareInputSource,
     DummyInputSource,
     PacedInteractiveInputSource,
-)
-from declusor.testing.doubles.plugins import (
-    DummyConfig,
-    DummyPlugin,
-    DummyPluginRuntime,
 )
 from declusor.testing.doubles.profile import (
     DummyOperationRenderer,
@@ -39,6 +39,9 @@ from declusor.testing.doubles.socket import (
 )
 from declusor.testing.doubles.transport import (
     DummyTransport,
+    DummyTransportConfig,
+    DummyTransportExtension,
+    DummyTransportRuntime,
     MemoryTransport,
     MemoryTransportListener,
     create_memory_transport_pair,
@@ -51,18 +54,21 @@ __all__ = [
     "DisconnectAwareInputSource",
     "DummyApplication",
     "DummyCommand",
-    "DummyConfig",
     "DummyConnection",
+    "DummyImplant",
+    "DummyImplantConfig",
+    "DummyImplantFileStore",
+    "DummyImplantRuntime",
     "DummyInputSource",
     "DummyOperationRenderer",
-    "DummyPlugin",
-    "DummyPluginFileStore",
-    "DummyPluginRuntime",
     "DummyReadlineAdapter",
     "DummyRouter",
     "DummySessionRunner",
     "DummySocket",
     "DummyTransport",
+    "DummyTransportConfig",
+    "DummyTransportExtension",
+    "DummyTransportRuntime",
     "DummyView",
     "MemoryTransport",
     "MemoryTransportListener",

@@ -1,4 +1,4 @@
-"""Core E2E tests exercising the CLI entry point, argument parsing, plugin discovery, and exit codes."""
+"""Core E2E tests exercising the CLI entry point, argument parsing, extension discovery, and exit codes."""
 
 from pathlib import Path
 
@@ -19,11 +19,23 @@ class TestCliSubprocessE2E:
         result = run_cli_subprocess(["--help"])
 
         assert result.returncode == int(config.ExitCode.SUCCESS)
-        assert "--plugin" in result.stdout
-        assert "--transport-layer" in result.stdout
-        assert "--transport-key" in result.stdout
+        assert "--implant" in result.stdout
+        assert "--implant-dir" in result.stdout
+        assert "--transport" in result.stdout
+        assert "--transport-dir" in result.stdout
         assert "--launcher-kind" in result.stdout
         assert "--launcher-output" in result.stdout
+
+    def test_cli_contextual_transport_help__xor_transport__lists_transport_key_flag(
+        self,
+        run_cli_subprocess: CliSubprocessRunner,
+    ) -> None:
+        """Running ``python -m declusor -T xor --help`` displays XOR's dynamic --transport-key option."""
+
+        result = run_cli_subprocess(["-T", "xor", "--help"])
+
+        assert result.returncode == int(config.ExitCode.SUCCESS)
+        assert "--transport-key" in result.stdout
 
     def test_cli_invalid_port__subprocess__exits_with_usage_error(
         self,
@@ -35,37 +47,49 @@ class TestCliSubprocessE2E:
 
         assert result.returncode == int(config.ExitCode.USAGE_ERROR)
 
-    def test_cli_invalid_transport_layer__subprocess__exits_with_usage_error(
+    def test_cli_invalid_transport__subprocess__exits_with_usage_error(
         self,
         run_cli_subprocess: CliSubprocessRunner,
     ) -> None:
-        """Supplying an unrecognized transport layer exits with USAGE_ERROR (2)."""
+        """Supplying an unrecognized transport exits with USAGE_ERROR (2)."""
 
-        result = run_cli_subprocess(["127.0.0.1", "9000", "--transport-layer", "unknown"])
+        result = run_cli_subprocess(["127.0.0.1", "9000", "--transport", "unknown"])
 
         assert result.returncode == int(config.ExitCode.USAGE_ERROR)
 
-    def test_cli_unknown_plugin__subprocess__exits_with_usage_error(
+    def test_cli_unknown_implant__subprocess__exits_with_usage_error(
         self,
         run_cli_subprocess: CliSubprocessRunner,
     ) -> None:
-        """Selecting an unregistered plugin exits with USAGE_ERROR (2)."""
+        """Selecting an unregistered implant exits with USAGE_ERROR (2)."""
 
-        result = run_cli_subprocess(["127.0.0.1", "9000", "--plugin", "does_not_exist"])
+        result = run_cli_subprocess(["127.0.0.1", "9000", "--implant", "does_not_exist"])
 
         assert result.returncode == int(config.ExitCode.USAGE_ERROR)
+
+    def test_cli_incompatible_implant_and_transport__subprocess__exits_with_usage_error(
+        self,
+        run_cli_subprocess: CliSubprocessRunner,
+    ) -> None:
+        """Composing shell_socket (posix_sh) with xor (python-only) exits with USAGE_ERROR (2)."""
+
+        result = run_cli_subprocess(["127.0.0.1", "9000", "--implant", "shell_socket", "--transport", "xor"])
+
+        assert result.returncode == int(config.ExitCode.USAGE_ERROR)
+        assert "does not support implant" in result.stderr
 
 
 class TestCompositionRootE2E:
     """Full composition-root E2E tests via ``main.run(argv, dependencies=...)``."""
 
-    def test_main_run__dropin_plugin_with_xor_and_custom_key__completes_full_lifecycle(
+    def test_main_run__dropin_implant_and_dropin_transport__completes_full_lifecycle(
         self,
         tests_data_dir: Path,
     ) -> None:
-        """CLI parsing, drop-in plugin discovery, transport wrapping, and REPL execution succeed end-to-end."""
+        """CLI parsing, drop-in implant + transport discovery, dynamic options, and REPL succeed end-to-end."""
 
-        plugins_fixture_dir = tests_data_dir / "plugins"
+        implants_fixture_dir = tests_data_dir / "implants"
+        transports_fixture_dir = tests_data_dir / "transports"
 
         router = core.Router()
         view = testing.DummyView()
@@ -75,7 +99,8 @@ class TestCompositionRootE2E:
         listener = testing.MemoryTransportListener(incoming_transports=[server_tx])
 
         dependencies = main.RuntimeDependencies(
-            plugin_manager=core.PluginManager(),
+            implant_manager=core.ImplantManager(),
+            transport_manager=core.TransportManager(),
             transport_listener=listener,
             launcher_renderer=core.LauncherRenderer(view),
             router=router,
@@ -88,14 +113,16 @@ class TestCompositionRootE2E:
             [
                 "127.0.0.1",
                 "9000",
-                "--plugin-dir",
-                str(plugins_fixture_dir),
-                "--plugin",
-                "synthetic_plugin",
-                "--transport-layer",
-                "xor",
-                "--transport-key",
-                "e2e-secret",
+                "--implant-dir",
+                str(implants_fixture_dir),
+                "--implant",
+                "synthetic_implant",
+                "--transport-dir",
+                str(transports_fixture_dir),
+                "--transport",
+                "synthetic_transport",
+                "--synthetic-token",
+                "e2e-token",
             ],
             dependencies=dependencies,
         )

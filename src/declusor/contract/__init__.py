@@ -23,6 +23,18 @@ from .controller import (
     ControllerResult,
     IControllerRequest,
 )
+from .entry_point import (
+    IEntryPoint,
+)
+from .implant import (
+    IImplantExtension,
+    IImplantProcessor,
+    IImplantRuntime,
+    ImplantConfig,
+    ImplantExtensionType,
+    ImplantFilesystem,
+    LauncherDelivery,
+)
 from .input_source import (
     IInputSource,
     IReadlineAdapter,
@@ -30,16 +42,6 @@ from .input_source import (
 from .parser import (
     IArgumentParser,
     ParsedArguments,
-)
-from .plugin import (
-    IEntryPoint,
-    IPluginExtension,
-    IPluginProcessor,
-    IPluginRuntime,
-    LauncherDelivery,
-    PluginConfig,
-    PluginExtensionType,
-    PluginFilesystem,
 )
 from .renderer import (
     IOperationRenderer,
@@ -52,13 +54,18 @@ from .router import (
 )
 from .session import (
     ISessionRunner,
+    SessionConfig,
     SessionContext,
 )
 from .transport import (
     ISocket,
     ITransport,
+    ITransportExtension,
     ITransportLayer,
     ITransportListener,
+    ITransportRuntime,
+    TransportConfig,
+    TransportExtensionType,
 )
 from .view import (
     IView,
@@ -80,27 +87,32 @@ __all__ = [
     "IConnection",
     "IControllerRequest",
     "IEntryPoint",
+    "IImplantExtension",
+    "IImplantProcessor",
+    "IImplantRuntime",
     "IInputSource",
     "InvalidOperation",
     "IOperationRenderer",
-    "IPluginExtension",
-    "IPluginProcessor",
-    "IPluginRuntime",
     "IReadlineAdapter",
     "IRouter",
     "ISessionRunner",
     "ISocket",
     "ITransport",
+    "ITransportExtension",
     "ITransportLayer",
     "ITransportListener",
+    "ITransportRuntime",
     "IView",
+    "ImplantConfig",
+    "ImplantExtensionType",
+    "ImplantFilesystem",
     "LauncherDelivery",
     "ParsedArguments",
-    "PluginConfig",
-    "PluginExtensionType",
-    "PluginFilesystem",
     "RouteHelp",
     "RouteRegistration",
     "RouteTable",
+    "SessionConfig",
     "SessionContext",
+    "TransportConfig",
+    "TransportExtensionType",
 ]

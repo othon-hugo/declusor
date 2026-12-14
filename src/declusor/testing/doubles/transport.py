@@ -2,7 +2,7 @@
 
 import queue
 from collections import deque
-from collections.abc import Sequence
+from collections.abc import Callable, Mapping, Sequence
 
 from declusor import config, contract
 
@@ -354,3 +354,156 @@ class MemoryTransportListener(contract.ITransportListener):
 
         self._closed = True
         self._queue.put(None)
+
+
+class DummyTransportConfig(contract.ParsedArguments, total=False):
+    """Configuration options for DummyTransportExtension."""
+
+
+class DummyTransportRuntime(contract.ITransportRuntime):
+    """Deterministic in-memory transport runtime double."""
+
+    def __init__(
+        self,
+        *,
+        listener_factory: Callable[[], contract.ITransportListener] | None = None,
+        wrapper: Callable[[contract.ITransport], contract.ITransport] | None = None,
+        connectors: Mapping[str, str] | None = None,
+        transport_name: str = "dummy_transport",
+    ) -> None:
+        """Initialize transport runtime double with optional custom listener, wrapper, and connectors."""
+
+        self._transport_name = transport_name
+        self._listener_factory = listener_factory or MemoryTransportListener
+        self._wrapper = wrapper
+        self._connectors: dict[str, str] = (
+            dict(connectors)
+            if connectors is not None
+            else {
+                config.TargetRuntime.PYTHON.value: "def _connect():\n    return None",
+                config.TargetRuntime.POSIX_SH.value: 'exec 3<>"/dev/tcp/127.0.0.1/9000" || exit 1',
+            }
+        )
+        self.created_listeners: list[contract.ITransportListener] = []
+        self.wrapped_transports: list[contract.ITransport] = []
+        self.rendered_connectors: list[str] = []
+
+    def create_listener(self) -> contract.ITransportListener:
+        """Create and record a listener double."""
+
+        listener = self._listener_factory()
+        self.created_listeners.append(listener)
+        return listener
+
+    def wrap_transport(self, transport: contract.ITransport, /) -> contract.ITransport:
+        """Wrap and record the accepted transport."""
+
+        if transport is None:
+            raise TypeError("DummyTransportRuntime.wrap_transport: 'transport' cannot be None.")
+
+        wrapped = self._wrapper(transport) if self._wrapper is not None else transport
+        self.wrapped_transports.append(wrapped)
+        return wrapped
+
+    def render_client_connector(self, target_runtime: str, /) -> str:
+        """Return configured target-side connector snippet or raise TransportError."""
+
+        self.rendered_connectors.append(target_runtime)
+
+        if target_runtime not in self._connectors:
+            raise config.TransportError(
+                f"Transport {self._transport_name!r} does not support target runtime {target_runtime!r}.",
+                transport_name=self._transport_name,
+            )
+
+        return self._connectors[target_runtime]
+
+
+class DummyTransportExtension(contract.ITransportExtension[DummyTransportConfig]):
+    """Fully-typed transport extension implementing ITransportExtension for tests."""
+
+    name: str = "dummy_transport"
+    """Unique test transport identifier."""
+
+    description: str = "Dummy wire transport for unit tests"
+    """Human-readable description string."""
+
+    version: str = "1.0.0"
+    """SemVer version string."""
+
+    author: str = "Test Suite"
+    """Author name string."""
+
+    options_type = DummyTransportConfig
+    """Parsed options schema type."""
+
+    supported_target_runtimes: frozenset[str] = frozenset(
+        {
+            config.TargetRuntime.PYTHON.value,
+            config.TargetRuntime.POSIX_SH.value,
+        }
+    )
+    """Supported target runtime identifiers."""
+
+    configured_parsers: list[contract.IArgumentParser] = []
+    """Record of parsers passed to configure_parser."""
+
+    runtime_instance: contract.ITransportRuntime | None = None
+    """Configured runtime instance returned by build_runtime."""
+
+    validation_error: BaseException | None = None
+    """Configured exception raised by validate."""
+
+    @classmethod
+    def reset(cls) -> None:
+        """Reset static test tracking state."""
+
+        cls.configured_parsers.clear()
+        cls.runtime_instance = None
+        cls.validation_error = None
+
+    @classmethod
+    def configure_parser(cls, parser: contract.IArgumentParser, /) -> None:
+        """Record parser configuration call."""
+
+        cls.configured_parsers.append(parser)
+
+    @classmethod
+    def extract_options(cls, raw: Mapping[str, object], /) -> DummyTransportConfig:
+        """Return dummy transport options instance."""
+
+        return DummyTransportConfig()
+
+    @classmethod
+    def build_config(
+        cls,
+        host: str,
+        port: int,
+        options: DummyTransportConfig,
+        /,
+        *,
+        timeout: float | None = None,
+    ) -> contract.TransportConfig[DummyTransportConfig]:
+        """Build transport configuration instance."""
+
+        return contract.TransportConfig(
+            kind=cls.name,
+            host=host,
+            port=port,
+            options=options,
+            options_type=cls.options_type,
+            timeout=timeout,
+        )
+
+    @classmethod
+    def validate(cls, transport_config: contract.TransportConfig[DummyTransportConfig], /) -> None:
+        """Execute validation barrier, raising configured error if set."""
+
+        if cls.validation_error is not None:
+            raise cls.validation_error
+
+    @classmethod
+    def build_runtime(cls, transport_config: contract.TransportConfig[DummyTransportConfig], /) -> contract.ITransportRuntime:
+        """Build configured transport runtime instance double."""
+
+        return cls.runtime_instance or DummyTransportRuntime(transport_name=cls.name)

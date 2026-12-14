@@ -30,23 +30,25 @@ class TestPytestPluginFixtures:
 
     def test_filestore_and_session_fixtures(
         self,
-        dummy_file_store: testing.DummyPluginFileStore,
+        dummy_file_store: testing.DummyImplantFileStore,
         test_session: contract.SessionContext,
     ) -> None:
         """Ensure filestore and session fixtures inject configured doubles."""
 
-        assert isinstance(dummy_file_store, testing.DummyPluginFileStore)
+        assert isinstance(dummy_file_store, testing.DummyImplantFileStore)
         assert isinstance(test_session, contract.SessionContext)
 
-    def test_runtime_and_plugin_fixtures(
+    def test_runtime_and_implant_fixtures(
         self,
-        dummy_runtime: testing.DummyPluginRuntime,
-        dummy_plugin: Generator[type[testing.DummyPlugin], None, None],
+        dummy_runtime: testing.DummyImplantRuntime,
+        dummy_implant: Generator[type[testing.DummyImplant], None, None],
+        dummy_transport_extension: Generator[type[testing.DummyTransportExtension], None, None],
     ) -> None:
-        """Ensure runtime and plugin class fixtures inject clean doubles."""
+        """Ensure runtime, implant, and transport class fixtures inject clean doubles."""
 
-        assert isinstance(dummy_runtime, testing.DummyPluginRuntime)
-        assert issubclass(testing.DummyPlugin, contract.IPluginExtension)
+        assert isinstance(dummy_runtime, testing.DummyImplantRuntime)
+        assert issubclass(testing.DummyImplant, contract.IImplantExtension)
+        assert issubclass(testing.DummyTransportExtension, contract.ITransportExtension)
 
     def test_router_and_application_fixtures(
         self,

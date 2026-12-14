@@ -1,31 +1,32 @@
-# Contract Package (Domain Layer)
+# Contract Package
 
-The **contract** package defines the abstract contracts that establish the boundaries between system components. This is the **domain layer**: pure abstractions and lifecycle state machines with no framework implementation logic.
+The **contract** package defines the pure domain interfaces (`@abstractmethod`), protocol state machines, and extension abstractions that decouple Declusor's core engine from concrete implants, transports, and presentation drivers.
 
 > [!NOTE]
-> This package depends only on the foundation base (`config`). It has zero dependencies on `util`, `core`, `command`, `controller`, `presentation`, `main`, or external `plugins`.
+> This package depends only on the foundation base (`config`). It has zero dependencies on `util`, `core`, `command`, `controller`, `presentation`, `main`, or external `implants`/`transports`.
 
 ## Modules
 
-| Module         | Responsibility                                                                    |
-| -------------- | --------------------------------------------------------------------------------- |
-| `command`      | Execution lifecycle contract for encapsulated command operations                  |
-| `connection`   | State machine contract and protocol profile interfaces for network transports     |
-| `controller`   | Controller signatures and request/result types                                    |
-| `input_source` | Operator input reading contract (command and raw lines)                           |
-| `parser`       | Interface for CLI argument parsing and options mapping                            |
-| `plugin`       | Abstractions for client plugins, route tables, runtimes, and client file stores   |
-| `renderer`     | Abstract operation command renderer contract (`IOperationRenderer`)               |
-| `router`       | Route registration, lookup, and usage contract                                    |
-| `session`      | Active session context and workflow contract (`SessionContext`, `ISessionRunner`) |
-| `transport`    | Bidirectional byte-stream transport channel and transport listener contracts      |
-| `view`         | Output presentation contract for messages, errors, warnings, info, and binary     |
+| Module         | Responsibility                                                                                    |
+| -------------- | ------------------------------------------------------------------------------------------------- |
+| `command`      | Abstract `ICommand` interface for discrete remote operations                                      |
+| `connection`   | Session connection protocol (`IConnection`) and lifecycle state machine (`ConnectionState`)       |
+| `controller`   | Controller request/result DTOs and declarative action signals (`CONTINUE`, `TERMINATE`)           |
+| `entry_point`  | Generic `IEntryPoint[T]` protocol for Python package entry point discovery                        |
+| `implant`      | Abstractions for autonomous implants (`IImplantExtension`, `IImplantRuntime`, `IImplantProcessor`)|
+| `input_source` | Interactive operator input and readline adapter interfaces (`IInputSource`, `IReadlineAdapter`)   |
+| `parser`       | Argument parser protocol (`IArgumentParser`) and typed option base (`ParsedArguments`)            |
+| `renderer`     | Operation syntax renderer contract (`IOperationRenderer`)                                         |
+| `router`       | Route table, registration metadata, and router interface (`IRouter`)                              |
+| `session`      | M x N composition config (`SessionConfig`), active session context, and `ISessionRunner`          |
+| `transport`    | Stream/listener interfaces (`ITransport`, `ITransportLayer`, `ITransportListener`) and `ITransportExtension` |
+| `view`         | Dual-channel operator console view interface (`IView`)                                            |
 
 ## Design Principles
 
-1. **Pure Abstractions**: interfaces contain only `@abstractmethod` signatures, invariant state machines, and docstrings.
-2. **Single Responsibility**: each contract defines exactly one concern.
-3. **Rigid Interface / Extensible Implementation**: client plugins implemented in the external `plugins/` hierarchy or third-party packages strictly adhere to `IPluginExtension` and `IConnection`.
-4. **Liskov Substitution**: any plugin conforming to `IPluginExtension` is drop-in replaceable and discoverable at runtime.
+1. **Zero Implementation Coupling**: contracts depend strictly on `config` and standard library types.
+2. **Fail-Fast State Machines**: `IConnection` enforces valid lifecycle transitions (`CREATED` -> `INITIALIZING` -> `CONNECTED` -> `CLOSED`).
+3. **Rigid Interface / Extensible Implementation**: autonomous implants in `implants/` and transports in `transports/` (or external packages) strictly adhere to `IImplantExtension` and `ITransportExtension`.
+4. **Liskov Substitution**: any implant or transport conforming to its domain contract is drop-in replaceable and discoverable at runtime.
 
-`IPluginExtension.routes` is a mapping from arbitrary route-name strings to `RouteRegistration` values. It allows plugins to add routes and replace official registrations during application composition. The application owns protected `help` and `exit` routes.
+`IImplantExtension.routes` is a mapping from arbitrary route-name strings to `RouteRegistration` values. It allows implants to add routes and replace official registrations during application composition. The application owns protected `help` and `exit` routes.

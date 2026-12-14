@@ -12,11 +12,10 @@ The **util** package provides shared utility functions, types, and abstractions 
 | `abstract`    | Shared protocol and abstraction types for utility modules        |
 | `clipboard`   | OSC 52 terminal sequence and system clipboard integration         |
 | `concurrency` | Thread-based cooperative concurrency for the interactive shell    |
-| `encoding`    | Data encoding, hashing, shell quoting, and template formatting    |
-| `lang`        | Language-specific compilation, AST pruning, and runtime helpers   |
-| `network`     | Context-manager socket listener with user-friendly error mapping  |
-| `parsing`     | Custom `argparse` subclass and type-aware argument parsing        |
-| `plugin`      | Dynamic entry discovery and module loading for autonomous plugins |
+| `encoding`    | Data encoding, hashing, shell quoting, and template formatting       |
+| `extension`   | Dynamic entry discovery and module loading for autonomous extensions |
+| `lang`        | Language-specific compilation, AST pruning, and runtime helpers      |
+| `parsing`     | Custom `argparse` subclass and type-aware argument parsing           |
 | `security`    | Path-traversal and file-extension guards                          |
 | `storage`     | File loading and existence validation                             |
 

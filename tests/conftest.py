@@ -23,6 +23,8 @@ def tests_data_dir() -> Path:
 def reset_test_doubles() -> Generator[None, None, None]:
     """Ensure static test double state is cleanly reset before and after every test."""
 
-    doubles.DummyPlugin.reset()
+    doubles.DummyImplant.reset()
+    doubles.DummyTransportExtension.reset()
     yield
-    doubles.DummyPlugin.reset()
+    doubles.DummyImplant.reset()
+    doubles.DummyTransportExtension.reset()

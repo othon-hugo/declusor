@@ -83,7 +83,7 @@ class TestShellController:
         dummy_connection: testing.DummyConnection,
         dummy_renderer: testing.DummyOperationRenderer,
         dummy_view: testing.DummyView,
-        dummy_file_store: testing.DummyPluginFileStore,
+        dummy_file_store: testing.DummyImplantFileStore,
     ) -> None:
         """call_shell forwards typed operator commands to connection before keyboard interrupt."""
 
@@ -93,7 +93,7 @@ class TestShellController:
             connection=dummy_connection,
             view=dummy_view,
             input_source=scripted_input,
-            plugin_processor=dummy_file_store,
+            implant_processor=dummy_file_store,
         )
         req = testing.create_dummy_controller_request("", shell_module.ShellArguments)
 
@@ -107,7 +107,7 @@ class TestShellController:
         self,
         dummy_connection: testing.DummyConnection,
         dummy_view: testing.DummyView,
-        dummy_file_store: testing.DummyPluginFileStore,
+        dummy_file_store: testing.DummyImplantFileStore,
     ) -> None:
         """call_shell raises InvalidOperation when session does not provide an input source."""
 
@@ -115,7 +115,7 @@ class TestShellController:
             connection=dummy_connection,
             view=dummy_view,
             input_source=None,
-            plugin_processor=dummy_file_store,
+            implant_processor=dummy_file_store,
         )
         req = testing.create_dummy_controller_request("", shell_module.ShellArguments)
 

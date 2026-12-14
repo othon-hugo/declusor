@@ -9,9 +9,9 @@ The **config** package sits at the base of the dependency hierarchy. It provides
 
 | Module       | Responsibility                                                                               |
 | ------------ | -------------------------------------------------------------------------------------------- |
-| `enums`      | Enumerations for execution modes, connection states, operation codes, and transport channels |
+| `enums`      | Enumerations for execution modes, target runtimes, implants, transports, and operation codes |
 | `exceptions` | Canonical domain exception hierarchy and custom warnings                                     |
-| `settings`   | Configuration paths, runtime directories, and client configuration options                   |
+| `settings`   | Configuration paths, entry-point groups, runtime directories, and framework defaults         |
 
 ## Exception Hierarchy
 
@@ -23,10 +23,13 @@ DeclusorException (Exception)
 │   └── ConnectionHandshakeError
 ├── StorageError
 │   └── StorageValidationError
-├── PluginError
-│   ├── PluginNotFoundError
-│   ├── PluginValidationError
+├── ImplantError
+│   ├── ImplantNotFoundError
+│   ├── ImplantValidationError
 │   └── LauncherDeliveryError
+├── TransportError
+│   ├── TransportNotFoundError
+│   └── TransportValidationError
 ├── CommandError
 │   └── CommandValidationError
 ├── RouterError
@@ -45,4 +48,4 @@ DeclusorWarning (Warning)
 3. **Type Safety**: `StrEnum` members and typed exceptions prevent invalid states.
 4. **Semantic Exceptions**: each exception type conveys specific error context.
 
-Route names are open-ended strings defined by route registrations, not a closed configuration enum. The plugin contract and `core.OFFICIAL_ROUTES` provide the types and reusable defaults for route declarations.
+Route names are open-ended strings defined by route registrations, not a closed configuration enum. The implant contract and `core.OFFICIAL_ROUTES` provide the types and reusable defaults for route declarations.

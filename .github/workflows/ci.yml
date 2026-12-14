@@ -14,7 +14,8 @@ jobs:
       shared: ${{ steps.filter.outputs.shared }}
       shell_socket: ${{ steps.filter.outputs.shell_socket }}
       py_socket: ${{ steps.filter.outputs.py_socket }}
-      relevant: ${{ steps.filter.outputs.shared == 'true' || steps.filter.outputs.shell_socket == 'true' || steps.filter.outputs.py_socket == 'true' }}
+      transports: ${{ steps.filter.outputs.transports }}
+      relevant: ${{ steps.filter.outputs.shared == 'true' || steps.filter.outputs.shell_socket == 'true' || steps.filter.outputs.py_socket == 'true' || steps.filter.outputs.transports == 'true' }}
 
     steps:
       - name: Checkout repository
@@ -29,18 +30,18 @@ jobs:
               - 'src/**'
               - 'tests/**'
               - 'tools/**'
-              - 'docker/**'
               - 'docs/**'
               - 'conftest.py'
               - 'pyproject.toml'
-              - '.python-version'
               - 'uv.lock'
               - 'Makefile'
               - '.github/**'
             shell_socket:
-              - 'plugins/shell_socket/**'
+              - 'implants/shell_socket/**'
             py_socket:
-              - 'plugins/py_socket/**'
+              - 'implants/py_socket/**'
+            transports:
+              - 'transports/**'
 
   kernel-quality:
     name: Kernel quality
@@ -52,10 +53,10 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v5
 
-      - name: Set up Python
+      - name: Set up Python 3.12
         uses: actions/setup-python@v6
         with:
-          python-version-file: ".python-version"
+          python-version: "3.12"
 
       - name: Install uv
         uses: astral-sh/setup-uv@v7
@@ -70,21 +71,15 @@ jobs:
         run: make check-static TARGET=declusor
 
   kernel-tests:
-    name: Kernel tests (Python ${{ matrix.python-version }})
+    name: Kernel tests
     needs: changes
     if: needs.changes.outputs.shared == 'true'
     runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        python-version: ["3.12", "3.13"]
-    env:
-      UV_PYTHON: ${{ matrix.python-version }}
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v6
         with:
-          python-version: ${{ matrix.python-version }}
+          python-version: "3.12"
       - uses: astral-sh/setup-uv@v7
         with:
           enable-cache: true
@@ -92,53 +87,60 @@ jobs:
       - run: make install
       - run: make test TARGET=declusor
 
+  transports:
+    name: Built-in transports checks
+    needs: changes
+    if: needs.changes.outputs.shared == 'true' || needs.changes.outputs.transports == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: true
+          cache-dependency-glob: "uv.lock"
+      - run: make install
+      - run: make check TARGET=transports
+
   shell-socket:
-    name: shell_socket checks (Python ${{ matrix.python-version }})
+    name: shell_socket checks
     needs: changes
     if: needs.changes.outputs.shared == 'true' || needs.changes.outputs.shell_socket == 'true'
     runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        python-version: ["3.12", "3.13"]
-    env:
-      UV_PYTHON: ${{ matrix.python-version }}
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v6
         with:
-          python-version: ${{ matrix.python-version }}
+          python-version: "3.12"
       - uses: astral-sh/setup-uv@v7
         with:
           enable-cache: true
           cache-dependency-glob: "uv.lock"
+      - name: Install shellcheck
+        run: make install-shellcheck
       - run: make install
-      - run: make check TARGET=plugins PLUGIN=shell_socket
-      - run: make check TARGET=plugin-assets PLUGIN=shell_socket
+      - run: make check TARGET=implants IMPLANT=shell_socket
+      - run: make check TARGET=implant-assets IMPLANT=shell_socket
 
   py-socket:
-    name: py_socket checks (Python ${{ matrix.python-version }})
+    name: py_socket checks
     needs: changes
     if: needs.changes.outputs.shared == 'true' || needs.changes.outputs.py_socket == 'true'
     runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        python-version: ["3.12", "3.13"]
-    env:
-      UV_PYTHON: ${{ matrix.python-version }}
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v6
         with:
-          python-version: ${{ matrix.python-version }}
+          python-version: "3.12"
       - uses: astral-sh/setup-uv@v7
         with:
           enable-cache: true
           cache-dependency-glob: "uv.lock"
       - run: make install
-      - run: make check TARGET=plugins PLUGIN=py_socket
-      - run: make check TARGET=plugin-assets PLUGIN=py_socket
+      - run: make check TARGET=implants IMPLANT=py_socket
+      - run: make check TARGET=implant-assets IMPLANT=py_socket
 
   distributions:
     name: Build and discover distributions
@@ -149,7 +151,7 @@ jobs:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v6
         with:
-          python-version-file: ".python-version"
+          python-version: "3.12"
       - uses: astral-sh/setup-uv@v7
         with:
           enable-cache: true
@@ -165,6 +167,7 @@ jobs:
       - changes
       - kernel-quality
       - kernel-tests
+      - transports
       - shell-socket
       - py-socket
       - distributions

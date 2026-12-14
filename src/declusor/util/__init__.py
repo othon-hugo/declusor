@@ -30,16 +30,16 @@ from .encoding import (
     quote,
     xor_bytes,
 )
+from .extension import (
+    find_extension_entry,
+    import_extension_from_file,
+)
 from .parsing import (
     ArgumentDefinitions,
     ParsedCommandArguments,
     Parser,
     build_command_parser,
     parse_command_arguments,
-)
-from .plugin import (
-    find_plugin_entry,
-    import_plugin_from_file,
 )
 from .security import (
     generate_nonce,
@@ -71,12 +71,12 @@ __all__ = [
     "copy_to_clipboard",
     "default_command_runner",
     "ensure_file_exists",
-    "find_plugin_entry",
+    "find_extension_entry",
     "format_template",
     "generate_nonce",
     "get_clipboard_commands",
     "hash_sha256",
-    "import_plugin_from_file",
+    "import_extension_from_file",
     "lang",
     "load_file",
     "parse_command_arguments",

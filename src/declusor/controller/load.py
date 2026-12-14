@@ -16,7 +16,7 @@ def call_load(
     session: contract.SessionContext,
     req: contract.IControllerRequest[LoadArguments],
 ) -> contract.ControllerResult:
-    """Load a selected module from the active plugin's module repository on the remote system."""
+    """Load a selected module from the active implant's module repository on the remote system."""
 
     arguments, _ = parse_typed_arguments(req, LoadArguments)
 

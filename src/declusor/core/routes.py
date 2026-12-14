@@ -21,24 +21,24 @@ def normalize_and_validate_routes(
     """
 
     if not isinstance(routes, Mapping):
-        raise config.PluginValidationError(f"{owner_label} must define 'routes' as a mapping of names to RouteRegistration values.")
+        raise config.ImplantValidationError(f"{owner_label} must define 'routes' as a mapping of names to RouteRegistration values.")
 
     normalized: dict[str, contract.RouteRegistration] = {}
 
     for route, registration in routes.items():
         if not isinstance(route, str) or not route.strip():
-            raise config.PluginValidationError(f"{owner_label} must define non-empty string route names.")
+            raise config.ImplantValidationError(f"{owner_label} must define non-empty string route names.")
 
         clean_route = route.strip()
 
         if not isinstance(registration, contract.RouteRegistration):
-            raise config.PluginValidationError(f"{owner_label} route {clean_route!r} must be a RouteRegistration.")
+            raise config.ImplantValidationError(f"{owner_label} route {clean_route!r} must be a RouteRegistration.")
 
         if not allow_protected and clean_route in protected:
-            raise config.PluginValidationError(f"{owner_label} cannot override protected route {clean_route!r}.")
+            raise config.ImplantValidationError(f"{owner_label} cannot override protected route {clean_route!r}.")
 
         if clean_route in normalized:
-            raise config.PluginValidationError(f"{owner_label} defines duplicate normalized route {clean_route!r}.")
+            raise config.ImplantValidationError(f"{owner_label} defines duplicate normalized route {clean_route!r}.")
 
         normalized[clean_route] = registration
 
