@@ -10,8 +10,6 @@ from declusor import config, contract, testing, util
 from declusor.command.base import BaseFileCommand
 from declusor.command.execute_file import ExecuteFile, ExecuteFileDTO
 
-# [Constants & Invariants]
-
 TEST_SCRIPT_CONTENT: Final[bytes] = b"#!/bin/sh\necho 'running test script'\n"
 TEST_BINARY_CONTENT: Final[bytes] = b"\x00\x01\x02\x03\x04\xfe\xff"
 RENDERED_EXEC_PAYLOAD: Final[str] = "rendered_exec_script_payload"

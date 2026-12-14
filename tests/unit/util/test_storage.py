@@ -206,3 +206,32 @@ class TestSaveFile:
 
         with pytest.raises(ValueError, match="max_bytes must be positive"):
             storage.save_file(tmp_path / "out.bin", b"data", max_bytes=0)
+
+
+class TestExtractFilenameAndResolveDestination:
+    """Tests for extract_filename and resolve_destination_path."""
+
+    def test_extract_filename__posix_and_windows_paths__returns_terminal_name(self) -> None:
+        """extract_filename extracts basenames from both POSIX and Windows paths."""
+
+        assert storage.extract_filename("/var/log/syslog") == "syslog"
+        assert storage.extract_filename(r"C:\Users\Admin\dump.bin") == "dump.bin"
+        assert storage.extract_filename("/") == ""
+
+    def test_resolve_destination_path__none_or_directory__uses_fallback_name(self, tmp_path: Path) -> None:
+        """resolve_destination_path falls back to fallback_name when destination is None or a directory."""
+
+        resolved_default = storage.resolve_destination_path(None, fallback_name="out.bin", base_dir=tmp_path)
+        assert resolved_default == (tmp_path / "out.bin").resolve()
+
+        sub_dir = tmp_path / "downloads"
+        sub_dir.mkdir()
+        resolved_dir = storage.resolve_destination_path(sub_dir, fallback_name="out.bin")
+        assert resolved_dir == (sub_dir / "out.bin").resolve()
+
+    def test_resolve_destination_path__invalid_fallback_name__raises_value_error(self, tmp_path: Path) -> None:
+        """resolve_destination_path raises ValueError when fallback_name is empty or traversal dot."""
+
+        for bad in ("", ".", ".."):
+            with pytest.raises(ValueError, match="Cannot derive a valid local filename"):
+                storage.resolve_destination_path(None, fallback_name=bad, base_dir=tmp_path)

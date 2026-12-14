@@ -3,8 +3,39 @@
 import secrets
 from collections.abc import Iterable
 from pathlib import Path
+from typing import Final
 
 from declusor import config
+
+_ASCII_CONTROL_CHAR_LIMIT: Final[int] = 32
+
+
+def validate_safe_path_string(raw_path: str, /, *, label: str = "Path") -> str:
+    """Validate that a path string is non-empty and free of null bytes or ASCII control characters.
+
+    Args:
+        raw_path: Raw path string to sanitize and validate.
+        label: Human-readable field prefix used in error messages.
+
+    Returns:
+        Stripped validated path string.
+
+    Raises:
+        ValueError: If the path is empty, contains null bytes, or contains ASCII control characters.
+    """
+
+    cleaned = raw_path.strip()
+
+    if not cleaned:
+        raise ValueError(f"{label} cannot be empty.")
+
+    if "\0" in cleaned:
+        raise ValueError(f"{label} cannot contain null bytes.")
+
+    if any(ord(char) < _ASCII_CONTROL_CHAR_LIMIT for char in cleaned):
+        raise ValueError(f"{label} cannot contain control characters or newlines.")
+
+    return cleaned
 
 
 def validate_file_extension(file: str | Path, allowed_extensions: Iterable[str]) -> bool:

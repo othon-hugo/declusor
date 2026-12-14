@@ -208,3 +208,30 @@ class TestGenerateNonce:
         token_b = security.generate_nonce()
 
         assert token_a != token_b
+
+
+class TestValidateSafePathString:
+    """Tests for validate_safe_path_string."""
+
+    def test_validate_safe_path_string__valid_padded_path__strips_whitespace(self) -> None:
+        """Valid paths are trimmed and returned unchanged."""
+
+        assert security.validate_safe_path_string("  /tmp/report.bin \t ") == "/tmp/report.bin"
+
+    def test_validate_safe_path_string__empty_or_whitespace__raises_value_error(self) -> None:
+        """Empty or whitespace-only paths raise ValueError."""
+
+        with pytest.raises(ValueError, match="Remote path cannot be empty."):
+            security.validate_safe_path_string("   \t\n ", label="Remote path")
+
+    def test_validate_safe_path_string__null_byte__raises_value_error(self) -> None:
+        """Paths containing null bytes raise ValueError."""
+
+        with pytest.raises(ValueError, match="cannot contain null bytes"):
+            security.validate_safe_path_string("/tmp/bad\x00path")
+
+    def test_validate_safe_path_string__control_char__raises_value_error(self) -> None:
+        """Paths containing ASCII control characters raise ValueError."""
+
+        with pytest.raises(ValueError, match="cannot contain control characters"):
+            security.validate_safe_path_string("/tmp/bad\npath")

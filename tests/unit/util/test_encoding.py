@@ -213,6 +213,33 @@ class TestConvertBase64ToBytes:
         with pytest.raises((binascii.Error, ValueError)):
             encoding.convert_base64_to_bytes("!not-valid-base64!")
 
+    def test_convert_base64_to_bytes__validate_true__rejects_non_base64_characters(self) -> None:
+        """Verify validate=True rejects embedded non-Base64 characters strictly."""
+
+        assert encoding.convert_base64_to_bytes("aGVsbG8=", validate=True) == b"hello"
+
+        with pytest.raises((binascii.Error, ValueError)):
+            encoding.convert_base64_to_bytes("aGVs!bG8=", validate=True)
+
+
+class TestEncodedBase64Length:
+    """Verify Base64 encoded length calculations."""
+
+    def test_encoded_base64_length__non_negative_counts__returns_exact_padded_length(self) -> None:
+        """Verify encoded_base64_length matches len(convert_to_base64(...)) for boundary sizes."""
+
+        assert encoding.encoded_base64_length(0) == 0
+        assert encoding.encoded_base64_length(1) == 4
+        assert encoding.encoded_base64_length(2) == 4
+        assert encoding.encoded_base64_length(3) == 4
+        assert encoding.encoded_base64_length(4) == 8
+
+    def test_encoded_base64_length__negative_count__raises_value_error(self) -> None:
+        """Verify negative byte counts fail fast with ValueError."""
+
+        with pytest.raises(ValueError, match="non-negative"):
+            encoding.encoded_base64_length(-1)
+
 
 class TestHashSha256:
     """Verify SHA-256 hash calculations."""

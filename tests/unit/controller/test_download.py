@@ -18,19 +18,19 @@ class TestDownloadArguments:
         assert is_typeddict(download_module.DownloadArguments)
 
     def test_download_arguments__declares_expected_fields(self) -> None:
-        """DownloadArguments specifies remote_path and destination annotations."""
+        """DownloadArguments specifies filepath and destination annotations."""
 
         annotations = download_module.DownloadArguments.__annotations__
 
-        assert "remote_path" in annotations
-        assert annotations["remote_path"] is str
+        assert "filepath" in annotations
+        assert annotations["filepath"] is str
         assert "destination" in annotations
 
 
 class TestDownloadController:
     """Tests verifying call_download argument parsing, command dispatch, and error propagation."""
 
-    def test_call_download__remote_and_destination__saves_file_and_returns_continue(
+    def test_call_download__filepath_and_destination__saves_file_and_returns_continue(
         self,
         tmp_path: Path,
         test_session: contract.SessionContext,
@@ -92,12 +92,40 @@ class TestDownloadController:
         self,
         test_session: contract.SessionContext,
     ) -> None:
-        """call_download raises ParserError when remote_path argument is omitted."""
+        """call_download raises ParserError when filepath argument is omitted."""
 
         req = testing.create_dummy_controller_request("", download_module.DownloadArguments)
 
         with pytest.raises(config.ParserError):
             download_module.call_download(test_session, req)
+
+    def test_call_download__whitespace_only_request_line__raises_parser_error(
+        self,
+        test_session: contract.SessionContext,
+    ) -> None:
+        """call_download raises ParserError when request line consists only of whitespace."""
+
+        req = testing.create_dummy_controller_request("   \t  \n  ", download_module.DownloadArguments)
+
+        with pytest.raises(config.ParserError):
+            download_module.call_download(test_session, req)
+
+    def test_call_download__destination_with_control_characters__raises_command_validation_error(
+        self,
+        test_session: contract.SessionContext,
+    ) -> None:
+        """call_download propagates CommandValidationError when destination contains illegal control characters."""
+
+        req = testing.create_dummy_controller_request(
+            '/etc/hosts "/local/\x01invalid"',
+            download_module.DownloadArguments,
+        )
+
+        with pytest.raises(config.CommandValidationError) as exc_info:
+            download_module.call_download(test_session, req)
+
+        assert exc_info.value.field == "destination"
+        assert "\x01" in str(exc_info.value.value)
 
     def test_call_download__remote_error_envelope__propagates_command_error(
         self,

@@ -8,7 +8,7 @@ from ._parsing import parse_typed_arguments
 class DownloadArguments(contract.ControllerArguments):
     """Arguments for remote file download."""
 
-    remote_path: str
+    filepath: str
     """Path to the file on the remote target host."""
 
     destination: str | None
@@ -23,7 +23,7 @@ def call_download(
 
     arguments, _ = parse_typed_arguments(req, DownloadArguments)
 
-    dto = command.DownloadFileDTO(remote_path=arguments["remote_path"], destination_path=arguments.get("destination"))
+    dto = command.DownloadFileDTO(source_path=arguments["filepath"], destination_path=arguments.get("destination"))
     session.execute(command.DownloadFile(dto))
 
     return contract.ControllerResult.for_continuation()

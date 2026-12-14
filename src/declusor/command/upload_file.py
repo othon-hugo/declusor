@@ -2,13 +2,10 @@
 
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Final
 
 from declusor import config
 
-from .base import BaseFileCommand, resolve_local_source_path
-
-_ASCII_CONTROL_CHAR_LIMIT: Final[int] = 32
+from .base import BaseFileCommand, resolve_local_source_path, validate_command_path
 
 
 @dataclass(frozen=True, init=False)
@@ -35,37 +32,9 @@ class UploadFileDTO:
         """Validate local source file and remote destination path constraints."""
 
         validated = resolve_local_source_path(source_path, base_dir=base_dir, field="source_path")
+        clean_dest = validate_command_path(destination_path, field="destination", label="Destination path") if destination_path is not None else None
 
         object.__setattr__(self, "source_path", validated)
-        object.__setattr__(self, "destination_path", destination_path)
-
-        self._validate_destination_path()
-
-    def _validate_destination_path(self) -> None:
-        """Validate optional destination path invariants."""
-
-        clean_dest: str | None = None
-
-        if self.destination_path is not None:
-            clean_dest = self.destination_path.strip()
-
-            if not clean_dest:
-                raise config.CommandValidationError("Destination path cannot be empty.", field="destination", value=self.destination_path)
-
-            if "\0" in clean_dest:
-                raise config.CommandValidationError(
-                    "Destination path cannot contain null bytes.",
-                    field="destination",
-                    value=self.destination_path,
-                )
-
-            if any(ord(c) < _ASCII_CONTROL_CHAR_LIMIT for c in clean_dest):
-                raise config.CommandValidationError(
-                    "Destination path cannot contain control characters or newlines.",
-                    field="destination",
-                    value=self.destination_path,
-                )
-
         object.__setattr__(self, "destination_path", clean_dest)
 
 

@@ -25,6 +25,7 @@ from .encoding import (
     convert_bytes_to_hex,
     convert_to_base64,
     convert_to_bytes,
+    encoded_base64_length,
     format_template,
     hash_sha256,
     quote,
@@ -47,15 +48,19 @@ from .parsing import (
     Parser,
     build_command_parser,
     parse_command_arguments,
+    parse_status_envelope,
 )
 from .security import (
     generate_nonce,
     validate_file_extension,
     validate_file_relative,
+    validate_safe_path_string,
 )
 from .storage import (
     ensure_file_exists,
+    extract_filename,
     load_file,
+    resolve_destination_path,
     save_file,
 )
 
@@ -78,7 +83,9 @@ __all__ = [
     "convert_to_bytes",
     "copy_to_clipboard",
     "default_command_runner",
+    "encoded_base64_length",
     "ensure_file_exists",
+    "extract_filename",
     "find_extension_entry",
     "format_duration",
     "format_endpoint",
@@ -93,9 +100,12 @@ __all__ = [
     "lang",
     "load_file",
     "parse_command_arguments",
+    "parse_status_envelope",
     "quote",
+    "resolve_destination_path",
     "save_file",
     "validate_file_extension",
     "validate_file_relative",
+    "validate_safe_path_string",
     "xor_bytes",
 ]

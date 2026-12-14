@@ -28,7 +28,9 @@ class TestUtilExports:
             "convert_to_bytes",
             "copy_to_clipboard",
             "default_command_runner",
+            "encoded_base64_length",
             "ensure_file_exists",
+            "extract_filename",
             "find_extension_entry",
             "format_duration",
             "format_endpoint",
@@ -43,10 +45,13 @@ class TestUtilExports:
             "lang",
             "load_file",
             "parse_command_arguments",
+            "parse_status_envelope",
             "quote",
+            "resolve_destination_path",
             "save_file",
             "validate_file_extension",
             "validate_file_relative",
+            "validate_safe_path_string",
             "xor_bytes",
         ]
 

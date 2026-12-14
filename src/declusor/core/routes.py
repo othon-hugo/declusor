@@ -88,7 +88,7 @@ OFFICIAL_ROUTES: contract.RouteTable = MappingProxyType(
             controller.call_download,
             contract.RouteHelp(
                 "Download a remote file from the target to the local host.",
-                "Usage: download <remote_path> [destination]. The local destination path is optional.",
+                "Usage: download <filepath> [destination]. The local destination path is optional.",
             ),
             completion_mode=config.RouteCompletionMode.NONE,
         ),

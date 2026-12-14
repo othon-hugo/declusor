@@ -231,3 +231,27 @@ class TestParseCommandArguments:
 
         with pytest.raises(config.ParserError, match="the following arguments are required: second"):
             parsing.parse_command_arguments("first_only", definitions)
+
+
+class TestParseStatusEnvelope:
+    """Tests for parse_status_envelope."""
+
+    def test_parse_status_envelope__ok_line_with_preceding_noise__returns_true_and_payload(self) -> None:
+        """parse_status_envelope returns (True, payload) from the final OK: line."""
+
+        assert parsing.parse_status_envelope(b"warning noise\nOK:aGVsbG8=\n") == (True, "aGVsbG8=")
+        assert parsing.parse_status_envelope(b"OK:\n") == (True, "")
+
+    def test_parse_status_envelope__err_line__returns_false_and_reason(self) -> None:
+        """parse_status_envelope returns (False, reason) from an ERR: line."""
+
+        assert parsing.parse_status_envelope(b"ERR:permission denied\n") == (False, "permission denied")
+
+    def test_parse_status_envelope__empty_or_unrecognized__raises_value_error(self) -> None:
+        """parse_status_envelope raises ValueError on empty or unrecognized streams."""
+
+        with pytest.raises(ValueError, match="Malformed or empty"):
+            parsing.parse_status_envelope(b"")
+
+        with pytest.raises(ValueError, match="Malformed or empty"):
+            parsing.parse_status_envelope(b"just plain text\n")

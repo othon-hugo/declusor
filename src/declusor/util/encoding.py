@@ -78,17 +78,31 @@ def convert_to_base64(data: str | bytes, /) -> str:
     return b64encode(convert_to_bytes(data)).decode()
 
 
-def convert_base64_to_bytes(data: str, /) -> bytes:
+def convert_base64_to_bytes(data: str, /, *, validate: bool = False) -> bytes:
     """Convert a Base64 encoded string back to its original bytes representation.
 
     Args:
         data: The Base64 encoded string to convert.
+        validate: When True, reject non-Base64 characters strictly.
 
     Returns:
         The original bytes representation.
     """
 
-    return b64decode(data)
+    return b64decode(data, validate=validate)
+
+
+def encoded_base64_length(decoded_bytes: int, /) -> int:
+    """Compute the exact Base64-encoded ASCII length for a payload of ``decoded_bytes``.
+
+    Raises:
+        ValueError: If ``decoded_bytes`` is negative.
+    """
+
+    if decoded_bytes < 0:
+        raise ValueError(f"decoded_bytes must be non-negative, got {decoded_bytes}.")
+
+    return ((decoded_bytes + 2) // 3) * 4
 
 
 def hash_sha256(data: str | bytes, /) -> bytes:

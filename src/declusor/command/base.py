@@ -68,6 +68,27 @@ def resolve_local_source_path(
     return util.ensure_file_exists(target)
 
 
+def validate_command_path(
+    raw_path: str,
+    /,
+    *,
+    field: str,
+    label: str = "Path",
+    command_name: str | None = None,
+) -> str:
+    """Validate a command path argument via ``util.validate_safe_path_string``."""
+
+    try:
+        return util.validate_safe_path_string(raw_path, label=label)
+    except ValueError as error:
+        raise config.CommandValidationError(
+            str(error),
+            field=field,
+            value=raw_path,
+            command_name=command_name,
+        ) from error
+
+
 class BaseStreamCommand(contract.ICommand):
     """Base command for operations streaming binary chunks from client connection to view."""
 

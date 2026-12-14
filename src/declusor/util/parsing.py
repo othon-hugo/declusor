@@ -164,3 +164,36 @@ def parse_command_arguments(line: str, definitions: ArgumentDefinitions, allow_u
         unrecognized_args = []
 
     return vars(namespace), unrecognized_args
+
+
+def parse_status_envelope(
+    raw_response: bytes,
+    /,
+    *,
+    ok_prefix: str = "OK:",
+    err_prefix: str = "ERR:",
+) -> tuple[bool, str]:
+    """Parse a line-oriented ``OK:<payload>`` or ``ERR:<reason>`` protocol response.
+
+    Scans non-empty lines from the end so benign preceding output does not mask
+    the terminal status envelope.
+
+    Returns:
+        ``(True, payload)`` when an ``ok_prefix`` line is matched, or
+        ``(False, reason)`` when an ``err_prefix`` line is matched.
+
+    Raises:
+        ValueError: If the response is empty or contains no recognized envelope prefix.
+    """
+
+    decoded_text = raw_response.decode("utf-8", errors="replace")
+    lines = [line.strip() for line in decoded_text.splitlines() if line.strip()]
+
+    for line in reversed(lines):
+        if line.startswith(ok_prefix):
+            return True, line[len(ok_prefix) :]
+
+        if line.startswith(err_prefix):
+            return False, line[len(err_prefix) :].strip()
+
+    raise ValueError("Malformed or empty status envelope.")

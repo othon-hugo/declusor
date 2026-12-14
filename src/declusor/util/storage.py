@@ -3,12 +3,13 @@
 import contextlib
 import os
 import tempfile
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Final
 
 from declusor import config
 
 _ATOMIC_TEMP_PREFIX: Final[str] = ".declusor_tmp_"
+_INVALID_FILENAMES: Final[frozenset[str]] = frozenset({"", ".", ".."})
 
 
 def load_file(filepath: str | Path, /, *, max_bytes: int = config.MAX_FILE_READ_BYTES) -> bytes:
@@ -85,6 +86,60 @@ def ensure_file_exists(filepath: str | Path, /) -> Path:
         raise config.StorageValidationError(f"{resolved_path.name!r} is not a file", path=resolved_path)
 
     return resolved_path
+
+
+def extract_filename(path: str, /) -> str:
+    """Extract the terminal filename component from a POSIX or Windows path string."""
+
+    normalized = path.replace("\\", "/")
+
+    return PurePosixPath(normalized).name
+
+
+def resolve_destination_path(
+    destination_path: Path | str | None,
+    /,
+    *,
+    fallback_name: str,
+    base_dir: Path | None = None,
+) -> Path:
+    """Resolve and validate a local destination file path against an optional base directory.
+
+    When ``destination_path`` is ``None`` or points to an existing directory,
+    ``fallback_name`` is used as the target filename.
+
+    Raises:
+        ValueError: If ``fallback_name`` is required and invalid (empty, ``.``, or ``..``).
+        config.StorageValidationError: If the resolved parent directory does not exist.
+    """
+
+    if destination_path is None:
+        if fallback_name in _INVALID_FILENAMES:
+            raise ValueError("Cannot derive a valid local filename from source path.")
+
+        anchor = base_dir if base_dir is not None else Path.cwd()
+        candidate = anchor / fallback_name
+    else:
+        candidate = Path(str(destination_path).strip())
+
+        if base_dir is not None and not candidate.is_absolute():
+            candidate = base_dir / candidate
+
+        if candidate.exists() and candidate.is_dir():
+            if fallback_name in _INVALID_FILENAMES:
+                raise ValueError("Cannot derive a valid local filename from source path.")
+
+            candidate = candidate / fallback_name
+
+    resolved = candidate.resolve()
+
+    if not resolved.parent.exists() or not resolved.parent.is_dir():
+        raise config.StorageValidationError(
+            f"parent directory {str(resolved.parent)!r} does not exist",
+            path=resolved,
+        )
+
+    return resolved
 
 
 def save_file(filepath: str | Path, data: bytes, /, *, max_bytes: int = config.MAX_FILE_READ_BYTES) -> Path:
