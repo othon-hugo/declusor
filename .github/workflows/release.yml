@@ -28,9 +28,6 @@ jobs:
           enable-cache: true
           cache-dependency-glob: "uv.lock"
 
-      - name: Install shellcheck
-        run: make install-shellcheck
-
       - name: Install dependencies
         run: make install
 

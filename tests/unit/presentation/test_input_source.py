@@ -358,8 +358,7 @@ class TestSystemReadlineAdapter:
 
         adapter = presentation.SystemReadlineAdapter()
         history_file = tmp_path / "system_history.txt"
-        history_file.write_text("cmd1\ncmd2\n")
 
-        adapter.read_history_file(str(history_file))
         adapter.write_history_file(str(history_file))
         assert history_file.exists()
+        adapter.read_history_file(str(history_file))

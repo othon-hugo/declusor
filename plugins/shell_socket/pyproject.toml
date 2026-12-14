@@ -1,7 +1,7 @@
 [project]
 name = "declusor-shell-socket"
 version = "0.1.0"
-description = "POSIX shell socket transport client plugin for Declusor."
+description = "Bash socket transport client plugin for Declusor."
 readme = "README.md"
 requires-python = ">=3.12,<4.0"
 dependencies = [

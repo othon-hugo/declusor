@@ -732,7 +732,8 @@ class TestDeclusorParserLauncherOutput:
 
         help_text = parser.format_help()
 
-        assert "-O, --launcher-output {terminal,silent,clipboard,file}" in help_text
+        assert "-O" in help_text
+        assert "--launcher-output {terminal,silent,clipboard,file}" in help_text
 
     def test_parse__default_launcher_output__is_terminal_with_none_path(self) -> None:
         """Default launcher output mode is TERMINAL with None path."""

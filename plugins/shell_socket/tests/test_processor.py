@@ -1,5 +1,7 @@
 """Unit tests verifying ShellSocketProcessor asset resolution, libraries, and modules."""
 
+import re
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -190,3 +192,30 @@ class TestShellSocketProcessor:
 
         assert processor.find_module("modules/discovery/sysinfo") == mod_file
         assert processor.find_module("modules/discovery/sysinfo.sh") == mod_file
+
+    def test_assets__bash32_compatibility_and_syntax_check(self) -> None:
+        """Verify all shell_socket assets parse under bash -n and avoid Bash 4+/5+ only syntax."""
+
+        assets_root = Path(__file__).parent.parent / "assets"
+        shell_files = sorted(assets_root.rglob("*.sh"))
+        assert len(shell_files) >= 19
+
+        bash4_patterns = (
+            (re.compile(r"(?:^|[;\s])declare\s+-[a-zA-Z]*A"), "declare -A associative array (Bash 4.0+)"),
+            (re.compile(r"(?:^|[;\s])local\s+-[a-zA-Z]*n"), "local -n nameref (Bash 4.3+)"),
+            (re.compile(r"(?:^|[;\s])(?:mapfile|readarray)\b"), "mapfile/readarray builtin (Bash 4.0+)"),
+            (re.compile(r"\|\&"), "|& pipe stderr shorthand (Bash 4.0+)"),
+            (re.compile(r"\&>>"), "&>> append redirect shorthand (Bash 4.0+)"),
+            (re.compile(r"\$\{[a-zA-Z_][a-zA-Z0-9_]*(?:,,|\^\^)\}"), "case modification expansion (Bash 4.0+)"),
+        )
+
+        for script in shell_files:
+            proc = subprocess.run(["bash", "-n", str(script)], capture_output=True, text=True, check=False)
+            assert proc.returncode == 0, f"bash -n failed for {script}: {proc.stderr}"
+
+            for lineno, raw_line in enumerate(script.read_text(encoding="utf-8").splitlines(), start=1):
+                stripped = raw_line.lstrip()
+                if stripped.startswith("#"):
+                    continue
+                for pattern, label in bash4_patterns:
+                    assert pattern.search(raw_line) is None, f"Forbidden {label} at {script}:{lineno}: {raw_line!r}"

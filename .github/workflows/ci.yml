@@ -29,6 +29,7 @@ jobs:
               - 'src/**'
               - 'tests/**'
               - 'tools/**'
+              - 'docker/**'
               - 'docs/**'
               - 'conftest.py'
               - 'pyproject.toml'
@@ -111,8 +112,6 @@ jobs:
         with:
           enable-cache: true
           cache-dependency-glob: "uv.lock"
-      - name: Install shellcheck
-        run: make install-shellcheck
       - run: make install
       - run: make check TARGET=plugins PLUGIN=shell_socket
       - run: make check TARGET=plugin-assets PLUGIN=shell_socket

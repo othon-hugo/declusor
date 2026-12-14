@@ -1,6 +1,6 @@
 ##@ Setup & Packaging
 
-.PHONY: install install-shellcheck package clean \
+.PHONY: install package clean \
         _install-declusor _install-plugins _package-declusor _package-plugins
 
 install: ## Install the selected TARGET (default: declusor)
@@ -33,9 +33,6 @@ _install-plugins:
 				$(PIP_EDIT) "$$dir"; \
 			done; \
 		fi
-
-install-shellcheck: ## Install shellcheck via apt-get (for CI/Linux environments)
-	sudo apt-get update && sudo apt-get install --yes shellcheck
 
 package: ## Build packages for the selected TARGET
 ifeq ($(TARGET),declusor)

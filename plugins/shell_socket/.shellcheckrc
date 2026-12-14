@@ -1,5 +1,6 @@
 # Local ShellCheck policy for the shell_socket plugin.
 # Treat these scripts as Bash and resolve sourced files from the plugin tree.
 shell=bash
+severity=style
 external-sources=true
 source-path=SCRIPTDIR
