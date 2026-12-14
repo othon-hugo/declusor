@@ -1,9 +1,9 @@
 ##@ Declusor Labs
 
-include docker/01-skiff/skiff.mk
-include docker/02-draftsman/draftsman.mk
-include docker/03-dockside/dockside.mk
-include docker/04-leviathan/leviathan.mk
+include labs/01-skiff/skiff.mk
+include labs/02-draftsman/draftsman.mk
+include labs/03-dockside/dockside.mk
+include labs/04-leviathan/leviathan.mk
 
 LABS := 01 02 03 04
 

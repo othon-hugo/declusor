@@ -1,6 +1,6 @@
 NAME_02       := declusor-02-draftsman
 HOST_02       := draftsman
-DIR_02        := docker/02-draftsman
+DIR_02        := labs/02-draftsman
 DOCKERFILE_02 := $(DIR_02)/draftsman.dockerfile
 PORT_SSH_02   := 2202
 PORT_API_02   := 8082

@@ -1,6 +1,6 @@
 NAME_04       := declusor-04-leviathan
 HOST_04       := leviathan
-DIR_04        := docker/04-leviathan
+DIR_04        := labs/04-leviathan
 DOCKERFILE_04 := $(DIR_04)/leviathan.dockerfile
 PORT_SSH_04   := 2204
 

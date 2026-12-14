@@ -1,6 +1,6 @@
 NAME_03       := declusor-03-dockside
 HOST_03       := dockside
-DIR_03        := docker/03-dockside
+DIR_03        := labs/03-dockside
 DOCKERFILE_03 := $(DIR_03)/dockside.dockerfile
 PORT_SSH_03   := 2203
 

@@ -1,6 +1,6 @@
 NAME_01       := declusor-01-skiff
 HOST_01       := skiff
-DIR_01        := docker/01-skiff
+DIR_01        := labs/01-skiff
 DOCKERFILE_01 := $(DIR_01)/skiff.dockerfile
 PORT_SSH_01   := 2201
 PORT_WEB_01   := 8081
