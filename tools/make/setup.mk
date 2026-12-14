@@ -16,7 +16,7 @@ endif
 
 _install-declusor:
 ifneq ($(strip $(UV)),)
-	$(UV) sync --link-mode=$(UV_LINK_MODE)
+	$(UV) sync --link-mode=$(UV_LINK_MODE) $(if $(CI),--frozen,)
 else ifneq ($(wildcard $(VENV)),)
 	$(EXEC)python -m pip install -e ".[dev,testing]"
 else
@@ -49,16 +49,19 @@ else
 endif
 
 _package-declusor:
+	rm -rf dist
 	$(call BUILD_CMD,.,)
 
 _package-plugins:
 	@set -e; \
 		if [ -n "$(PLUGIN)" ]; then \
 			echo "==> Building plugin plugins/$(PLUGIN)..."; \
+			rm -rf "plugins/$(PLUGIN)/dist"; \
 			$(call BUILD_CMD,"plugins/$(PLUGIN)","plugins/$(PLUGIN)/dist"); \
 		else \
 			for dir in $(PLUGIN_DIRS); do \
 				echo "==> Building plugin $$dir..."; \
+				rm -rf "$$dir/dist"; \
 				$(call BUILD_CMD,"$$dir","$$dir/dist"); \
 			done; \
 		fi

@@ -29,16 +29,10 @@ declusor = { workspace = true }
 [tool.ruff]
 target-version = "py312"
 line-length = 150
+exclude = ["assets/**"]
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "B", "UP"]
-
-[tool.ruff.lint.per-file-ignores]
-"assets/**" = ["F821", "UP"]
-"assets/launchers/*.py" = ["I001", "E702", "E501", "W292"]
-
-[tool.ruff.format]
-exclude = ["assets/**"]
 
 [tool.mypy]
 python_version = "3.12"

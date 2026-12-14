@@ -19,35 +19,40 @@ else
 endif
 
 _format-declusor:
-	$(EXEC)ruff format .
-	$(EXEC)ruff check . --fix
+	$(EXEC)ruff format src tests tools conftest.py
+	$(EXEC)ruff check src tests tools conftest.py --fix
 
 _format-plugins:
 	$(EXEC)ruff format $(TARGET_PATH)
 	$(EXEC)ruff check $(TARGET_PATH) --fix
 
 _format-check-declusor:
-	$(EXEC)ruff format . --check
+	$(EXEC)ruff format src tests tools conftest.py --check
 
 _format-check-plugins:
 	$(EXEC)ruff format $(TARGET_PATH) --check
 
 _lint-declusor:
-	$(EXEC)ruff check .
+	$(EXEC)ruff check src tests tools conftest.py
 
 _lint-plugins:
 	$(EXEC)ruff check $(TARGET_PATH)
 
 _lint-assets:
-	@command -v shellcheck >/dev/null || { echo "shellcheck is required for TARGET=plugin-assets"; exit 1; }
 	@set -e; \
 		for dir in $(if $(PLUGIN),plugins/$(PLUGIN)/assets,plugins/*/assets); do \
 			[ -d "$$dir" ] || continue; \
-			find "$$dir" -type f -name '*.sh' -exec shellcheck {} +; \
+			if [ -n "$$(find "$$dir" -type f -name '*.sh' -print -quit)" ]; then \
+				command -v shellcheck >/dev/null || { echo "shellcheck is required to lint shell assets in $$dir"; exit 1; }; \
+				find "$$dir" -type f -name '*.sh' -exec shellcheck {} +; \
+			fi; \
+			if [ -f "$$dir/ruff.toml" ]; then \
+				$(EXEC)ruff check --config "$$dir/ruff.toml" "$$dir"; \
+			fi; \
 		done
 
 _type-check-declusor:
-	$(EXEC)mypy .
+	$(EXEC)mypy src tests tools conftest.py
 
 _type-check-plugins:
 	$(EXEC)mypy $(TARGET_PATH)
@@ -64,16 +69,18 @@ else ifeq ($(TARGET),all)
 endif
 
 _compile-declusor:
-	$(EXEC)python -m compileall -q .
+	$(EXEC)python -m compileall -q src tests tools
 
 _compile-plugins:
-	$(EXEC)python -m compileall -q $(TARGET_PATH)
+	$(EXEC)python -m compileall -q -x '/assets/' $(TARGET_PATH)
 
 _compile-assets:
 	@set -e; \
 		for dir in $(if $(PLUGIN),plugins/$(PLUGIN)/assets,plugins/*/assets); do \
 			[ -d "$$dir" ] || continue; \
-			find "$$dir" -type f -name '*.py' -exec $(EXEC)python -m py_compile {} +; \
+			$(EXEC)python -c 'import ast, sys; from pathlib import Path; root = Path(sys.argv[1]); b = {"list", "dict", "set", "frozenset", "tuple", "type"}; \
+check = lambda n, p: [(_ for _ in ()).throw(AssertionError(f"PEP 604 union in {p}")) if isinstance(s, ast.BinOp) and isinstance(s.op, ast.BitOr) else (_ for _ in ()).throw(AssertionError(f"PEP 585 generic {s.value.id}[...] in {p}")) if isinstance(s, ast.Subscript) and isinstance(s.value, ast.Name) and s.value.id in b else None for s in (ast.walk(n) if n is not None else ())]; \
+[([check(nd.annotation, f) for nd in ast.walk(t) if isinstance(nd, ast.AnnAssign)], [check(nd.returns, f) or [check(a.annotation, f) for a in (nd.args.posonlyargs + nd.args.args + nd.args.kwonlyargs + ([nd.args.vararg] if nd.args.vararg else []) + ([nd.args.kwarg] if nd.args.kwarg else []))] for nd in ast.walk(t) if isinstance(nd, (ast.FunctionDef, ast.AsyncFunctionDef))]) for f in sorted(root.rglob("*.py")) for t in (ast.parse(f.read_text(encoding="utf-8"), filename=str(f), feature_version=(3, 6)),)]' "$$dir"; \
 		done
 
 check-invariants: ## Verify 1:1 unit-test parity, layer boundaries, zero runtime deps, test isolation, CI, and READMEs

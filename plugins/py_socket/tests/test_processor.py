@@ -395,7 +395,7 @@ class TestPySocketProcessor:
                     raise AssertionError(f"PEP 585 builtin generic '{sub.value.id}[...]' in {file_path}")
 
         for asset_file in sorted(py_root.rglob("*.py")):
-            tree = ast.parse(asset_file.read_text(encoding="utf-8"), filename=str(asset_file))
+            tree = ast.parse(asset_file.read_text(encoding="utf-8"), filename=str(asset_file), feature_version=(3, 6))
             for node in ast.walk(tree):
                 assert not isinstance(node, ast.Match), f"match/case found in {asset_file}"
                 assert not isinstance(node, ast.NamedExpr), f"walrus ':=' found in {asset_file}"

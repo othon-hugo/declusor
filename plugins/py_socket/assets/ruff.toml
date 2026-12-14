@@ -1,0 +1,14 @@
+# Ruff's lowest supported target-version is py37; exact Python 3.6 syntax is enforced by AST feature_version=(3, 6).
+target-version = "py37"
+line-length = 150
+
+[lint]
+select = ["E", "F", "W", "B"]
+
+[lint.per-file-ignores]
+"**/*.py" = ["F821"]
+"launchers/py_socket_stager.py" = ["E401", "E702", "E501"]
+"launchers/py_socket_client.py" = ["E702", "E501"]
+
+[format]
+exclude = ["**"]
