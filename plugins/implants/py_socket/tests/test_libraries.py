@@ -99,6 +99,31 @@ class TestPySocketStdHelpersStorage:
         # Should not raise for non-existent file
         std_helpers.remove_file(str(tmp_path / "nonexistent.bin"))
 
+    def test_read_file__valid_empty_missing_and_oversized__emits_expected_envelopes(
+        self,
+        tmp_path: Path,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        """Verify read_file emits OK:<b64> for valid/empty files and ERR:<reason> for errors."""
+
+        sample = tmp_path / "data.bin"
+        raw = b"\x00hello\xff"
+        sample.write_bytes(raw)
+
+        std_helpers.read_file(str(sample))
+        assert capsys.readouterr().out.strip() == f"OK:{base64.b64encode(raw).decode('ascii')}"
+
+        empty = tmp_path / "empty.bin"
+        empty.write_bytes(b"")
+        std_helpers.read_file(str(empty))
+        assert capsys.readouterr().out.strip() == "OK:"
+
+        std_helpers.read_file(str(tmp_path / "missing.bin"))
+        assert capsys.readouterr().out.strip().startswith("ERR:file does not exist:")
+
+        std_helpers.read_file(str(sample), max_bytes=2)
+        assert "ERR:file exceeds maximum size limit" in capsys.readouterr().out.strip()
+
     def test_compress_and_decompress_gzip(self) -> None:
         """Verify gzip compression and decompression roundtrip and silent handling."""
         data = b"Declusor telemetry payload data"

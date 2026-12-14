@@ -6,16 +6,19 @@ execution and may also handle routing, help, or lifecycle signals directly.
 
 ## Modules
 
-| Module    | Responsibility                                                |
-| --------- | ------------------------------------------------------------- |
-| `eval`    | Evaluate native code in the remote client runtime             |
-| `command` | Execute a shell command remotely                              |
-| `execute` | Execute a local script remotely                               |
-| `exit`    | Request session termination                                   |
-| `help`    | Build the help controller                                     |
-| `load`    | Load an operator-selected module from the implant's file store |
-| `shell`   | Open an interactive shell session                             |
-| `upload`  | Upload a local file remotely                                  |
+| Module     | Responsibility                                                 |
+| ---------- | -------------------------------------------------------------- |
+| `clear`    | Clear the operator console output via `IView`                  |
+| `command`  | Execute a shell command remotely                               |
+| `download` | Download a remote file to the local filesystem                 |
+| `eval`     | Evaluate native code in the remote client runtime              |
+| `execute`  | Execute a local script remotely                                |
+| `exit`     | Request session termination                                    |
+| `help`     | Build the help controller                                      |
+| `info`     | Display active session metadata via `IView`                    |
+| `load`     | Load an operator-selected module from the implant's file store |
+| `shell`    | Open an interactive shell session                              |
+| `upload`   | Upload a local file remotely                                   |
 
 ## Design Principles
 

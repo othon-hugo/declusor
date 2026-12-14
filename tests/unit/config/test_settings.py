@@ -64,7 +64,7 @@ class TestProtocolSettings:
     def test_settings__protected_routes__contains_help_and_exit(self) -> None:
         """Verify PROTECTED_ROUTES matches the reserved CoreRoute values."""
 
-        assert config.PROTECTED_ROUTES == frozenset({"help", "exit"})
+        assert config.PROTECTED_ROUTES == frozenset({"help", "exit", "clear"})
 
 
 class TestDefaultModeSettings:

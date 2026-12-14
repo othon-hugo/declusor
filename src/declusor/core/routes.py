@@ -84,6 +84,14 @@ OFFICIAL_ROUTES: contract.RouteTable = MappingProxyType(
             ),
             completion_mode=config.RouteCompletionMode.HOST_PATH,
         ),
+        config.OfficialRoute.DOWNLOAD.value: contract.RouteRegistration(
+            controller.call_download,
+            contract.RouteHelp(
+                "Download a remote file from the target to the local host.",
+                "Usage: download <remote_path> [destination]. The local destination path is optional.",
+            ),
+            completion_mode=config.RouteCompletionMode.NONE,
+        ),
         config.OfficialRoute.EXECUTE.value: contract.RouteRegistration(
             controller.call_execute,
             contract.RouteHelp(
@@ -91,6 +99,13 @@ OFFICIAL_ROUTES: contract.RouteTable = MappingProxyType(
                 "Usage: execute <filepath>. The script is sent from the local system and executed remotely.",
             ),
             completion_mode=config.RouteCompletionMode.HOST_PATH,
+        ),
+        config.OfficialRoute.INFO.value: contract.RouteRegistration(
+            controller.call_info,
+            contract.RouteHelp(
+                "Show active session metadata.",
+                "Displays metadata about the active session (implant, transport, state, timeout). This command takes no arguments.",
+            ),
         ),
     }
 )
@@ -105,6 +120,16 @@ EXIT_ROUTE = contract.RouteRegistration(
     ),
 )
 """Exit route for ending the active session."""
+
+
+CLEAR_ROUTE = contract.RouteRegistration(
+    controller.call_clear,
+    contract.RouteHelp(
+        "Clear the operator console output.",
+        "Clears the terminal screen via the active view. This command takes no arguments.",
+    ),
+)
+"""Clear route for resetting the operator console display."""
 
 
 def create_help_route(router: contract.IRouter, /) -> contract.RouteRegistration:

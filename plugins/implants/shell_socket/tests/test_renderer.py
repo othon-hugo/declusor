@@ -19,6 +19,7 @@ class TestShellSocketRenderer:
                 config.OperationCode.EXEC_CODE,
                 config.OperationCode.EXEC_FILE,
                 config.OperationCode.STORE_FILE,
+                config.OperationCode.READ_FILE,
                 config.OperationCode.LOAD_MODULE,
             }
         )
@@ -49,6 +50,13 @@ class TestShellSocketRenderer:
 
         rendered_no_dest = renderer.render_operation_command(config.OperationCode.STORE_FILE, "AAAA==")
         assert rendered_no_dest == f"decode_b64 {util.quote('AAAA==')} | store_file"
+
+    def test_renderer__render_read_file__renders_read_file_call(self) -> None:
+        """Verify READ_FILE opcode renders shell-quoted read_file invocation."""
+
+        renderer = shell_socket.ShellSocketRenderer()
+        assert renderer.render_operation_command(config.OperationCode.READ_FILE, "/etc/hostname") == f"read_file {util.quote('/etc/hostname')}"
+        assert renderer.render_operation_command(config.OperationCode.READ_FILE) is None
 
     def test_renderer__render_operation_command__safely_escapes_special_characters(self) -> None:
         """Verify render_operation_command safely quotes arguments containing special characters."""

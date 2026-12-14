@@ -40,6 +40,9 @@ class SessionContext:
         view: "IView",
         implant_processor: "IImplantProcessor",
         input_source: "IInputSource | None" = None,
+        *,
+        implant_name: str | None = None,
+        transport_name: str | None = None,
     ) -> None:
         """Initialize the active session context.
 
@@ -48,6 +51,8 @@ class SessionContext:
             view: View interface for operator output presentation.
             implant_processor: Implant processor for resolving client assets and payloads.
             input_source: Optional input source for operator command and raw input.
+            implant_name: Optional active implant identifier (e.g. 'py_socket').
+            transport_name: Optional active wire transport identifier (e.g. 'tcp').
         """
 
         if connection is None:
@@ -63,6 +68,8 @@ class SessionContext:
         self._view = view
         self._implant_processor = implant_processor
         self._input_source = input_source
+        self._implant_name = implant_name
+        self._transport_name = transport_name
 
     @property
     def connection(self) -> "IConnection":
@@ -87,6 +94,18 @@ class SessionContext:
         """Client implant processor for asset resolution and payload loading."""
 
         return self._implant_processor
+
+    @property
+    def implant_name(self) -> str | None:
+        """Identifier of the active client implant, if provided."""
+
+        return self._implant_name
+
+    @property
+    def transport_name(self) -> str | None:
+        """Identifier of the active wire transport, if provided."""
+
+        return self._transport_name
 
     def execute(self, command: "ICommand") -> None:
         """Execute a command within this session context.

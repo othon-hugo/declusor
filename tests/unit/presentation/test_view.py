@@ -302,6 +302,17 @@ class TestTerminalViewBinaryOutput:
         assert buffer.getvalue() == large_payload
         assert buffer.flush_count == 1
 
+    def test_terminal_view_clear__writes_ansi_clear_sequence_to_stdout_and_flushes(self) -> None:
+        """clear writes ANSI clear-screen and cursor-home sequence to stdout and flushes."""
+
+        stdout = FlushTrackingTextIO()
+        view = presentation.TerminalView(stdout=stdout)
+
+        view.clear()
+
+        assert stdout.getvalue() == "\033[2J\033[H"
+        assert stdout.flush_count == 1
+
 
 class TestTerminalViewStreamIsolation:
     """Tests verifying channel separation between stdout, stderr, and binary buffer."""

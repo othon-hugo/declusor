@@ -70,3 +70,9 @@ class IView(ABC):
         """
 
         raise NotImplementedError
+
+    @abstractmethod
+    def clear(self) -> None:
+        """Clear the operator output display."""
+
+        raise NotImplementedError

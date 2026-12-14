@@ -106,11 +106,12 @@ class TestApplicationInitialization:
         }
         app._connect_routes(implant_routes)
 
-        assert set(router.routes) == {"help", "exit", "eval", "custom"}
+        assert set(router.routes) == {"help", "exit", "clear", "eval", "custom"}
         assert router.locate("eval") is custom_controller
         assert router.help("eval") == contract.RouteHelp("Custom eval.")
         assert router.locate("custom") is custom_controller
         assert router.locate("exit") is controller.call_exit
+        assert router.locate("clear") is controller.call_clear
         assert callable(router.locate("help"))
 
     def test_application__init_positional_only__rejects_keyword_arguments(self) -> None:
@@ -319,6 +320,8 @@ class TestApplicationLifecycle:
         assert active_session.view is view
         assert active_session.input is input_source
         assert active_session.implant is dummy_runtime.processor
+        assert active_session.implant_name == session_cfg.implant.kind
+        assert active_session.transport_name == session_cfg.transport.kind
         assert dummy_conn.closed is True
         assert listener.is_closed is True
 

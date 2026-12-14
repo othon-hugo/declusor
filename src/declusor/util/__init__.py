@@ -49,6 +49,7 @@ from .security import (
 from .storage import (
     ensure_file_exists,
     load_file,
+    save_file,
 )
 
 __all__ = [
@@ -81,6 +82,7 @@ __all__ = [
     "load_file",
     "parse_command_arguments",
     "quote",
+    "save_file",
     "validate_file_extension",
     "validate_file_relative",
     "xor_bytes",

@@ -13,6 +13,7 @@ class TestCoreExports:
             "Application",
             "AssetProcessor",
             "BaseOperationRenderer",
+            "CLEAR_ROUTE",
             "DeclusorNamespace",
             "DeclusorParser",
             "DuplicateRouteError",
@@ -70,7 +71,7 @@ class TestCoreExports:
         from declusor.core.launcher import LauncherRenderer
         from declusor.core.parser import DeclusorNamespace, DeclusorParser
         from declusor.core.router import Router
-        from declusor.core.routes import EXIT_ROUTE, OFFICIAL_ROUTES, create_help_route
+        from declusor.core.routes import CLEAR_ROUTE, EXIT_ROUTE, OFFICIAL_ROUTES, create_help_route
         from declusor.core.transport import TransportManager, TransportRegistry
 
         assert core.Application is Application
@@ -82,6 +83,7 @@ class TestCoreExports:
         assert core.TransportManager is TransportManager
         assert core.TransportRegistry is TransportRegistry
         assert core.Router is Router
+        assert core.CLEAR_ROUTE is CLEAR_ROUTE
         assert core.EXIT_ROUTE is EXIT_ROUTE
         assert core.OFFICIAL_ROUTES is OFFICIAL_ROUTES
         assert core.create_help_route is create_help_route
@@ -89,5 +91,5 @@ class TestCoreExports:
     def test_core_official_routes__names_and_registrations__are_available_for_implants(self) -> None:
         """Official implant routes form an immutable reusable route table."""
 
-        assert set(core.OFFICIAL_ROUTES) == {"load", "command", "eval", "shell", "upload", "execute"}
+        assert set(core.OFFICIAL_ROUTES) == {"load", "command", "eval", "shell", "upload", "download", "execute", "info"}
         assert all(isinstance(registration, contract.RouteRegistration) for registration in core.OFFICIAL_ROUTES.values())

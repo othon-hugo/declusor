@@ -34,6 +34,11 @@ class PySocketRenderer(core.BaseOperationRenderer):
 
         return f"store_file(decode_base64({data_b64!r}))"
 
+    def render_read_file(self, remote_path: str) -> str:
+        """Render remote file read statement emitting framed base64 output."""
+
+        return f"read_file({remote_path!r})"
+
     def render_source_execution(self, source_code: str, *args: str) -> str:
         """Render in-memory Python source execution statement."""
 

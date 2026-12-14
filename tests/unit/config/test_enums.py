@@ -177,8 +177,9 @@ class TestOperationCodeEnum:
         assert config.OperationCode.EXEC_CODE.value == "EXECUTE_CODE"
         assert config.OperationCode.EXEC_FILE.value == "EXECUTE_FILE"
         assert config.OperationCode.STORE_FILE.value == "STORE_FILE"
+        assert config.OperationCode.READ_FILE.value == "READ_FILE"
         assert config.OperationCode.LOAD_MODULE.value == "LOAD_MODULE"
-        assert len(config.OperationCode) == 5
+        assert len(config.OperationCode) == 6
 
     def test_operation_code__subclass__is_str_enum(self) -> None:
         """Verify OperationCode is a StrEnum that behaves as a string."""
@@ -235,7 +236,8 @@ class TestCoreRouteEnum:
 
         assert config.CoreRoute.HELP.value == "help"
         assert config.CoreRoute.EXIT.value == "exit"
-        assert len(config.CoreRoute) == 2
+        assert config.CoreRoute.CLEAR.value == "clear"
+        assert len(config.CoreRoute) == 3
 
     def test_core_route__subclass__is_str_enum(self) -> None:
         """Verify CoreRoute is a StrEnum."""
@@ -254,8 +256,10 @@ class TestOfficialRouteEnum:
         assert config.OfficialRoute.EVAL.value == "eval"
         assert config.OfficialRoute.SHELL.value == "shell"
         assert config.OfficialRoute.UPLOAD.value == "upload"
+        assert config.OfficialRoute.DOWNLOAD.value == "download"
         assert config.OfficialRoute.EXECUTE.value == "execute"
-        assert len(config.OfficialRoute) == 6
+        assert config.OfficialRoute.INFO.value == "info"
+        assert len(config.OfficialRoute) == 8
 
     def test_official_route__subclass__is_str_enum(self) -> None:
         """Verify OfficialRoute is a StrEnum."""

@@ -159,6 +159,35 @@ def store_file(data: bytes, target_path: str = "") -> str:
     return ""
 
 
+def read_file(target_path: str, max_bytes: int = 67108864) -> None:
+    """Read a bounded target file and print a framed Base64 envelope ('OK:<b64>' or 'ERR:<reason>')."""
+
+    if not target_path:
+        print("ERR:file path cannot be empty")
+        return
+
+    if not os.path.exists(target_path):
+        print("ERR:file does not exist: {}".format(target_path))
+        return
+
+    if not os.path.isfile(target_path):
+        print("ERR:path is not a regular file: {}".format(target_path))
+        return
+
+    try:
+        with open(target_path, "rb") as fh:
+            data = fh.read(max_bytes + 1)
+    except OSError as exc:
+        print("ERR:{}".format(exc))
+        return
+
+    if len(data) > max_bytes:
+        print("ERR:file exceeds maximum size limit ({} bytes)".format(max_bytes))
+        return
+
+    print("OK:{}".format(encode_base64(data)))
+
+
 def remove_file(target_path: str) -> None:
     """Silently remove a target file or directory path."""
 

@@ -181,6 +181,7 @@ class BaseOperationRenderer(contract.IOperationRenderer):
             config.OperationCode.EXEC_CODE,
             config.OperationCode.EXEC_FILE,
             config.OperationCode.STORE_FILE,
+            config.OperationCode.READ_FILE,
             config.OperationCode.LOAD_MODULE,
         }
     )
@@ -214,6 +215,8 @@ class BaseOperationRenderer(contract.IOperationRenderer):
                 return self.render_payload_execution(str_args[0], *str_args[1:]) if str_args else None
             case config.OperationCode.STORE_FILE:
                 return self.render_store_file(str_args[0], str_args[1] if len(str_args) > 1 else None) if str_args else None
+            case config.OperationCode.READ_FILE:
+                return self.render_read_file(str_args[0]) if str_args else None
 
     def render_exec_command(self, command: str) -> str:
         """Render a shell command execution payload."""
@@ -227,6 +230,11 @@ class BaseOperationRenderer(contract.IOperationRenderer):
 
     def render_store_file(self, data_b64: str, target_path: str | None = None) -> str:
         """Render a remote file storage payload."""
+
+        raise NotImplementedError
+
+    def render_read_file(self, remote_path: str) -> str:
+        """Render a remote file read payload."""
 
         raise NotImplementedError
 

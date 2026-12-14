@@ -57,7 +57,7 @@ def assert_conforms_to_implant[T: contract.ParsedArguments](
 
         normalized_route = route.strip()
 
-        assert normalized_route not in {"help", "exit"}, f"implant.routes cannot override protected route {normalized_route!r}."
+        assert normalized_route not in config.PROTECTED_ROUTES, f"implant.routes cannot override protected route {normalized_route!r}."
         assert normalized_route not in normalized_routes, f"implant.routes contains duplicate normalized route {normalized_route!r}."
         assert isinstance(registration, contract.RouteRegistration), f"implant.routes[{normalized_route!r}] must be RouteRegistration."
 

@@ -37,6 +37,7 @@ from .router import (
     Router,
 )
 from .routes import (
+    CLEAR_ROUTE,
     EXIT_ROUTE,
     OFFICIAL_ROUTES,
     create_help_route,
@@ -52,6 +53,7 @@ __all__ = [
     "Application",
     "AssetProcessor",
     "BaseOperationRenderer",
+    "CLEAR_ROUTE",
     "DeclusorNamespace",
     "DeclusorParser",
     "DuplicateRouteError",

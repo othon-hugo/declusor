@@ -86,6 +86,31 @@ class TestShellSocketStdHelpersStorage:
         proc = _run_in_std(f'remove_file "{tmp_path / "missing.txt"}"')
         assert proc.returncode == 0
 
+    def test_read_file__valid_empty_missing_and_oversized__emits_expected_envelopes(self, tmp_path: Path) -> None:
+        """Verify read_file emits OK:<b64> for valid/empty files and ERR:<reason> for errors."""
+
+        sample = tmp_path / "data.bin"
+        raw = b"\x00hello\xff"
+        sample.write_bytes(raw)
+
+        proc_ok = _run_in_std(f'read_file "{sample}"')
+        assert proc_ok.returncode == 0
+        assert proc_ok.stdout.strip() == f"OK:{base64.b64encode(raw).decode('ascii')}"
+
+        empty = tmp_path / "empty.bin"
+        empty.write_bytes(b"")
+        proc_empty = _run_in_std(f'read_file "{empty}"')
+        assert proc_empty.returncode == 0
+        assert proc_empty.stdout.strip() == "OK:"
+
+        proc_missing = _run_in_std(f'read_file "{tmp_path / "missing.bin"}"')
+        assert proc_missing.returncode != 0
+        assert proc_missing.stdout.strip().startswith("ERR:file does not exist:")
+
+        proc_oversize = _run_in_std(f'read_file "{sample}" 2')
+        assert proc_oversize.returncode != 0
+        assert "ERR:file exceeds maximum size limit" in proc_oversize.stdout.strip()
+
 
 class TestShellSocketStdHelpersExecution:
     """Unit tests for execution primitives in default.sh."""

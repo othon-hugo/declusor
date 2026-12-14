@@ -139,6 +139,9 @@ class CoreRoute(StrEnum):
     EXIT = "exit"
     """Terminate the active session and exit the application."""
 
+    CLEAR = "clear"
+    """Clear the operator console output."""
+
 
 class OfficialRoute(StrEnum):
     """Standard operation command routes provided by framework controllers."""
@@ -158,8 +161,14 @@ class OfficialRoute(StrEnum):
     UPLOAD = "upload"
     """Upload a local file to the remote agent."""
 
+    DOWNLOAD = "download"
+    """Download a remote file from the target to the local host."""
+
     EXECUTE = "execute"
     """Transmit and execute a local script remotely."""
+
+    INFO = "info"
+    """Display active session metadata."""
 
 
 class RouteCompletionMode(StrEnum):
@@ -192,6 +201,9 @@ class OperationCode(StrEnum):
 
     STORE_FILE = "STORE_FILE"
     """Encode and store a local file onto the remote client's filesystem without execution."""
+
+    READ_FILE = "READ_FILE"
+    """Read and encode a remote file from the client's filesystem for transfer to the operator."""
 
     LOAD_MODULE = "LOAD_MODULE"
     """Load an on-demand payload module into the active client's memory or runtime environment."""

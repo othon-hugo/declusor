@@ -15,6 +15,7 @@ class DummyView(contract.IView):
         self.warnings: list[str | BaseException] = []
         self.info_messages: list[str] = []
         self.success_messages: list[str] = []
+        self.clear_count: int = 0
 
     def write_message(self, message: str, /) -> None:
         """Capture generic message."""
@@ -46,6 +47,11 @@ class DummyView(contract.IView):
 
         self.binary_data.append(data)
 
+    def clear(self) -> None:
+        """Record a clear-screen invocation."""
+
+        self.clear_count += 1
+
     def reset(self) -> None:
         """Clear all captured messages, errors, warnings, and binary data."""
 
@@ -55,3 +61,4 @@ class DummyView(contract.IView):
         self.warnings.clear()
         self.info_messages.clear()
         self.success_messages.clear()
+        self.clear_count = 0

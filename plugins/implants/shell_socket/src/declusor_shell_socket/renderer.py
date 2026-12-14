@@ -32,6 +32,11 @@ class ShellSocketRenderer(core.BaseOperationRenderer):
 
         return f"decode_b64 {util.quote(data_b64)} | store_file"
 
+    def render_read_file(self, remote_path: str) -> str:
+        """Render remote file read statement emitting framed base64 output."""
+
+        return f"read_file {util.quote(remote_path)}"
+
     def render_source_execution(self, source_code: str, *args: str) -> str:
         """Render in-memory shell source execution statement."""
 

@@ -22,6 +22,7 @@ have() {
 # =============================================================================
 
 # Encode input data or piped stream into an ASCII Base64 string
+# shellcheck disable=SC2120
 encode_b64() {
     {
         if [ $# -gt 0 ]; then
@@ -247,6 +248,58 @@ store_file() {
     fi
 
     cat > "$target" 2>/dev/null && printf '%s\n' "$target"
+}
+
+# Read a bounded target file and emit a framed Base64 envelope ('OK:<b64>' or 'ERR:<reason>')
+read_file() {
+    local target="${1:-}"
+    local max_bytes="${2:-67108864}"
+
+    if [ -z "$target" ]; then
+        printf 'ERR:file path cannot be empty\n'
+        return 1
+    fi
+
+    if [ ! -e "$target" ]; then
+        printf 'ERR:file does not exist: %s\n' "$target"
+        return 1
+    fi
+
+    if [ ! -f "$target" ]; then
+        printf 'ERR:path is not a regular file: %s\n' "$target"
+        return 1
+    fi
+
+    if [ ! -r "$target" ]; then
+        printf 'ERR:permission denied: %s\n' "$target"
+        return 1
+    fi
+
+    local probe_limit=$((max_bytes + 1))
+    local probe_bytes=""
+    probe_bytes="$(head -c "$probe_limit" -- "$target" 2>/dev/null | wc -c | tr -d '[:space:]')"
+
+    if [ -z "$probe_bytes" ]; then
+        printf 'ERR:could not read file: %s\n' "$target"
+        return 1
+    fi
+
+    if [ "$probe_bytes" -gt "$max_bytes" ]; then
+        printf 'ERR:file exceeds maximum size limit (%s bytes)\n' "$max_bytes"
+        return 1
+    fi
+
+    local encoded=""
+    if [ "$probe_bytes" -gt 0 ]; then
+        # shellcheck disable=SC2119
+        encoded="$(head -c "$max_bytes" -- "$target" 2>/dev/null | encode_b64 | tr -d '\r\n')"
+        if [ -z "$encoded" ]; then
+            printf 'ERR:failed to encode file: %s\n' "$target"
+            return 1
+        fi
+    fi
+
+    printf 'OK:%s\n' "$encoded"
 }
 
 # Silently remove a file or directory path

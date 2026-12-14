@@ -41,6 +41,11 @@ class MinimalConcreteView(contract.IView):
 
         super().write_binary_data(data)  # type: ignore[safe-super]
 
+    def clear(self) -> None:
+        """Forward to abstract superclass."""
+
+        super().clear()  # type: ignore[safe-super]
+
 
 class TestIViewContract:
     """Tests verifying the IView abstract base class contract."""
@@ -61,6 +66,7 @@ class TestIViewContract:
             "write_info",
             "write_success",
             "write_binary_data",
+            "clear",
         }
 
         assert contract.IView.__abstractmethods__ == frozenset(expected_methods)
@@ -97,6 +103,9 @@ class TestIViewContract:
 
         with pytest.raises(NotImplementedError):
             view.write_binary_data(b"\x00\x01")
+
+        with pytest.raises(NotImplementedError):
+            view.clear()
 
     def test_iview_method_signatures__enforce_positional_only_contract(self) -> None:
         """Verify IView method signatures define positional-only parameters."""
@@ -139,6 +148,7 @@ class TestDummyViewContractConformance:
         assert view.info_messages == []
         assert view.success_messages == []
         assert view.binary_data == []
+        assert view.clear_count == 0
 
     def test_write_message_valid_string__records_message_in_history(self) -> None:
         """Verify write_message captures strings in messages list."""
@@ -274,6 +284,7 @@ class TestDummyViewContractConformance:
         view.write_info("info")
         view.write_success("ok")
         view.write_binary_data(b"\xaa\xbb")
+        view.clear()
 
         view.reset()
 
@@ -283,3 +294,4 @@ class TestDummyViewContractConformance:
         assert view.info_messages == []
         assert view.success_messages == []
         assert view.binary_data == []
+        assert view.clear_count == 0

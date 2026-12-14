@@ -157,3 +157,52 @@ class TestEnsureFileExists:
             storage.ensure_file_exists(directory)
 
         assert exc_info.value.path == directory.resolve()
+
+
+class TestSaveFile:
+    """Tests for atomic save_file."""
+
+    def test_save_file__valid_payload__writes_atomically_without_temp_leftovers(self, tmp_path: Path) -> None:
+        """Verify save_file writes exact bytes and leaves no temporary sibling files behind."""
+
+        target = tmp_path / "downloaded.bin"
+        payload = b"\x00\x01binary-payload\xff"
+
+        saved = storage.save_file(target, payload)
+
+        assert saved == target.resolve()
+        assert target.read_bytes() == payload
+        assert list(tmp_path.iterdir()) == [target]
+
+    def test_save_file__payload_exceeds_max_bytes__raises_storage_validation_error(self, tmp_path: Path) -> None:
+        """Verify save_file rejects payloads exceeding max_bytes before writing."""
+
+        target = tmp_path / "oversize.bin"
+
+        with pytest.raises(config.StorageValidationError, match="exceeds maximum limit"):
+            storage.save_file(target, b"1234567890", max_bytes=4)
+
+        assert not target.exists()
+
+    def test_save_file__missing_parent_directory__raises_storage_validation_error(self, tmp_path: Path) -> None:
+        """Verify save_file rejects destinations whose parent directory does not exist."""
+
+        target = tmp_path / "missing_dir" / "out.bin"
+
+        with pytest.raises(config.StorageValidationError, match="parent directory"):
+            storage.save_file(target, b"data")
+
+    def test_save_file__existing_directory_target__raises_storage_validation_error(self, tmp_path: Path) -> None:
+        """Verify save_file rejects destinations pointing to an existing directory."""
+
+        directory = tmp_path / "existing_dir"
+        directory.mkdir()
+
+        with pytest.raises(config.StorageValidationError, match="is a directory"):
+            storage.save_file(directory, b"data")
+
+    def test_save_file__non_positive_max_bytes__raises_value_error(self, tmp_path: Path) -> None:
+        """Verify save_file fails fast on non-positive max_bytes."""
+
+        with pytest.raises(ValueError, match="max_bytes must be positive"):
+            storage.save_file(tmp_path / "out.bin", b"data", max_bytes=0)

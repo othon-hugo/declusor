@@ -10,6 +10,7 @@ _ERROR_PREFIX: Final[str] = "error: "
 _WARNING_PREFIX: Final[str] = "warning: "
 _INFO_PREFIX: Final[str] = "info: "
 _SUCCESS_PREFIX: Final[str] = "success: "
+_ANSI_CLEAR_SCREEN: Final[str] = "\033[2J\033[H"
 
 
 class TerminalView(contract.IView):
@@ -57,6 +58,12 @@ class TerminalView(contract.IView):
 
         self._buffer.write(data)
         self._buffer.flush()
+
+    def clear(self) -> None:
+        """Clear the terminal screen using ANSI escape sequences."""
+
+        self._stdout.write(_ANSI_CLEAR_SCREEN)
+        self._stdout.flush()
 
     @staticmethod
     def _write_line(stream: TextIO, text: str) -> None:

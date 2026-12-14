@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING
 
 from declusor import config, contract
 
-from .routes import EXIT_ROUTE, create_help_route, normalize_and_validate_routes
+from .routes import CLEAR_ROUTE, EXIT_ROUTE, create_help_route, normalize_and_validate_routes
 from .transport import check_session_compatibility
 
 if TYPE_CHECKING:
@@ -145,7 +145,13 @@ class Application:
 
         with active_listener as listener:
             self._deliver_launcher(implant_runtime, implant_config)
-            self._accept_and_run_session(listener, transport_runtime, implant_runtime)
+            self._accept_and_run_session(
+                listener,
+                transport_runtime,
+                implant_runtime,
+                implant_name=implant_config.kind,
+                transport_name=transport_config.kind,
+            )
 
     def _ensure_routes_connected(self, implant_extension: contract.ImplantExtensionType, /) -> None:
         """Connect core and implant routes once, rejecting reconfiguration for another implant."""
@@ -195,6 +201,9 @@ class Application:
         transport_runtime: contract.ITransportRuntime,
         implant_runtime: contract.IImplantRuntime,
         /,
+        *,
+        implant_name: str | None = None,
+        transport_name: str | None = None,
     ) -> None:
         """Accept one incoming transport, apply the configured transport runtime, and run the session."""
 
@@ -218,6 +227,8 @@ class Application:
                 view=self._view,
                 implant_processor=implant_runtime.processor,
                 input_source=self._input_source,
+                implant_name=implant_name,
+                transport_name=transport_name,
             )
 
             self._session_runner.run(session, self._router)
@@ -230,6 +241,7 @@ class Application:
         registrations: dict[str, contract.RouteRegistration] = {
             config.CoreRoute.HELP.value: create_help_route(self._router),
             config.CoreRoute.EXIT.value: EXIT_ROUTE,
+            config.CoreRoute.CLEAR.value: CLEAR_ROUTE,
             **validated_implant_routes,
         }
 

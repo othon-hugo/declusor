@@ -19,6 +19,7 @@ class TestPySocketRenderer:
                 config.OperationCode.EXEC_CODE,
                 config.OperationCode.EXEC_FILE,
                 config.OperationCode.STORE_FILE,
+                config.OperationCode.READ_FILE,
                 config.OperationCode.LOAD_MODULE,
             }
         )
@@ -49,6 +50,13 @@ class TestPySocketRenderer:
 
         rendered_no_dest = renderer.render_operation_command(config.OperationCode.STORE_FILE, "AAAA==")
         assert rendered_no_dest == "store_file(decode_base64('AAAA=='))"
+
+    def test_renderer__render_read_file__renders_read_file_call(self) -> None:
+        """Verify READ_FILE opcode renders read_file call with quoted remote path."""
+
+        renderer = py_socket.PySocketRenderer()
+        assert renderer.render_operation_command(config.OperationCode.READ_FILE, "/etc/hostname") == "read_file('/etc/hostname')"
+        assert renderer.render_operation_command(config.OperationCode.READ_FILE) is None
 
     def test_renderer__render_operation_command__safely_escapes_special_characters(self) -> None:
         """Verify render_operation_command safely quotes arguments containing quotes and special characters."""

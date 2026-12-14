@@ -6,6 +6,10 @@ from declusor.config import (
     InvalidOperation,
 )
 
+from .download_file import (
+    DownloadFile,
+    DownloadFileDTO,
+)
 from .evaluate_code import (
     EvaluateCode,
     EvaluateCodeDTO,
@@ -17,6 +21,10 @@ from .execute_command import (
 from .execute_file import (
     ExecuteFile,
     ExecuteFileDTO,
+)
+from .get_info import (
+    GetInfo,
+    GetInfoDTO,
 )
 from .launch_shell import (
     LaunchShell,
@@ -34,12 +42,16 @@ from .upload_file import (
 __all__ = [
     "CommandError",
     "CommandValidationError",
+    "DownloadFile",
+    "DownloadFileDTO",
     "EvaluateCode",
     "EvaluateCodeDTO",
     "ExecuteCommand",
     "ExecuteCommandDTO",
     "ExecuteFile",
     "ExecuteFileDTO",
+    "GetInfo",
+    "GetInfoDTO",
     "InvalidOperation",
     "LaunchShell",
     "LaunchShellDTO",

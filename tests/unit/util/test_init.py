@@ -39,6 +39,7 @@ class TestUtilExports:
             "load_file",
             "parse_command_arguments",
             "quote",
+            "save_file",
             "validate_file_extension",
             "validate_file_relative",
             "xor_bytes",
