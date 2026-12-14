@@ -53,6 +53,7 @@ class TestContractExports:
             "RouteTable",
             "SessionConfig",
             "SessionContext",
+            "SessionMetadata",
             "TargetRuntimeId",
             "TransportCapabilities",
             "TransportConfig",

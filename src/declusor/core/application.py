@@ -2,6 +2,7 @@
 
 import contextlib
 import dataclasses
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
 from declusor import config, contract
@@ -153,8 +154,14 @@ class Application:
                 listener,
                 transport_runtime,
                 implant_runtime,
-                implant_name=implant_config.kind,
-                transport_name=transport_config.kind,
+                session_metadata=contract.SessionMetadata(
+                    implant_name=implant_config.kind,
+                    transport_name=transport_config.kind,
+                    target_runtime=ImplantExtension.target_runtime,
+                    launcher_kind=implant_config.launcher_kind,
+                    listener_endpoint=listener.local_endpoint,
+                    started_at=datetime.now(UTC),
+                ),
             )
 
     def _ensure_routes_connected(self, implant_extension: contract.ImplantExtensionType, /) -> None:
@@ -206,8 +213,7 @@ class Application:
         implant_runtime: contract.IImplantRuntime,
         /,
         *,
-        implant_name: str | None = None,
-        transport_name: str | None = None,
+        session_metadata: contract.SessionMetadata | None = None,
     ) -> None:
         """Accept one incoming transport, apply the configured transport runtime, and run the session."""
 
@@ -227,13 +233,13 @@ class Application:
         with connection:
             connection.handshake()
 
+            metadata = dataclasses.replace(session_metadata, started_at=datetime.now(UTC)) if session_metadata is not None else None
             session = contract.SessionContext(
                 connection=connection,
                 view=self._view,
                 implant_processor=implant_runtime.processor,
                 input_source=self._input_source,
-                implant_name=implant_name,
-                transport_name=transport_name,
+                metadata=metadata,
             )
 
             self._session_runner.run(session, self._router)

@@ -40,8 +40,11 @@ class TestInfoController:
             view=dummy_view,
             implant_processor=dummy_file_store,
             input_source=dummy_input_source,
-            implant_name="shell_socket",
-            transport_name="xor",
+            metadata=contract.SessionMetadata(
+                implant_name="shell_socket",
+                transport_name="xor",
+                listener_endpoint="127.0.0.1:4444",
+            ),
         )
         req = testing.create_dummy_controller_request("", info_module.InfoArguments)
 
@@ -53,6 +56,7 @@ class TestInfoController:
         assert len(dummy_view.messages) == 1
         assert "shell_socket" in dummy_view.messages[0]
         assert "xor" in dummy_view.messages[0]
+        assert "127.0.0.1:4444" in dummy_view.messages[0]
 
     def test_call_info__extraneous_arguments__raises_parser_error(
         self,

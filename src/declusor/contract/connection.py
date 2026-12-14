@@ -1,8 +1,9 @@
 """Connection state machines, protocol profiles, and reverse-shell connection contracts."""
 
 from abc import ABC, abstractmethod
-from collections.abc import Generator
+from collections.abc import Generator, Mapping
 from enum import StrEnum
+from types import MappingProxyType
 from typing import TYPE_CHECKING, Self
 
 from declusor import config
@@ -182,6 +183,26 @@ class IConnection(ABC):
         """The command syntax renderer for this connection."""
 
         raise NotImplementedError
+
+    @property
+    @abstractmethod
+    def peer_address(self) -> str:
+        """Representation of the remote peer endpoint (e.g. '192.168.1.10:54321')."""
+
+        raise NotImplementedError
+
+    @property
+    @abstractmethod
+    def local_address(self) -> str:
+        """Representation of the local bound endpoint (e.g. '127.0.0.1:4444')."""
+
+        raise NotImplementedError
+
+    @property
+    def metadata(self) -> Mapping[str, str]:
+        """Optional protocol- or runtime-specific read-only connection metadata."""
+
+        return MappingProxyType({})
 
     @property
     @abstractmethod

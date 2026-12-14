@@ -14,6 +14,7 @@ The **util** package provides shared utility functions, types, and abstractions 
 | `concurrency` | Thread-based cooperative concurrency for the interactive shell                   |
 | `encoding`    | Data encoding, hashing, shell quoting, and template formatting                   |
 | `extension`   | Dynamic entry discovery and module loading for autonomous extensions             |
+| `formatting`  | Pure key-value alignment, titled section rendering, duration, and socket endpoint formatters |
 | `lang`        | Language-specific compilation, AST pruning, and runtime helpers                  |
 | `parsing`     | Custom `argparse` subclass and type-aware argument parsing                       |
 | `security`    | Path-traversal and file-extension guards                                         |

@@ -44,6 +44,11 @@ class ISocket(Protocol):
 
         ...
 
+    def getsockname(self) -> object:
+        """Return the local address to which the socket is bound."""
+
+        ...
+
     def shutdown(self, how: int, /) -> None:
         """Shut down one or both halves of the connection."""
 
@@ -87,6 +92,13 @@ class ITransport(ABC):
     @abstractmethod
     def peer_address(self) -> str:
         """Representation of the remote endpoint (e.g. '192.168.1.10:4444')."""
+
+        raise NotImplementedError
+
+    @property
+    @abstractmethod
+    def local_address(self) -> str:
+        """Representation of the local endpoint (e.g. '0.0.0.0:4444')."""
 
         raise NotImplementedError
 
@@ -252,6 +264,12 @@ class ITransportLayer(ITransport, ABC):
         """Remote endpoint address delegated from underlying transport."""
 
         return self._transport.peer_address
+
+    @property
+    def local_address(self) -> str:
+        """Local endpoint address delegated from underlying transport."""
+
+        return self._transport.local_address
 
     def establish(self) -> None:
         """Establish the wrapped transport layer before protocol I/O."""

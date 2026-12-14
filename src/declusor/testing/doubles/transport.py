@@ -29,10 +29,12 @@ class DummyTransport(contract.ITransport):
         *,
         incoming_chunks: Sequence[bytes] = (),
         peer_address: str = "127.0.0.1:54321",
+        local_address: str = "127.0.0.1:4444",
     ) -> None:
-        """Initialize with optional pre-loaded incoming data and remote address."""
+        """Initialize with optional pre-loaded incoming data and remote/local addresses."""
 
         self._peer_address = peer_address
+        self._local_address = local_address
         self._closed = False
         self._timeout: float | None = None
         self._incoming: deque[bytes] = deque()
@@ -72,6 +74,12 @@ class DummyTransport(contract.ITransport):
         """Representation of the remote endpoint."""
 
         return self._peer_address
+
+    @property
+    def local_address(self) -> str:
+        """Representation of the local endpoint."""
+
+        return self._local_address
 
     @property
     def written_bytes(self) -> bytes:
@@ -173,12 +181,15 @@ class MemoryTransport(contract.ITransport):
         inbox: queue.Queue[bytes | None],
         outbox: queue.Queue[bytes | None],
         peer_address: str,
+        *,
+        local_address: str = "memory://local",
     ) -> None:
-        """Initialize with inbox/outbox queues and remote peer description."""
+        """Initialize with inbox/outbox queues and remote/local endpoint descriptions."""
 
         self._inbox = inbox
         self._outbox = outbox
         self._peer_address = peer_address
+        self._local_address = local_address
         self._closed = False
         self._timeout: float | None = None
         self._leftover = bytearray()
@@ -207,6 +218,12 @@ class MemoryTransport(contract.ITransport):
         """Peer endpoint address."""
 
         return self._peer_address
+
+    @property
+    def local_address(self) -> str:
+        """Local endpoint address."""
+
+        return self._local_address
 
     def read(self, max_bytes: int = config.DEFAULT_BUFFER_SIZE, /) -> bytes:
         """Read bytes from the inbox queue."""
@@ -270,8 +287,8 @@ def create_memory_transport_pair(
     q_a_to_b: queue.Queue[bytes | None] = queue.Queue()
     q_b_to_a: queue.Queue[bytes | None] = queue.Queue()
 
-    trans_a = MemoryTransport(inbox=q_b_to_a, outbox=q_a_to_b, peer_address=endpoint_b)
-    trans_b = MemoryTransport(inbox=q_a_to_b, outbox=q_b_to_a, peer_address=endpoint_a)
+    trans_a = MemoryTransport(inbox=q_b_to_a, outbox=q_a_to_b, peer_address=endpoint_b, local_address=endpoint_a)
+    trans_b = MemoryTransport(inbox=q_a_to_b, outbox=q_b_to_a, peer_address=endpoint_a, local_address=endpoint_b)
 
     return trans_a, trans_b
 

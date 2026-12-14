@@ -1,6 +1,7 @@
 """Deterministic connection test double managing state transitions."""
 
-from collections.abc import Generator, Sequence
+from collections.abc import Generator, Mapping, Sequence
+from types import MappingProxyType
 from typing import Self
 
 from declusor import contract
@@ -17,6 +18,10 @@ class DummyConnection(contract.IConnection):
         incoming_chunks: Sequence[bytes] | None = None,
         initial_state: contract.ConnectionState = contract.ConnectionState.CREATED,
         transport: contract.ITransport | None = None,
+        *,
+        peer_address: str | None = None,
+        local_address: str | None = None,
+        metadata: Mapping[str, str] | None = None,
     ) -> None:
         """Initialize connection double with client renderer, incoming chunks, and state."""
 
@@ -24,6 +29,13 @@ class DummyConnection(contract.IConnection):
         self._state: contract.ConnectionState = initial_state
         self._timeout: float | None = None
         self._transport: contract.ITransport | None = transport
+        self._peer_address: str = (
+            peer_address if peer_address is not None else (transport.peer_address if transport is not None else "127.0.0.1:54321")
+        )
+        self._local_address: str = (
+            local_address if local_address is not None else (transport.local_address if transport is not None else "127.0.0.1:4444")
+        )
+        self._metadata: dict[str, str] = dict(metadata) if metadata is not None else {}
         self.written: list[bytes] = []
         self.incoming_chunks: list[bytes] = list(incoming_chunks) if incoming_chunks is not None else [b"chunk1\n", b"chunk2\n"]
         self.initialize_called: bool = False
@@ -54,6 +66,30 @@ class DummyConnection(contract.IConnection):
         """Return the active operation renderer."""
 
         return self._client
+
+    @property
+    def peer_address(self) -> str:
+        """Return configured or transport-delegated remote peer address."""
+
+        if self._transport is not None:
+            return self._transport.peer_address
+
+        return self._peer_address
+
+    @property
+    def local_address(self) -> str:
+        """Return configured or transport-delegated local endpoint address."""
+
+        if self._transport is not None:
+            return self._transport.local_address
+
+        return self._local_address
+
+    @property
+    def metadata(self) -> Mapping[str, str]:
+        """Return read-only connection metadata dictionary."""
+
+        return MappingProxyType(self._metadata)
 
     @property
     def timeout(self) -> float | None:

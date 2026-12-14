@@ -1,7 +1,8 @@
 """Shell socket client connection implementing nonce-delimited streaming protocol."""
 
 from collections import deque
-from collections.abc import Callable, Generator
+from collections.abc import Callable, Generator, Mapping
+from types import MappingProxyType
 from typing import Final
 
 from declusor import config, contract, util
@@ -73,6 +74,29 @@ class ShellSocketConnection(contract.IConnection):
         """The connection operation renderer."""
 
         return self._renderer
+
+    @property
+    def peer_address(self) -> str:
+        """Remote peer endpoint delegated from the underlying transport."""
+
+        return self._transport.peer_address
+
+    @property
+    def local_address(self) -> str:
+        """Local bound endpoint delegated from the underlying transport."""
+
+        return self._transport.local_address
+
+    @property
+    def metadata(self) -> Mapping[str, str]:
+        """Protocol framing and buffer metadata for this connection."""
+
+        return MappingProxyType(
+            {
+                "Framing": "ephemeral_envelope",
+                "Buffer Size": f"{self._buffer_size} B",
+            }
+        )
 
     @property
     def current_nonce(self) -> str | None:

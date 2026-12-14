@@ -2,7 +2,7 @@
 
 from collections.abc import Callable
 
-from declusor import contract
+from declusor import contract, util
 
 from ._parsing import parse_typed_arguments
 
@@ -51,11 +51,10 @@ def create_help_controller(
                 session.view.write_message("No commands available.")
                 return contract.ControllerResult.for_continuation()
 
-            key_length = max(map(len, routes)) + 1
+            rows = [(route, router.help(route).short) for route in routes]
 
-            for route in routes:
-                short = router.help(route).short
-                session.view.write_message(f"{route:<{key_length}}: {short}" if short else route)
+            for line in util.format_key_value_lines(rows):
+                session.view.write_message(line)
 
         return contract.ControllerResult.for_continuation()
 

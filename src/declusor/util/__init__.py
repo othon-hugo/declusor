@@ -34,6 +34,13 @@ from .extension import (
     find_extension_entry,
     import_extension_from_file,
 )
+from .formatting import (
+    format_duration,
+    format_endpoint,
+    format_key_value_lines,
+    format_sections,
+    format_titled_section,
+)
 from .parsing import (
     ArgumentDefinitions,
     ParsedCommandArguments,
@@ -73,7 +80,12 @@ __all__ = [
     "default_command_runner",
     "ensure_file_exists",
     "find_extension_entry",
+    "format_duration",
+    "format_endpoint",
+    "format_key_value_lines",
+    "format_sections",
     "format_template",
+    "format_titled_section",
     "generate_nonce",
     "get_clipboard_commands",
     "hash_sha256",

@@ -3,6 +3,7 @@
 import json
 import struct
 from collections.abc import Generator, Mapping
+from types import MappingProxyType
 
 from declusor import config, contract, util
 
@@ -84,6 +85,38 @@ class PySocketConnection(contract.IConnection):
         """The command syntax renderer."""
 
         return self._renderer
+
+    @property
+    def peer_address(self) -> str:
+        """Remote peer endpoint delegated from the underlying transport."""
+
+        return self._transport.peer_address
+
+    @property
+    def local_address(self) -> str:
+        """Local bound endpoint delegated from the underlying transport."""
+
+        return self._transport.local_address
+
+    @property
+    def metadata(self) -> Mapping[str, str]:
+        """Protocol and negotiated Python runtime metadata for this connection."""
+
+        info: dict[str, str] = {
+            "Framing": "chunked_tlv",
+            "Bytecode Mode": "bytecode" if self._is_bytecode_compatible else "source",
+        }
+
+        if self._client_runtime is not None:
+            implementation = str(self._client_runtime.get("implementation", "Python"))
+            raw_version = self._client_runtime.get("version")
+            if isinstance(raw_version, list) and raw_version:
+                version_str = ".".join(str(part) for part in raw_version)
+                info["Python Runtime"] = f"{implementation} {version_str}"
+            else:
+                info["Python Runtime"] = implementation
+
+        return MappingProxyType(info)
 
     @property
     def timeout(self) -> float | None:

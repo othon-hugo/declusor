@@ -13,14 +13,16 @@ class DummySocket:
         peer_name: tuple[str, int] = ("127.0.0.1", 9000),
         fileno_val: int = 42,
         *,
+        sock_name: tuple[str, int] = ("127.0.0.1", 4444),
         timeout: float | None = None,
     ) -> None:
-        """Initialize socket double with simulated incoming bytes and peer address."""
+        """Initialize socket double with simulated incoming bytes and peer/local addresses."""
 
         self._incoming: bytearray = bytearray(incoming_bytes)
         self.recv_chunks: deque[bytes] = deque()
         self._sent: bytearray = bytearray()
         self.peer_name: tuple[str, int] = peer_name
+        self.sock_name: tuple[str, int] = sock_name
         self.fileno_val: int = fileno_val
         self.closed: bool = False
         self.timeout: float | None = timeout
@@ -98,6 +100,11 @@ class DummySocket:
         """Return configured peer address tuple."""
 
         return self.peer_name
+
+    def getsockname(self) -> tuple[str, int]:
+        """Return configured local bound address tuple."""
+
+        return self.sock_name
 
     def settimeout(self, timeout: float | None, /) -> None:
         """Set timeout value and record call."""

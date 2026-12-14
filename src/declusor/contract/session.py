@@ -1,8 +1,11 @@
 """Interactive REPL session lifecycle contracts, composition configs, and context coordinators."""
 
 from abc import ABC, abstractmethod
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING
+
+from declusor import config
 
 if TYPE_CHECKING:
     from .command import ICommand
@@ -26,12 +29,35 @@ class SessionConfig:
     """Validated configuration for the selected wire transport."""
 
 
+@dataclass(frozen=True)
+class SessionMetadata:
+    """Immutable local metadata describing the active session composition and network listener."""
+
+    implant_name: str | None = None
+    """Identifier of the active client implant (e.g. 'py_socket')."""
+
+    transport_name: str | None = None
+    """Identifier of the active wire transport (e.g. 'tcp')."""
+
+    target_runtime: str | None = None
+    """Target runtime environment identifier (e.g. 'python', 'posix_sh')."""
+
+    launcher_kind: config.LauncherKind | None = None
+    """Launcher delivery strategy used to bootstrap the session."""
+
+    listener_endpoint: str | None = None
+    """Local listener endpoint that accepted this session (e.g. '0.0.0.0:4444')."""
+
+    started_at: datetime = field(default_factory=lambda: datetime.now(UTC))
+    """UTC timestamp when the active session was established."""
+
+
 class SessionContext:
     """Encapsulates the active client session and coordinates command execution.
 
     Provides access to the transport connection, operator view, optional input
-    source, and implant processor, while offering ``execute(command)`` to run
-    commands within this session.
+    source, implant processor, and immutable session metadata, while offering
+    ``execute(command)`` to run commands within this session.
     """
 
     def __init__(
@@ -41,8 +67,7 @@ class SessionContext:
         implant_processor: "IImplantProcessor",
         input_source: "IInputSource | None" = None,
         *,
-        implant_name: str | None = None,
-        transport_name: str | None = None,
+        metadata: SessionMetadata | None = None,
     ) -> None:
         """Initialize the active session context.
 
@@ -51,8 +76,7 @@ class SessionContext:
             view: View interface for operator output presentation.
             implant_processor: Implant processor for resolving client assets and payloads.
             input_source: Optional input source for operator command and raw input.
-            implant_name: Optional active implant identifier (e.g. 'py_socket').
-            transport_name: Optional active wire transport identifier (e.g. 'tcp').
+            metadata: Optional immutable metadata describing session composition and endpoints.
         """
 
         if connection is None:
@@ -68,8 +92,7 @@ class SessionContext:
         self._view = view
         self._implant_processor = implant_processor
         self._input_source = input_source
-        self._implant_name = implant_name
-        self._transport_name = transport_name
+        self._metadata = metadata if metadata is not None else SessionMetadata()
 
     @property
     def connection(self) -> "IConnection":
@@ -96,16 +119,22 @@ class SessionContext:
         return self._implant_processor
 
     @property
+    def metadata(self) -> SessionMetadata:
+        """Immutable local metadata describing the active session composition."""
+
+        return self._metadata
+
+    @property
     def implant_name(self) -> str | None:
         """Identifier of the active client implant, if provided."""
 
-        return self._implant_name
+        return self._metadata.implant_name
 
     @property
     def transport_name(self) -> str | None:
         """Identifier of the active wire transport, if provided."""
 
-        return self._transport_name
+        return self._metadata.transport_name
 
     def execute(self, command: "ICommand") -> None:
         """Execute a command within this session context.

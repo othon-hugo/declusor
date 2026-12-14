@@ -41,6 +41,18 @@ class ConcreteConnection(contract.IConnection):
         return self._renderer
 
     @property
+    def peer_address(self) -> str:
+        """Return simulated remote peer endpoint."""
+
+        return "127.0.0.1:54321"
+
+    @property
+    def local_address(self) -> str:
+        """Return simulated local bound endpoint."""
+
+        return "127.0.0.1:4444"
+
+    @property
     def timeout(self) -> float | None:
         """Return socket timeout in seconds."""
 

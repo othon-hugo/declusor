@@ -1,6 +1,8 @@
 """Unit tests for GetInfoDTO and GetInfo in declusor.command.get_info."""
 
-from declusor import contract, testing
+from datetime import UTC, datetime, timedelta
+
+from declusor import config, contract, testing
 from declusor.command.get_info import GetInfo, GetInfoDTO
 
 
@@ -18,42 +20,71 @@ class TestGetInfoDTO:
 
 
 class TestGetInfoExecution:
-    """Tests verifying GetInfo local session metadata formatting and zero remote traffic."""
+    """Tests verifying GetInfo local session, network, and connection metadata formatting."""
 
-    def test_get_info_execute__populated_session__renders_metadata_via_view_without_connection_io(
+    def test_get_info_execute__populated_session__renders_all_sections_without_connection_io(
         self,
-        dummy_connection: testing.DummyConnection,
         dummy_view: testing.DummyView,
         dummy_file_store: testing.DummyImplantFileStore,
         dummy_input_source: testing.DummyInputSource,
     ) -> None:
-        """GetInfo displays implant, transport, state, timeout, renderer, and input without network I/O."""
+        """GetInfo renders session, network, and connection metadata without network I/O."""
 
-        dummy_connection.state = contract.ConnectionState.CONNECTED
-        dummy_connection.timeout = 5.0
+        started = datetime(2026, 12, 14, 18, 30, 0, tzinfo=UTC)
+        now = started + timedelta(minutes=4, seconds=12)
+
+        conn = testing.DummyConnection(
+            initial_state=contract.ConnectionState.CONNECTED,
+            peer_address="10.10.14.5:51234",
+            local_address="10.10.14.1:4444",
+            metadata={
+                "Framing": "chunked_tlv",
+                "Python Runtime": "CPython 3.12.3",
+                "Bytecode Mode": "bytecode",
+            },
+        )
+        conn.timeout = 5.0
         session = contract.SessionContext(
-            connection=dummy_connection,
+            connection=conn,
             view=dummy_view,
             implant_processor=dummy_file_store,
             input_source=dummy_input_source,
-            implant_name="py_socket",
-            transport_name="tcp",
+            metadata=contract.SessionMetadata(
+                implant_name="py_socket",
+                transport_name="tcp",
+                target_runtime="python",
+                launcher_kind=config.LauncherKind.STAGED,
+                listener_endpoint="0.0.0.0:4444",
+                started_at=started,
+            ),
         )
 
-        session.execute(GetInfo(GetInfoDTO()))
+        session.execute(GetInfo(GetInfoDTO(), now_provider=lambda: now))
 
-        assert dummy_connection.written == []
+        assert conn.written == []
         assert dummy_view.binary_data == []
         assert len(dummy_view.messages) == 1
 
         output = dummy_view.messages[0]
         assert "Session Information" in output
+        assert "Network Information" in output
+        assert "Connection & Assets" in output
         assert "py_socket" in output
         assert "tcp" in output
+        assert "python" in output
+        assert "staged" in output
         assert "CONNECTED" in output
+        assert "2026-12-14 18:30:00 UTC" in output
+        assert "00:04:12" in output
+        assert "interactive" in output
+        assert "0.0.0.0:4444" in output
+        assert "10.10.14.1:4444" in output
+        assert "10.10.14.5:51234" in output
         assert "5s" in output
         assert "DummyOperationRenderer" in output
-        assert "interactive" in output
+        assert "chunked_tlv" in output
+        assert "CPython 3.12.3" in output
+        assert "bytecode" in output
 
     def test_get_info_execute__minimal_session__renders_fallback_values(
         self,
@@ -78,5 +109,6 @@ class TestGetInfoExecution:
         output = dummy_view.messages[0]
         assert "Implant" in output and "unknown" in output
         assert "Transport" in output and "unknown" in output
+        assert "Listener" in output and "unknown" in output
         assert "Timeout" in output and "none" in output
         assert "Input" in output and "none" in output

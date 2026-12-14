@@ -62,6 +62,7 @@ from .session import (
     ISessionRunner,
     SessionConfig,
     SessionContext,
+    SessionMetadata,
 )
 from .transport import (
     ISocket,
@@ -121,6 +122,7 @@ __all__ = [
     "RouteTable",
     "SessionConfig",
     "SessionContext",
+    "SessionMetadata",
     "TargetRuntimeId",
     "TransportCapabilities",
     "TransportConfig",

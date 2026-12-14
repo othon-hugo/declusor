@@ -4,7 +4,7 @@ import contextlib
 import socket
 from collections.abc import Iterator
 
-from declusor import config, contract
+from declusor import config, contract, util
 
 
 class SocketTransport(contract.ITransport):
@@ -65,13 +65,16 @@ class SocketTransport(contract.ITransport):
         """Representation of the remote endpoint (e.g. '192.168.1.10:4444')."""
 
         try:
-            peer = self._socket.getpeername()
+            return util.format_endpoint(self._socket.getpeername())
+        except OSError:
+            return "unknown"
 
-            match peer:
-                case (host, port, *_):
-                    return f"{host}:{port}"
-                case _:
-                    return str(peer)
+    @property
+    def local_address(self) -> str:
+        """Representation of the local endpoint (e.g. '127.0.0.1:4444')."""
+
+        try:
+            return util.format_endpoint(self._socket.getsockname())
         except OSError:
             return "unknown"
 
