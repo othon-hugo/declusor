@@ -31,14 +31,14 @@ MDLINT_EXEC     := PYTHONPATH=tools/scripts $(EXEC)python -m mdlint
 # =============================================================================
 # Project Paths
 # =============================================================================
-IMPLANT_DIRS       := $(patsubst %/pyproject.toml,%,$(wildcard implants/*/pyproject.toml))
-IMPLANT_TEST_DIRS  := $(wildcard implants/*/tests)
-TRANSPORT_DIRS     := $(patsubst %/pyproject.toml,%,$(wildcard transports/*/pyproject.toml))
-TRANSPORT_TEST_DIRS := $(wildcard transports/*/tests)
+IMPLANT_DIRS       := $(patsubst %/pyproject.toml,%,$(wildcard plugins/implants/*/pyproject.toml))
+IMPLANT_TEST_DIRS  := $(wildcard plugins/implants/*/tests)
+TRANSPORT_DIRS     := $(patsubst %/pyproject.toml,%,$(wildcard plugins/transports/*/pyproject.toml))
+TRANSPORT_TEST_DIRS := $(wildcard plugins/transports/*/tests)
 UNIT_TEST_DIRS     := $(sort $(filter-out %/__pycache__,$(patsubst %/,%,$(wildcard tests/unit/*/))))
 
 ifneq ($(strip $(IMPLANT)),)
-    ifeq ($(filter implants/$(IMPLANT),$(IMPLANT_DIRS)),)
+    ifeq ($(filter plugins/implants/$(IMPLANT),$(IMPLANT_DIRS)),)
         $(error Unknown IMPLANT='$(IMPLANT)'; available implants: $(notdir $(IMPLANT_DIRS)))
     endif
     ifneq ($(filter declusor transports all,$(TARGET)),)
@@ -47,7 +47,7 @@ ifneq ($(strip $(IMPLANT)),)
 endif
 
 ifneq ($(strip $(TRANSPORT)),)
-    ifeq ($(filter transports/$(TRANSPORT),$(TRANSPORT_DIRS)),)
+    ifeq ($(filter plugins/transports/$(TRANSPORT),$(TRANSPORT_DIRS)),)
         $(error Unknown TRANSPORT='$(TRANSPORT)'; available transports: $(notdir $(TRANSPORT_DIRS)))
     endif
     ifneq ($(filter declusor implants implant-assets all,$(TARGET)),)
@@ -59,13 +59,13 @@ ifeq ($(TARGET),declusor)
     TARGET_PATH := .
     TEST_PATH := tests
 else ifeq ($(TARGET),implants)
-    TARGET_PATH := $(if $(IMPLANT),implants/$(IMPLANT),implants)
-    TEST_PATH := $(if $(IMPLANT),implants/$(IMPLANT)/tests,implants)
+    TARGET_PATH := $(if $(IMPLANT),plugins/implants/$(IMPLANT),plugins/implants)
+    TEST_PATH := $(if $(IMPLANT),plugins/implants/$(IMPLANT)/tests,plugins/implants)
 else ifeq ($(TARGET),implant-assets)
-    ASSET_PATH := $(if $(IMPLANT),implants/$(IMPLANT)/assets,implants)
+    ASSET_PATH := $(if $(IMPLANT),plugins/implants/$(IMPLANT)/assets,plugins/implants)
 else ifeq ($(TARGET),transports)
-    TARGET_PATH := $(if $(TRANSPORT),transports/$(TRANSPORT),transports)
-    TEST_PATH := $(if $(TRANSPORT),transports/$(TRANSPORT)/tests,transports)
+    TARGET_PATH := $(if $(TRANSPORT),plugins/transports/$(TRANSPORT),plugins/transports)
+    TEST_PATH := $(if $(TRANSPORT),plugins/transports/$(TRANSPORT)/tests,plugins/transports)
 else ifeq ($(TARGET),all)
 else
     $(error Invalid TARGET='$(TARGET)'; use TARGET=declusor, implants, implant-assets, transports, or all)

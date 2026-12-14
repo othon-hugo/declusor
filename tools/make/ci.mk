@@ -32,10 +32,10 @@ verify-distributions: ## Install built wheels in an isolated pytest-free venv an
 	rm -rf $(CI_VENV)
 ifneq ($(strip $(UV)),)
 	$(UV) venv $(CI_VENV)
-	$(UV) pip install --python $(CI_VENV)/bin/python --no-deps dist/*.whl implants/*/dist/*.whl transports/*/dist/*.whl
+	$(UV) pip install --python $(CI_VENV)/bin/python --no-deps dist/*.whl plugins/implants/*/dist/*.whl plugins/transports/*/dist/*.whl
 else
 	python3 -m venv $(CI_VENV)
-	$(CI_VENV)/bin/python -m pip install --no-deps dist/*.whl implants/*/dist/*.whl transports/*/dist/*.whl
+	$(CI_VENV)/bin/python -m pip install --no-deps dist/*.whl plugins/implants/*/dist/*.whl plugins/transports/*/dist/*.whl
 endif
 	$(CI_VENV)/bin/declusor --help > /dev/null
 	$(CI_VENV)/bin/python -c 'from declusor import core; imp = core.ImplantManager().discover().names(); tx = core.TransportManager().discover().names(); assert {"shell_socket", "py_socket"}.issubset(imp), imp; assert {"tcp", "xor", "hmac"}.issubset(tx), tx; print("implants:", imp, "transports:", tx)'
@@ -50,7 +50,7 @@ verify-release-tag: ## Verify RELEASE_TAG matches [project].version in pyproject
 collect-release-assets: ## Collect core/implant/transport distributions and generate SHA256SUMS.txt
 	rm -rf $(RELEASE_DIR)
 	mkdir -p $(RELEASE_DIR)
-	cp dist/*.whl dist/*.tar.gz implants/*/dist/*.whl implants/*/dist/*.tar.gz transports/*/dist/*.whl transports/*/dist/*.tar.gz $(RELEASE_DIR)/
+	cp dist/*.whl dist/*.tar.gz plugins/implants/*/dist/*.whl plugins/implants/*/dist/*.tar.gz plugins/transports/*/dist/*.whl plugins/transports/*/dist/*.tar.gz $(RELEASE_DIR)/
 	cd $(RELEASE_DIR) && sha256sum *.whl *.tar.gz > SHA256SUMS.txt
 
 ci: ## Run the full local CI pipeline

@@ -20,7 +20,7 @@ my_implant = "declusor_my_implant:MyImplant"
 
 `core.ImplantManager` discovers implants in increasing order of precedence:
 
-1. Built-in workspace packages (`implants/`).
+1. Built-in workspace packages (`plugins/implants/`).
 2. Installed Python Entry Points (`declusor.implants`).
 3. User drop-in directory (`~/.declusor/implants/`).
 4. Explicit CLI directories (`--implant-dir`).

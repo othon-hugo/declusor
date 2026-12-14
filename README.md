@@ -260,7 +260,7 @@ declusor 127.0.0.1 4444
 Declusor was architected from day one as an extensible engine. Transport plugins are fully autonomous packages with their own manifests, assets, and tests:
 
 ```text
-implants/<implant_name>/
+plugins/implants/<implant_name>/
 ├── pyproject.toml                # Standalone package metadata & entry-point declaration
 ├── README.md                     # Documentation (## Modules and ## Design Principles)
 ├── src/declusor_<plugin_name>/   # Core transport and runtime implementation
@@ -279,11 +279,11 @@ implants/<implant_name>/
 
 Declusor discovers plugins at runtime across three distinct source tiers with zero hardcoded coupling:
 
-1. **Built-in Plugins**: Shipped repository packages located in `implants/`.
+1. **Built-in Extensions**: Shipped repository packages located in `plugins/implants/` and `plugins/transports/`.
 2. **Python Entry Points**: Standard distribution packages registered via PEP 621 entry points (`[project.entry-points."declusor.implants"]` and `[project.entry-points."declusor.transports"]`).
 3. **Operator Drop-in Folders**: Custom implant and transport directories loaded dynamically on the fly via `--implant-dir <path>` and `--transport-dir <path>`.
 
-For complete packaging tutorials, asset overlay mechanics, and step-by-step guides, check out the [Plugins Developer Guide](implants/README.md).
+For complete packaging tutorials, asset overlay mechanics, and step-by-step guides, check out the [Plugins Overview](plugins/README.md), [Implants Guide](plugins/implants/README.md), and [Transports Guide](plugins/transports/README.md).
 
 ## Architectural Highlights
 

@@ -28,7 +28,7 @@ make install
 Or install this package directly:
 
 ```bash
-python -m pip install -e implants/shell_socket
+python -m pip install -e plugins/implants/shell_socket
 ```
 
 ## Quick start
@@ -37,7 +37,7 @@ python -m pip install -e implants/shell_socket
 declusor 127.0.0.1 4444 --implant shell_socket
 ```
 
-The listener prints the launcher required to establish the remote session. Use the main [Declusor README](../../README.md) for session commands and launcher delivery options.
+The listener prints the launcher required to establish the remote session. Use the main [Declusor README](../../../README.md) for session commands and launcher delivery options.
 
 ## Protocol
 
@@ -74,4 +74,4 @@ The asset check validates Python asset syntax and runs ShellCheck over shell ass
 
 ## License
 
-See the repository [LICENSE](../../LICENSE).
+See the repository [LICENSE](../../../LICENSE).

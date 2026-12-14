@@ -26,7 +26,7 @@ The **contract** package defines the pure domain interfaces (`@abstractmethod`),
 
 1. **Zero Implementation Coupling**: contracts depend strictly on `config` and standard library types.
 2. **Fail-Fast State Machines**: `IConnection` enforces valid lifecycle transitions (`CREATED` -> `INITIALIZING` -> `CONNECTED` -> `CLOSED`).
-3. **Rigid Interface / Extensible Implementation**: autonomous implants in `implants/` and transports in `transports/` (or external packages) strictly adhere to `IImplantExtension` and `ITransportExtension`.
+3. **Rigid Interface / Extensible Implementation**: autonomous implants in `plugins/implants/` and transports in `plugins/transports/` (or external packages) strictly adhere to `IImplantExtension` and `ITransportExtension`.
 4. **Liskov Substitution**: any implant or transport conforming to its domain contract is drop-in replaceable and discoverable at runtime.
 
 `IImplantExtension.routes` is a mapping from arbitrary route-name strings to `RouteRegistration` values. It allows implants to add routes and replace official registrations during application composition. The application owns protected `help` and `exit` routes.

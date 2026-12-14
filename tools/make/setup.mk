@@ -29,7 +29,7 @@ endif
 _install-implants:
 	@set -e; \
 		if [ -n "$(IMPLANT)" ]; then \
-			$(PIP_EDIT) "implants/$(IMPLANT)"; \
+			$(PIP_EDIT) "plugins/implants/$(IMPLANT)"; \
 		else \
 			for dir in $(IMPLANT_DIRS); do \
 				echo "==> Installing implant $$dir..."; \
@@ -40,7 +40,7 @@ _install-implants:
 _install-transports:
 	@set -e; \
 		if [ -n "$(TRANSPORT)" ]; then \
-			$(PIP_EDIT) "transports/$(TRANSPORT)"; \
+			$(PIP_EDIT) "plugins/transports/$(TRANSPORT)"; \
 		else \
 			for dir in $(TRANSPORT_DIRS); do \
 				echo "==> Installing transport $$dir..."; \
@@ -70,8 +70,8 @@ _package-declusor:
 _package-implants:
 	@set -e; \
 		if [ -n "$(IMPLANT)" ]; then \
-			echo "==> Building implant implants/$(IMPLANT)..."; \
-			$(call BUILD_CMD,"implants/$(IMPLANT)","implants/$(IMPLANT)/dist"); \
+			echo "==> Building implant plugins/implants/$(IMPLANT)..."; \
+			$(call BUILD_CMD,"plugins/implants/$(IMPLANT)","plugins/implants/$(IMPLANT)/dist"); \
 		else \
 			for dir in $(IMPLANT_DIRS); do \
 				echo "==> Building implant $$dir..."; \
@@ -82,8 +82,8 @@ _package-implants:
 _package-transports:
 	@set -e; \
 		if [ -n "$(TRANSPORT)" ]; then \
-			echo "==> Building transport transports/$(TRANSPORT)..."; \
-			$(call BUILD_CMD,"transports/$(TRANSPORT)","transports/$(TRANSPORT)/dist"); \
+			echo "==> Building transport plugins/transports/$(TRANSPORT)..."; \
+			$(call BUILD_CMD,"plugins/transports/$(TRANSPORT)","plugins/transports/$(TRANSPORT)/dist"); \
 		else \
 			for dir in $(TRANSPORT_DIRS); do \
 				echo "==> Building transport $$dir..."; \
@@ -94,4 +94,4 @@ _package-transports:
 clean: ## Remove build artifacts and tool caches
 	rm -rf build/ dist/ $(RELEASE_DIR)/ $(CI_VENV)/ .pytest_cache/ .mypy_cache/ .ruff_cache/
 	find . -type d \( -name "__pycache__" -o -name "*.egg-info" \) -prune -exec rm -rf {} + 2>/dev/null || true
-	find implants transports -mindepth 2 -maxdepth 2 -type d -name "dist" -exec rm -rf {} + 2>/dev/null || true
+	find plugins/implants plugins/transports -mindepth 2 -maxdepth 2 -type d -name "dist" -exec rm -rf {} + 2>/dev/null || true

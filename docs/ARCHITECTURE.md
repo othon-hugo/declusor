@@ -80,7 +80,7 @@ main (Composition Root)
 - **Infrastructure & Transport**
   - **`core`**: Infrastructure services (`DeclusorParser`, `Router`, `ImplantManager`, `TransportManager`, `LauncherRenderer`, `Application`).
     - _Depends on_: `contract`, `controller`, `util`, `config`
-  - **`transport`**: Reusable low-level TCP primitives (`SocketTransport`, `TcpListener`) consumed by autonomous transports under `transports/`.
+  - **`transport`**: Reusable low-level TCP primitives (`SocketTransport`, `TcpListener`) consumed by autonomous transports under `plugins/transports/`.
     - _Depends on_: `contract`, `util`, `config`
 - **Domain**
   - **`contract`**: Pure domain interfaces (`@abstractmethod`), protocol state machines (`IConnection`), stream contracts (`ITransport`, `ITransportListener`), and session coordinator (`SessionContext`).
@@ -236,7 +236,7 @@ sequenceDiagram
     participant Main as Composition Root (main/app)
     participant Core as Discovery & Parser (core)
     participant Listener as Listener (transport.TcpListener)
-    participant Plugin as Client Plugin (implants/)
+    participant Plugin as Client Implant (plugins/implants/)
     participant View as Presentation REPL (presentation)
     participant Controller as Controller & Command
     participant Remote as Remote Client Agent

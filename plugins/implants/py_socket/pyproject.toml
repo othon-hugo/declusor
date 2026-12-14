@@ -1,15 +1,15 @@
 [project]
-name = "declusor-transport-hmac"
+name = "declusor-py-socket"
 version = "0.1.0"
-description = "Mutual HMAC-SHA256 authenticated and framed transport extension for Declusor."
+description = "Cross-platform Python client implant for Declusor."
 readme = "README.md"
 requires-python = ">=3.12,<4.0"
 dependencies = [
     "declusor>=0.3.1",
 ]
 
-[project.entry-points."declusor.transports"]
-hmac = "declusor_transport_hmac:HmacTransportExtension"
+[project.entry-points."declusor.implants"]
+py_socket = "declusor_py_socket:PySocketImplant"
 
 [project.optional-dependencies]
 testing = [
@@ -33,15 +33,24 @@ line-length = 150
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "B", "UP"]
 
+[tool.ruff.lint.per-file-ignores]
+"assets/**" = ["F821", "UP"]
+"assets/launchers/*.py" = ["I001", "E702", "E501", "W292"]
+
+[tool.ruff.format]
+exclude = ["assets/**"]
+
 [tool.mypy]
 python_version = "3.12"
 strict = true
 disallow_any_explicit = true
 show_error_codes = true
 warn_unused_ignores = true
-mypy_path = "../../src:src:."
+mypy_path = "../../../src:src:.:assets/libraries"
+exclude = ["assets/.*"]
 
 [tool.pyright]
 extraPaths = [
     "src",
+    "assets/libraries",
 ]

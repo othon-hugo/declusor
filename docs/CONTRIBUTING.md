@@ -81,7 +81,7 @@ util (Stateless Primitives & Helpers) -> config
     - Provides reusable conformance suites (`ImplantConformanceTestSuite`) to verify contract invariants.
     - Replaces unconstrained `MagicMock` sprawl with contract-compliant in-memory implementations.
 12. **`plugins` (Autonomous Packages)**:
-    - Independent, self-contained packages residing in `implants/<implant_name>/` outside the core application loop.
+    - Independent, self-contained packages residing in `plugins/implants/<implant_name>/` and `plugins/transports/<transport_name>/` outside the core application loop.
     - Strictly implement domain contracts (`IImplantExtension`, `IImplantRuntime`, `IImplantProcessor`, `IOperationRenderer`).
     - Bundle their own isolated stager templates, standard libraries (`assets/libraries/`), and colocated test suites.
 
@@ -112,8 +112,11 @@ python3 -m venv .venv
 source .venv/bin/activate
 
 pip install -e ".[dev,testing]"
-pip install -e implants/shell_socket
-pip install -e implants/py_socket
+pip install -e plugins/implants/shell_socket
+pip install -e plugins/implants/py_socket
+pip install -e plugins/transports/tcp
+pip install -e plugins/transports/xor
+pip install -e plugins/transports/hmac
 ```
 
 ## Coding Standards & Invariants
@@ -260,7 +263,7 @@ Every public package and module under `src/declusor/` must mirror into `tests/un
 
 ### Core-vs-Plugin Isolation & Static Test Data (`tests/data/`)
 
-- **Zero Concrete Plugin Imports**: Core `tests/` must never import concrete plugin packages (`declusor_py_socket`, `declusor_shell_socket`). Plugin-specific tests live exclusively under `implants/<implant>/tests/`.
+- **Zero Concrete Plugin Imports**: Core `tests/` must never import concrete extension packages (`declusor_py_socket`, `declusor_shell_socket`, `declusor_transport_tcp`, `declusor_transport_xor`, `declusor_transport_hmac`). Extension-specific tests live exclusively under `plugins/implants/<implant>/tests/` and `plugins/transports/<transport>/tests/`.
 - **Externalized Static Test Data**: Never embed multi-line synthetic Python modules or large fixtures as inline string literals inside test files. Store them as real, Ruff- and Mypy-validated files under `tests/data/` (e.g., `tests/data/implants/synthetic_implant/implant.py`) and load them via the global `tests_data_dir` fixture.
 
 ### Class-Based Test Suite Grouping
@@ -324,14 +327,14 @@ When testing CLI composition roots (`main(argv)`), always use dual-stream redire
 
 ### Colocated Plugin Tests & Conformance
 
-Native plugin tests live inside `implants/<implant_name>/tests/` and must verify contract compliance by subclassing `testing.ImplantConformanceTestSuite` (see [Contract Conformance Testing](#contract-conformance-testing) below).
+Native implant tests live inside `plugins/implants/<implant_name>/tests/` and must verify contract compliance by subclassing `testing.ImplantConformanceTestSuite` (see [Contract Conformance Testing](#contract-conformance-testing) below).
 
 ## Plugin Authoring Guide
 
 All plugins must follow the autonomous package layout:
 
 ```text
-implants/<implant_name>/
+plugins/implants/<implant_name>/
 ├── pyproject.toml               # Standalone package metadata & entry point
 ├── README.md                    # Plugin documentation
 ├── src/
@@ -350,7 +353,7 @@ implants/<implant_name>/
 
 ### Entry Point Declaration
 
-Register the plugin in `implants/<implant_name>/pyproject.toml`:
+Register the implant in `plugins/implants/<implant_name>/pyproject.toml`:
 
 ```toml
 [project]

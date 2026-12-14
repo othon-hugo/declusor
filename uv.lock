@@ -58,7 +58,7 @@ dev = [
 [[package]]
 name = "declusor-py-socket"
 version = "0.1.0"
-source = { editable = "implants/py_socket" }
+source = { editable = "plugins/implants/py_socket" }
 dependencies = [
     { name = "declusor" },
 ]
@@ -78,7 +78,7 @@ provides-extras = ["testing"]
 [[package]]
 name = "declusor-shell-socket"
 version = "0.1.0"
-source = { editable = "implants/shell_socket" }
+source = { editable = "plugins/implants/shell_socket" }
 dependencies = [
     { name = "declusor" },
 ]
@@ -98,7 +98,7 @@ provides-extras = ["testing"]
 [[package]]
 name = "declusor-transport-hmac"
 version = "0.1.0"
-source = { editable = "transports/hmac" }
+source = { editable = "plugins/transports/hmac" }
 dependencies = [
     { name = "declusor" },
 ]
@@ -118,7 +118,7 @@ provides-extras = ["testing"]
 [[package]]
 name = "declusor-transport-tcp"
 version = "0.1.0"
-source = { editable = "transports/tcp" }
+source = { editable = "plugins/transports/tcp" }
 dependencies = [
     { name = "declusor" },
 ]
@@ -138,7 +138,7 @@ provides-extras = ["testing"]
 [[package]]
 name = "declusor-transport-xor"
 version = "0.1.0"
-source = { editable = "transports/xor" }
+source = { editable = "plugins/transports/xor" }
 dependencies = [
     { name = "declusor" },
 ]

@@ -39,7 +39,7 @@ strict = true
 disallow_any_explicit = true
 show_error_codes = true
 warn_unused_ignores = true
-mypy_path = "../../src:src:."
+mypy_path = "../../../src:src:."
 
 [tool.pyright]
 extraPaths = [

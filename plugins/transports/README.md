@@ -21,7 +21,7 @@ my_transport = "declusor_transport_my:MyTransportExtension"
 
 `core.TransportManager` discovers transports in increasing order of precedence:
 
-1. Built-in workspace packages (`transports/`).
+1. Built-in workspace packages (`plugins/transports/`).
 2. Installed Python Entry Points (`declusor.transports`).
 3. User drop-in directory (`~/.declusor/transports/`).
 4. Explicit CLI directories (`--transport-dir`).

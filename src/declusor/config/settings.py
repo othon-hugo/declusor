@@ -20,10 +20,10 @@ TRANSPORT_ENTRY_POINT_GROUP: Final[str] = "declusor.transports"
 ROOT_DIR: Final[Path] = Path(__file__).resolve().parents[3]
 """Normalized root directory of the project."""
 
-IMPLANTS_DIR: Final[Path] = (ROOT_DIR / "implants").resolve()
+IMPLANTS_DIR: Final[Path] = (ROOT_DIR / "plugins" / "implants").resolve()
 """Root implants directory for built-in and repository-level implants."""
 
-TRANSPORTS_DIR: Final[Path] = (ROOT_DIR / "transports").resolve()
+TRANSPORTS_DIR: Final[Path] = (ROOT_DIR / "plugins" / "transports").resolve()
 """Root transports directory for built-in and repository-level transports."""
 
 _USER_DIR: Final[Path] = (Path.home() / ".declusor").resolve()

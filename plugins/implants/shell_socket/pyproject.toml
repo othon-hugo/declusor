@@ -1,15 +1,15 @@
 [project]
-name = "declusor-transport-tcp"
+name = "declusor-shell-socket"
 version = "0.1.0"
-description = "Plain TCP byte-stream transport extension for Declusor."
+description = "POSIX shell client implant for Declusor."
 readme = "README.md"
 requires-python = ">=3.12,<4.0"
 dependencies = [
     "declusor>=0.3.1",
 ]
 
-[project.entry-points."declusor.transports"]
-tcp = "declusor_transport_tcp:TcpTransportExtension"
+[project.entry-points."declusor.implants"]
+shell_socket = "declusor_shell_socket:ShellSocketImplant"
 
 [project.optional-dependencies]
 testing = [
@@ -39,7 +39,8 @@ strict = true
 disallow_any_explicit = true
 show_error_codes = true
 warn_unused_ignores = true
-mypy_path = "../../src:src:."
+mypy_path = "../../../src:src:."
+exclude = ["assets/.*"]
 
 [tool.pyright]
 extraPaths = [

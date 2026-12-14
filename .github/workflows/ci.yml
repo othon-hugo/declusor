@@ -37,11 +37,11 @@ jobs:
               - 'Makefile'
               - '.github/**'
             shell_socket:
-              - 'implants/shell_socket/**'
+              - 'plugins/implants/shell_socket/**'
             py_socket:
-              - 'implants/py_socket/**'
+              - 'plugins/implants/py_socket/**'
             transports:
-              - 'transports/**'
+              - 'plugins/transports/**'
 
   kernel-quality:
     name: Kernel quality

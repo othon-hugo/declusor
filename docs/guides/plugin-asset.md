@@ -18,7 +18,7 @@ Each plugin declares an `assets/` directory adhering to the standard structure:
 
 ```mermaid
 flowchart TD
-    ImplantAssets["Implant Assets Root\n(implants/<implant_name>/assets/)"]
+    ImplantAssets["Implant Assets Root\n(plugins/implants/<implant_name>/assets/)"]
 
     Launchers["launchers/\nInitial Bootstrap Payloads"]
     Libraries["libraries/\nAnti-Corruption Layer (ACL) & Standard Library"]
@@ -140,4 +140,4 @@ make check TARGET=plugins
 ```
 
 - **Shell Assets (`shell_socket`)**: Validated against `shellcheck` with project-level `.shellcheckrc` configuration enforcing portable syntax and POSIX safety.
-- **Python Assets (`py_socket`)**: Validated against `ruff` and `mypy` using isolated configuration targets in `implants/py_socket/pyproject.toml`.
+- **Python Assets (`py_socket`)**: Validated against `ruff` and `mypy` using isolated configuration targets in `plugins/implants/py_socket/pyproject.toml`.

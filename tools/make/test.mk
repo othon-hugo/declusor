@@ -34,7 +34,7 @@ _test-implants:
 
 _test-implant:
 	@if [ -n "$(IMPLANT)" ]; then \
-		$(PYTEST_EXEC) "implants/$(IMPLANT)/tests"; \
+		$(PYTEST_EXEC) "plugins/implants/$(IMPLANT)/tests"; \
 	else \
 		$(MAKE) _test-implants; \
 	fi
@@ -47,7 +47,7 @@ _test-transports:
 
 _test-transport:
 	@if [ -n "$(TRANSPORT)" ]; then \
-		$(PYTEST_EXEC) "transports/$(TRANSPORT)/tests"; \
+		$(PYTEST_EXEC) "plugins/transports/$(TRANSPORT)/tests"; \
 	else \
 		$(MAKE) _test-transports; \
 	fi

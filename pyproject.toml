@@ -62,7 +62,7 @@ default-groups = ["dev"]
 link-mode = "copy"
 
 [tool.uv.workspace]
-members = ["implants/*", "transports/*"]
+members = ["plugins/implants/*", "plugins/transports/*"]
 
 [tool.uv.sources]
 declusor = { workspace = true }
@@ -71,7 +71,7 @@ declusor = { workspace = true }
 line-length = 150
 target-version = "py312"
 exclude = [
-    "implants/*/assets/*",
+    "plugins/implants/*/assets/*",
     "data/*",
 ]
 
@@ -102,9 +102,9 @@ indent-style = "space"
 
 [tool.mypy]
 python_version = "3.12"
-mypy_path = "src:.:tools/scripts:implants/shell_socket/src:implants/py_socket/src:implants/py_socket/assets/libraries:transports/tcp/src:transports/xor/src:transports/hmac/src"
+mypy_path = "src:.:tools/scripts:plugins/implants/shell_socket/src:plugins/implants/py_socket/src:plugins/implants/py_socket/assets/libraries:plugins/transports/tcp/src:plugins/transports/xor/src:plugins/transports/hmac/src"
 explicit_package_bases = true
-exclude = ["implants/.*/assets/.*"]
+exclude = ["plugins/implants/.*/assets/.*"]
 pretty = true
 strict = true
 disallow_any_explicit = true
@@ -114,8 +114,8 @@ disallow_subclassing_any = false
 
 [tool.pytest.ini_options]
 addopts = "-ra --no-header --no-summary --strict-markers --quiet --tb=short --disable-warnings --import-mode=importlib"
-pythonpath = ["src", ".", "tools/scripts", "implants/shell_socket/src", "implants/py_socket/src", "transports/tcp/src", "transports/xor/src", "transports/hmac/src"]
-testpaths = ["tests", "implants", "transports"]
+pythonpath = ["src", ".", "tools/scripts", "plugins/implants/shell_socket/src", "plugins/implants/py_socket/src", "plugins/transports/tcp/src", "plugins/transports/xor/src", "plugins/transports/hmac/src"]
+testpaths = ["tests", "plugins"]
 markers = [
     "unit: isolated single-component unit tests using doubles",
     "integration: multi-component core integration tests (in-memory or loopback TCP)",
@@ -130,10 +130,10 @@ norecursedirs = [
 extraPaths = [
     "src",
     "tools/scripts",
-    "implants/py_socket/src",
-    "implants/py_socket/assets/libraries",
-    "implants/shell_socket/src",
-    "transports/tcp/src",
-    "transports/xor/src",
-    "transports/hmac/src",
+    "plugins/implants/py_socket/src",
+    "plugins/implants/py_socket/assets/libraries",
+    "plugins/implants/shell_socket/src",
+    "plugins/transports/tcp/src",
+    "plugins/transports/xor/src",
+    "plugins/transports/hmac/src",
 ]

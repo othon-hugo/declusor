@@ -30,10 +30,10 @@ class TestPathSettings:
         assert (config.ROOT_DIR / "pyproject.toml").exists()
 
     def test_settings__implants_and_transports_dirs__are_children_of_root_dir(self) -> None:
-        """Verify IMPLANTS_DIR and TRANSPORTS_DIR resolve under repository root."""
+        """Verify IMPLANTS_DIR and TRANSPORTS_DIR resolve under repository plugins root."""
 
-        assert (config.ROOT_DIR / "implants").resolve() == config.IMPLANTS_DIR
-        assert (config.ROOT_DIR / "transports").resolve() == config.TRANSPORTS_DIR
+        assert (config.ROOT_DIR / "plugins" / "implants").resolve() == config.IMPLANTS_DIR
+        assert (config.ROOT_DIR / "plugins" / "transports").resolve() == config.TRANSPORTS_DIR
 
     def test_settings__user_extension_dirs__are_children_of_home_declusor_dir(self) -> None:
         """Verify USER_IMPLANTS_DIR and USER_TRANSPORTS_DIR resolve under ~/.declusor."""

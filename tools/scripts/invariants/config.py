@@ -10,12 +10,12 @@ CI_WORKFLOW_PATH: Final[Path] = WORKFLOWS_DIR / "ci.yml"
 SRC_ROOT: Final[Path] = REPO_ROOT / "src" / "declusor"
 TESTS_ROOT: Final[Path] = REPO_ROOT / "tests"
 UNIT_ROOT: Final[Path] = TESTS_ROOT / "unit"
-IMPLANTS_ROOT: Final[Path] = REPO_ROOT / "implants"
-TRANSPORTS_ROOT: Final[Path] = REPO_ROOT / "transports"
+IMPLANTS_ROOT: Final[Path] = REPO_ROOT / "plugins" / "implants"
+TRANSPORTS_ROOT: Final[Path] = REPO_ROOT / "plugins" / "transports"
 
 
 def discover_extension_packages() -> frozenset[str]:
-    """Discover all top-level Python package names under ``implants/*/src/*`` and ``transports/*/src/*``."""
+    """Discover all top-level Python package names under ``plugins/implants/*/src/*`` and ``plugins/transports/*/src/*``."""
 
     packages: set[str] = {
         "declusor_py_socket",
