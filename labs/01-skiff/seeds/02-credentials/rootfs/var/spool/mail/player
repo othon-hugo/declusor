@@ -1,0 +1,9 @@
+From: sysadmin@declusor.local
+To: player@skiff.declusor.local
+Subject: [URGENT] Staging Server Hardening Pending
+
+Hey player,
+Before the security audit tomorrow, please fix the following on Skiff:
+1. /opt/backup.sh is currently chmod 777 so developers could edit it, but it runs as root in cron!
+2. Clean up /var/backups/.maintenance.txt (it still has the root recovery password).
+3. Restrict sudoers—right now your account can run find, less, awk, and tar without a password.

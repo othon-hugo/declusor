@@ -1,0 +1,11 @@
+concurrent = 4
+check_interval = 0
+
+[[runners]]
+  name = "dockside-docker-runner"
+  url = "https://git.declusor.local/"
+  token = "glrt-DeclusorRunnerRegistrationToken991122"
+  executor = "docker"
+  [runners.docker]
+    image = "alpine:3.20"
+    volumes = ["/var/run/docker.sock:/var/run/docker.sock", "/cache"]

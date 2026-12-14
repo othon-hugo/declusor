@@ -6,7 +6,7 @@
 
 - **OpenSSH Server**: Port `2204`
 - **Privileged Container Runtime**: `--privileged` with full capabilities (`CAP_SYS_ADMIN`)
-- **Simulated Mesh & Orchestration Mounts**: Kubernetes ServiceAccounts, WireGuard VPN configs, and process core dumps.
+- **Simulated Mesh & Orchestration Mounts**: Kubernetes ServiceAccounts, WireGuard/IPsec configs, and process core dumps.
 
 ## Accessing Host Services
 
@@ -15,13 +15,15 @@ host. See the [shared host-access instructions](../README.md#accessing-services-
 
 ## Artifacts & Attack Vectors
 
-1. **Orchestration & Network Secrets**:
-   - Kubernetes ServiceAccount token (`/var/run/secrets/kubernetes.io/serviceaccount/token`).
-   - WireGuard private key and network topology (`/etc/wireguard/wg0.conf`).
-2. **Forensic & Capability Vectors**:
-   - **Core Dump Analysis**: `/var/crash/edge-auth.core` contains in-memory plaintext strings, including container root authentication tokens.
-   - **File Capabilities**: `/usr/bin/tar` has `cap_dac_read_search+ep` assigned, allowing arbitrary file reading (`/root/.ssh/id_rsa`).
-3. **Host Breakout Vector**:
+1. **Orchestration Secrets (`seeds/02-orchestration`)**:
+   - Kubernetes ServiceAccount mount (`/var/run/secrets/kubernetes.io/serviceaccount/{namespace,token,ca.crt}`).
+   - Edge agent config (`/etc/kubernetes/edge-agent.env`) and runtime secrets (`/run/secrets/vault_unseal_key`, `/run/secrets/etcd_client.key`).
+2. **Network & Mesh Configs (`seeds/03-network`)**:
+   - WireGuard private key and topology (`/etc/wireguard/wg0.conf`) and IPsec pre-shared key (`/etc/ipsec.secrets`).
+3. **Forensic & Capability Vectors (`seeds/04-forensics`, `seeds/05-capabilities`)**:
+   - **Core Dump Analysis**: `/var/crash/edge-auth.core` (referenced by `/var/log/edge-auth/crash-report.txt`) contains in-memory plaintext strings, including container root authentication tokens.
+   - **File Capabilities**: `/usr/bin/tar` has `cap_dac_read_search+ep` assigned (logged in `/var/log/edge-auth/backup-audit.log`), allowing arbitrary file reading (`/root/.ssh/id_rsa`).
+4. **Host Breakout Vector**:
    - Once container root is achieved, competitors identify `CAP_SYS_ADMIN` and exploit `cgroups` (`release_agent`) or direct host device mounting to escape the container and compromise the underlying Linux host.
 
 ## Takeaways

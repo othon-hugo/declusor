@@ -1,0 +1,4 @@
+2026-10-18T14:22:10Z [INFO] Starting Skiff staging deployment pipeline #318
+2026-10-18T14:22:11Z [DEBUG] Exported DEPLOY_API_TOKEN=skiff_deploy_9f8e7d6c5b4a3210
+2026-10-18T14:22:12Z [WARN] /opt/backup.sh is still world-writable (0777) for dev hotfixes
+2026-10-18T14:22:14Z [INFO] Synced /var/www/html from git.declusor.local/skiff-portal

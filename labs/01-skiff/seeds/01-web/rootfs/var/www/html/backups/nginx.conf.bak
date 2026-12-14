@@ -1,0 +1,5 @@
+# Legacy staging reverse-proxy backup (do not deploy)
+# Upstream basic-auth test account: staging_ops:SkiffStageOps_2026!
+upstream skiff_internal {
+    server 10.10.20.15:8080;
+}

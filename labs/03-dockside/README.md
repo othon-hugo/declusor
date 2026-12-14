@@ -14,12 +14,15 @@ host. See the [shared host-access instructions](../README.md#accessing-services-
 
 ## Artifacts & Attack Vectors
 
-1. **IaC State Leaks**: `/opt/infra/terraform.tfstate.backup` stores unencrypted resource attributes, including the raw Ed25519 private SSH key for the `devops` administrative account and database credentials.
-2. **CI/CD & Cloud Artifacts**:
-   - Ansible vault password file (`.vault_pass`) and inventory.
-   - GitLab Runner configuration (`config.toml`).
-   - Cloud and registry credential files (`~/.aws/credentials`, `~/.docker/config.json`, `~/.npmrc`).
-3. **Container Escape Vector**:
+1. **IaC State & Config Leaks (`seeds/02-iac`)**:
+   - `/opt/infra/terraform.tfstate.backup` stores unencrypted resource attributes, including the raw Ed25519 private SSH key for `devops` and RDS credentials.
+   - `/opt/infra/terraform.tfvars`, `/opt/infra/ansible/inventory.ini`, `/opt/infra/ansible/.vault_pass`, and `/opt/infra/ansible/group_vars/all.yml` expose staging secrets and inventory metadata.
+2. **CI/CD Runner Artifacts (`seeds/03-cicd`)**:
+   - `/etc/gitlab-runner/config.toml` and `/opt/infra/.gitlab-ci.yml` expose runner registration tokens and Docker socket volume mounts.
+   - `/var/log/gitlab-runner/build-4821.log` leaks a temporary CI job token and points to local Terraform state backups.
+3. **Cloud & Package Registry Credentials (`seeds/04-cloud`)**:
+   - Inside `/home/devops`: `~/.aws/{credentials,config}`, `~/.docker/config.json`, `~/.npmrc`, `~/.pypirc`, and `~/.kube/config`.
+4. **Container Escape Vector**:
    - The `player` account pivots to `devops` using the harvested private key.
    - The `devops` user belongs to the Docker socket group, allowing container breakout via sibling container spawning (`docker run -v /:/host ...`).
 

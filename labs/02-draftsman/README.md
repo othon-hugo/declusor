@@ -5,7 +5,7 @@
 ## Services & Architecture
 
 - **OpenSSH Server**: Port `2202`
-- **Python Telemetry API**: Port `8082`
+- **Python Telemetry API**: Port `8082` (`/`, `/health`, `/metrics`)
 - **Local Redis Instance**: Port `6379` (Unauthenticated local cache)
 - **SQLite Database**: `/var/lib/draftsman/vessels.db`
 
@@ -16,16 +16,19 @@ host. See the [shared host-access instructions](../README.md#accessing-services-
 
 ## Artifacts & Attack Vectors
 
-1. **Runtime Leaks (`/proc`)**: The Python background daemon runs as user `svc_telemetry`, passing sensitive API keys and environment variables inspectable via `/proc/<PID>/environ` and `/proc/<PID>/cmdline`.
-2. **Caching & Database Artifacts**:
-   - Unauthenticated local Redis server containing session tokens and configuration keys.
-   - SQLite database storing service account hints.
-   - Database client helper files (`~/.pgpass`, `~/.my.cnf`) storing plaintext credentials.
-3. **Privilege Escalation Vector**:
+1. **Runtime Leaks (`seeds/03-service`)**:
+   - The Python background daemon (`/opt/telemetry/telemetry_daemon.py`) runs as user `svc_telemetry`, passing sensitive API keys and environment variables inspectable via `/proc/<PID>/environ` and `/proc/<PID>/cmdline`.
+   - `/health` and `/metrics` expose process metadata and configuration paths.
+2. **Caching & Database Artifacts (`seeds/02-databases`)**:
+   - Unauthenticated local Redis server containing session tokens, database DSNs, and service credentials.
+   - SQLite database (`/var/lib/draftsman/vessels.db`) storing vessel telemetry, service account hints, and maintenance logs.
+   - World-readable service configuration (`/etc/draftsman/telemetry.conf`) and client helper files (`~/.pgpass`, `~/.my.cnf`, `~/.rediscli_history`) storing plaintext credentials.
+3. **Privilege Escalation Vector (`seeds/04-privesc`)**:
    - Custom compiled C binary (`/usr/local/bin/healthcheck`) owned by `root:telemetry` with the SUID bit set (`4750`). It invokes `system("uptime")` without an absolute path.
-   - Competitors pivot to `svc_telemetry` (using harvested credentials), join group `telemetry`, and execute `PATH` hijacking to escalate to `root`.
+   - `/var/log/telemetry/healthcheck.log` records periodic executions and hints at the relative binary invocation.
+   - Competitors pivot to `svc_telemetry` (using harvested credentials), leverage `telemetry` group membership, and execute `PATH` hijacking to escalate to `root`.
 
 ## Takeaways
 
 - Understand that environment variables are easily read by anyone on the same system unless `/proc` is mounted with `hidepid=2`. Always use absolute executable paths inside system calls (`/usr/bin/uptime` instead of `uptime`).
-- Restrict access to local caching engines (Redis) with proper authentication an
+- Restrict access to local caching engines (Redis) with proper authentication and avoid storing plaintext credentials in client history or dotfiles.

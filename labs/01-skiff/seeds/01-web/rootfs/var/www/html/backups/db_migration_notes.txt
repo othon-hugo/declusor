@@ -1,0 +1,3 @@
+[Ops Note]
+Emergency root password was temporarily synced with the maintenance file in /var/backups/.maintenance.txt.
+Cron job /opt/backup.sh runs every minute as root to purge /tmp/*.tmp.

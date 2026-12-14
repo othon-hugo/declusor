@@ -1,0 +1,1 @@
+flag{declusor_01_skiff_multipath_privesc_pwned}

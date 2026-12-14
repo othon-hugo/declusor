@@ -1,0 +1,1 @@
+flag{declusor_03_iac_compromised_now_breakout_via_docker_sock}

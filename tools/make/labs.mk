@@ -1,18 +1,25 @@
 ##@ Declusor Labs
 
-include labs/01-skiff/skiff.mk
-include labs/02-draftsman/draftsman.mk
-include labs/03-dockside/dockside.mk
-include labs/04-leviathan/leviathan.mk
+.PHONY: labs-build labs-run labs-stop labs-clean labs-status labs-lint \
+        build-% run-% stop-% clean-% ssh-%
 
-LABS := 01 02 03 04
+labs-build: ## Build all challenge container images
+	@$(MAKE) -C labs CONTAINER_ENGINE=$(CONTAINER_ENGINE) build
 
-.PHONY: labs-build labs-run labs-stop labs-clean labs-status
+labs-run: ## Start all lab containers in background
+	@$(MAKE) -C labs CONTAINER_ENGINE=$(CONTAINER_ENGINE) run
 
-labs-build: $(addprefix build-,$(LABS)) ## Build all challenge container images
-labs-run: $(addprefix run-,$(LABS)) ## Start all lab containers in background
-labs-stop: $(addprefix stop-,$(LABS)) ## Stop all running lab containers
-labs-clean: $(addprefix clean-,$(LABS)) ## Stop and remove all lab containers and images
-	@echo "[+] Declusor environment completely wiped."
+labs-stop: ## Stop all running lab containers
+	@$(MAKE) -C labs CONTAINER_ENGINE=$(CONTAINER_ENGINE) stop
+
+labs-clean: ## Stop and remove all lab containers and images
+	@$(MAKE) -C labs CONTAINER_ENGINE=$(CONTAINER_ENGINE) clean
+
 labs-status: ## Display running state and ports of all lab containers
-	@$(CONTAINER_ENGINE) ps -a --filter "name=declusor-" --format "table {{.Names}}\t{{.Image}}\t{{.Status}}\t{{.Ports}}"
+	@$(MAKE) -C labs CONTAINER_ENGINE=$(CONTAINER_ENGINE) status
+
+labs-lint: ## Lint lab shell scripts with shellcheck
+	@$(MAKE) -C labs lint
+
+build-% run-% stop-% clean-% ssh-%:
+	@$(MAKE) -C labs CONTAINER_ENGINE=$(CONTAINER_ENGINE) $@

@@ -1,0 +1,2 @@
+2026-10-18T18:10:00Z [AUDIT] Granted cap_dac_read_search+ep to tar binary for unprivileged backup archival
+2026-10-18T18:10:01Z [WARN] Non-root users invoking tar can read root-owned files (e.g. /root/.ssh/id_rsa)

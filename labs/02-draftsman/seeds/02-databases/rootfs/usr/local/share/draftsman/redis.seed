@@ -1,0 +1,7 @@
+SET "config:svc_telemetry:user" "svc_telemetry"
+SET "config:svc_telemetry:pass" "TelemetrySvc_2026!"
+SET "session:admin:jwt" "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.draftsman_payload"
+SET "cache:vessel:101:coords" "37.7749,-122.4194"
+SET "config:db:dsn" "postgresql://svc_telemetry:TelemetrySvc_2026!@pg-cluster.declusor.local:5432/vessel_telemetry"
+SET "session:ops:token" "ops_live_draftsman_7741a9c2"
+SAVE

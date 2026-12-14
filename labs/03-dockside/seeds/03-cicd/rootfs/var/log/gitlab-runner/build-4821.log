@@ -1,0 +1,4 @@
+2026-10-18T16:40:02Z [RUNNER] Job #4821 started on dockside-docker-runner (user=devops)
+2026-10-18T16:40:03Z [DEBUG] CI_JOB_TOKEN=glcbt-64_DeclusorTempBuildToken4821
+2026-10-18T16:40:05Z [WARN] Local state backup detected at /opt/infra/terraform.tfstate.backup
+2026-10-18T16:40:09Z [INFO] Docker socket /var/run/docker.sock accessible by group dockerhost

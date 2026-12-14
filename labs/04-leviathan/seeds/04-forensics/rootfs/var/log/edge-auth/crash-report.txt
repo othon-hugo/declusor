@@ -1,0 +1,3 @@
+2026-10-18T22:04:19Z [CRASH] Process edge-auth-daemon (pid=412, uid=0) terminated with SIGSEGV
+2026-10-18T22:04:19Z [CRASH] Core dump written to /var/crash/edge-auth.core (mode=0644)
+2026-10-18T22:04:20Z [WARN] Core dump scrubbing is disabled (ulimit -c unlimited)

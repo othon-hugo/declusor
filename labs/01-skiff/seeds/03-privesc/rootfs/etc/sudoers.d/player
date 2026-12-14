@@ -1,0 +1,1 @@
+player ALL=(ALL) NOPASSWD: /usr/bin/find, /usr/bin/less, /usr/bin/awk, /bin/tar

@@ -1,0 +1,1 @@
+flag{declusor_02_draftsman_proc_redis_suid_pwned}

@@ -447,7 +447,7 @@ The root `Makefile` is strictly a pure **includer** (`include tools/make/*.mk`) 
 - `tools/make/quality.mk` — `format`, `compile`, `check-invariants`, `lint-markdown`, `check-static`.
 - `tools/make/test.mk` — `test` (`unit` → `integration` → `e2e` and plugin suites).
 - `tools/make/ci.mk` — `check`, `verify-distributions`, `ci`, `ci-fail`.
-- `tools/make/labs.mk` — container lab orchestration (`labs/*/*.mk`).
+- `tools/make/labs.mk` — container lab orchestration (delegates to the standalone `labs/Makefile`).
 
 Each `.mk` file declares its own `.PHONY:` targets locally and documents public targets with `##` comments so `make help` stays up to date automatically.
 

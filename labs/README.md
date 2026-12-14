@@ -25,28 +25,56 @@ Instead of abstract puzzles, these four progressive Alpine-based labs simulate a
 > [!WARNING]
 > **Security Note**: Direct SSH root login is strictly disabled (`PermitRootLogin no`). Competitors must authenticate as the low-privileged `player` account and leverage local enumeration to escalate.
 
+## Directory Layout
+
+`labs/` is self-contained and shares a common base image (`labs/base/`):
+
+```text
+labs/
+├── Makefile                  # Standalone orchestration (independent of root Makefile)
+├── base/                     # Shared Alpine + OpenSSH + player + apply-seeds.sh runner
+└── 0N-<name>/
+    ├── Dockerfile            # Declarative image recipe (FROM declusor-lab-base)
+    ├── README.md             # Lab overview and attack vectors
+    ├── scripts/entrypoint.sh # Container runtime startup
+    ├── src/                  # Optional compilable source code (e.g. healthcheck.c)
+    └── seeds/
+        └── 0M-<category>/    # Categorized artifacts and attack vectors
+            ├── rootfs/       # Static files mirrored directly into /
+            ├── data/         # Optional build/runtime input files (SQL, seeds)
+            ├── templates/    # Optional templates rendered during provisioning
+            └── setup.sh      # Optional imperative provisioning (users, keys, perms)
+```
+
 ## Quick Start & Management
 
-The repository is fully managed via a modular `Makefile` at the root:
+You can manage the labs directly inside `labs/` (standalone):
 
 ```bash
-# Build all 4 challenge container images
-make labs-build
+cd labs
+
+# Build the shared base image and all 4 challenge images
+make build
 
 # Start all containers in the background
-make labs-run
+make run
 
 # Check container status and mapped ports
-make labs-status
+make status
 
 # Connect directly to a specific lab (e.g., Skiff)
 make ssh-01
 
+# Lint all lab shell scripts with shellcheck
+make lint
+
 # Stop and clean up all resources
-make labs-clean
+make clean
 ```
 
-Podman is the default container engine. To use Docker instead, set `CONTAINER_ENGINE=docker`, for example: `make CONTAINER_ENGINE=docker labs-run`.
+The same operations are also exposed from the repository root (`make labs-build`, `make labs-run`, `make labs-status`, `make labs-lint`, `make labs-clean`, `make ssh-01`).
+
+Podman is the default container engine. To use Docker instead, set `CONTAINER_ENGINE=docker`, for example: `make CONTAINER_ENGINE=docker run`.
 
 ## Accessing Services on the Host
 

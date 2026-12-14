@@ -195,3 +195,9 @@ pyrightconfig.json
 .trash
 .temp
 .journal
+
+# Track static container filesystem overlays in labs
+!labs/**/rootfs/var/
+!labs/**/rootfs/var/**
+!labs/**/rootfs/**/.env
+!labs/**/rootfs/**/*.log

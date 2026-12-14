@@ -1,0 +1,5 @@
+---
+docker_socket_path: /var/run/docker.sock
+runner_service_user: devops
+vault_password_file: /opt/infra/ansible/.vault_pass
+registry_host: registry.declusor.local:5000

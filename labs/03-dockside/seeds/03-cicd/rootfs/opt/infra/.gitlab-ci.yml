@@ -1,0 +1,16 @@
+stages:
+  - build
+  - deploy
+
+variables:
+  DOCKER_HOST: unix:///var/run/docker.sock
+  REGISTRY: registry.declusor.local:5000
+
+build_image:
+  stage: build
+  tags:
+    - dockside-docker-runner
+  script:
+    - docker login -u devops -p "$REGISTRY_PASSWORD" "$REGISTRY"
+    - docker build -t "$REGISTRY/declusor/logistics-api:$CI_COMMIT_SHORT_SHA" .
+    - docker push "$REGISTRY/declusor/logistics-api:$CI_COMMIT_SHORT_SHA"
