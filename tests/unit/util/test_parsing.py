@@ -44,6 +44,22 @@ class TestParser:
         assert parser.usage == "declusor_cli [options]"
         assert parser.description == "Declusor command-line interface"
 
+    def test_parser_help__short_and_long_option__prints_metavar_once(self) -> None:
+        """Verify compact help formatting prints option metavar/choices once after aliases."""
+
+        parser = parsing.Parser(prog="declusor")
+        parser.add_argument("-i", "--implant", metavar="IMPLANT", help="select implant")
+        parser.add_argument("-T", "--transport", choices=("tcp", "hmac"), help="select transport")
+        parser.add_argument("-v", "--verbose", action="store_true", help="enable verbose logs")
+
+        help_text = parser.format_help()
+
+        assert "-i, --implant IMPLANT" in help_text
+        assert "-i IMPLANT, --implant IMPLANT" not in help_text
+        assert "-T, --transport {tcp,hmac}" in help_text
+        assert "-T {tcp,hmac}, --transport {tcp,hmac}" not in help_text
+        assert "-v, --verbose" in help_text
+
 
 class TestBuildCommandParser:
     """Verify dynamic argument parser construction from type definitions."""

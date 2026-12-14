@@ -2,7 +2,7 @@
 
 import shlex
 import types
-from argparse import ArgumentParser, HelpFormatter
+from argparse import Action, ArgumentParser, HelpFormatter
 from collections.abc import Mapping
 from typing import Final, NoReturn, Protocol, Union, get_args, get_origin
 
@@ -27,6 +27,21 @@ class _HelpFormatterFactory(Protocol):
     """Protocol for HelpFormatter factory callables."""
 
     def __call__(self, *, prog: str) -> HelpFormatter: ...
+
+
+class _CompactHelpFormatter(HelpFormatter):
+    """HelpFormatter that prints option metavar/choices once after all aliases."""
+
+    def _format_action_invocation(self, action: Action) -> str:
+        """Format option aliases without duplicating metavar for short and long flags."""
+
+        if not action.option_strings or action.nargs == 0:
+            return super()._format_action_invocation(action)
+
+        default = self._get_default_metavar_for_optional(action)
+        args_string = self._format_args(action, default)
+
+        return f"{', '.join(action.option_strings)} {args_string}"
 
 
 class Parser(ArgumentParser):
@@ -60,9 +75,9 @@ class Parser(ArgumentParser):
 
     @classmethod
     def _default_formatter_factory(cls, *, prog: str) -> HelpFormatter:
-        """Construct a HelpFormatter configured with max_help_position."""
+        """Construct a compact HelpFormatter configured with max_help_position."""
 
-        return HelpFormatter(prog, max_help_position=cls.MAX_HELP_POSITION)
+        return _CompactHelpFormatter(prog, max_help_position=cls.MAX_HELP_POSITION)
 
 
 def build_command_parser(definitions: ArgumentDefinitions) -> Parser:
