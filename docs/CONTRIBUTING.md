@@ -36,12 +36,12 @@ util (Stateless Primitives & Helpers) -> config
    - Pure interfaces (`@abstractmethod`), state machines (`IConnection`), stream contracts (`ITransport`, `ITransportListener`), and session coordinators (`SessionContext`).
    - Zero dependencies on implementation packages (`core`, `transport`, `command`, `controller`, `presentation`, `app`, `main`, or `plugins`).
 
-### Physical Transport
+### Physical Transport Primitives
 
-4. **`transport` (Physical Transports, Listeners & Selectable Layers)**:
+4. **`transport` (Reusable TCP Primitives)**:
    - Depends only on `contract`, `util`, and `config`.
-   - Encapsulates physical byte-stream I/O (`SocketTransport`, `TcpListener`) and selectable transport layers (`XorTransport`, `HmacTransport`, `wrap_transport`).
-   - Completely isolates OS network mechanics from session-layer protocols.
+   - Encapsulates reusable physical TCP byte-stream primitives (`SocketTransport`, `TcpListener`) consumed by autonomous transport packages under `plugins/transports/`.
+   - Never imported directly by `core`, `app`, `main`, `controller`, `command`, or `testing`.
 
 ### Application
 
@@ -297,9 +297,10 @@ Do **not** use unconstrained `unittest.mock.MagicMock` or fragile monkeypatching
 - `testing.DummyInputSource`: Simulates operator input queues and command reading.
 - `testing.DummyConnection`: Full state machine (`CREATED` -> `CONNECTED` -> `CLOSED`), frame recording, and chunk streaming.
 - `testing.DummyOperationRenderer`: Script rendering and command formatting.
-- `testing.DummyPluginFileStore`: In-memory file, library, and module streaming.
-- `testing.DummyPluginRuntime`: Deterministic connection creation.
-- `testing.DummyPlugin`: Self-contained plugin for discovery and registration tests.
+- `testing.DummyImplantFileStore`: In-memory file, library, and module streaming (`IImplantProcessor`).
+- `testing.DummyImplantRuntime`: Deterministic connection creation (`IImplantRuntime`).
+- `testing.DummyImplant`: Self-contained implant for discovery and registration tests (`IImplantExtension`).
+- `testing.DummyTransportRuntime` & `testing.DummyTransportExtension`: Self-contained transport extension and runtime doubles (`ITransportExtension`, `ITransportRuntime`).
 - `testing.DummyRouter`: Route inspection, usage docs, and deterministic dispatching.
 - `testing.DummySocket`: In-memory byte buffers simulating socket send/recv without OS network binding.
 - `testing.DummyTransport`: In-memory `ITransport` implementation recording frames and handling closed state.
@@ -317,8 +318,9 @@ Always execute tests using partitioned sessions:
 - `make test TARGET=declusor`: Runs component-level unit, integration (`tests/integration/`), and core CLI E2E (`tests/e2e/`) tests in separate processes.
 - `make check-invariants`: Verifies 1:1 `src/declusor/` ↔ `tests/unit/` parity, zero concrete plugin imports in `tests/`, unidirectional layer import boundaries, class-based test grouping, and package `README.md` module table sync.
 - Static test data (synthetic plugins, multi-line payloads) must live as real files in `tests/data/` rather than inline string literals inside test modules.
-- `make test TARGET=plugins`: Runs autonomous plugin tests in isolated processes.
-- `make test TARGET=all`: Runs all host and plugin test suites.
+- `make test TARGET=implants`: Runs autonomous implant tests in isolated processes.
+- `make test TARGET=transports`: Runs autonomous transport tests in isolated processes.
+- `make test TARGET=all`: Runs all host, implant, and transport test suites.
 - Granular iterative testing: `.venv/bin/pytest tests/unit/<package_name> -v`.
 
 ### CLI & Dual-Channel Stream Isolation
@@ -374,19 +376,63 @@ Every plugin supporting client execution must provide two launcher assets in `as
 
 ### Contract Conformance Testing
 
-Every plugin must implement contract conformance tests by inheriting from `testing.ImplantConformanceTestSuite`:
+Every implant must implement contract conformance tests by inheriting from `testing.ImplantConformanceTestSuite`:
 
 ```python
 import pytest
 
 from declusor import contract, testing
-from declusor_my_plugin import MyConfig, MyPlugin
+from declusor_my_implant import MyImplant, MyImplantConfig
 
 
-class TestMyPluginConformance(testing.ImplantConformanceTestSuite[MyConfig]):
+class TestMyImplantConformance(testing.ImplantConformanceTestSuite[MyImplantConfig]):
     @pytest.fixture
-    def implant_class(self) -> type[contract.IImplantExtension[MyConfig]]:
-        return MyPlugin
+    def implant_class(self) -> type[contract.IImplantExtension[MyImplantConfig]]:
+        return MyImplant
+```
+
+## Transport Authoring Guide
+
+Autonomous wire transports follow a symmetric package layout under `plugins/transports/<transport_name>/`:
+
+```text
+plugins/transports/<transport_name>/
+├── pyproject.toml                       # Standalone package metadata & declusor.transports entry point
+├── README.md                            # Transport documentation
+├── src/
+│   └── declusor_transport_<name>/
+│       ├── __init__.py                  # Exports: __all__ = ["<TransportExtensionClass>"]
+│       ├── transport.py                 # Implements ITransportExtension & ITransportRuntime
+│       └── layer.py                     # Optional ITransportLayer stream framing/obfuscation/auth
+└── tests/
+    └── test_conformance.py              # Inherits from testing.TransportConformanceTestSuite
+```
+
+Register the transport in `plugins/transports/<transport_name>/pyproject.toml`:
+
+```toml
+[project]
+name = "declusor-transport-<name>"
+version = "<major>.<minor>.<patch>"
+dependencies = ["declusor>=0.3.1"]
+
+[project.entry-points."declusor.transports"]
+<name> = "declusor_transport_<name>:<TransportExtensionClass>"
+```
+
+Every transport must verify contract compliance by subclassing `testing.TransportConformanceTestSuite`:
+
+```python
+import pytest
+
+from declusor import contract, testing
+from declusor_transport_my import MyTransportConfig, MyTransportExtension
+
+
+class TestMyTransportConformance(testing.TransportConformanceTestSuite[MyTransportConfig]):
+    @pytest.fixture
+    def transport_class(self) -> type[contract.ITransportExtension[MyTransportConfig]]:
+        return MyTransportExtension
 ```
 
 ## Repository Tooling & CI Architecture
@@ -395,7 +441,7 @@ class TestMyPluginConformance(testing.ImplantConformanceTestSuite[MyConfig]):
 
 The root `Makefile` is strictly a pure **includer** (`include tools/make/*.mk`) — never add target recipes or variables directly to it. All build, quality, test, and lab targets are organized by domain under `tools/make/`:
 
-- `tools/make/config.mk` — `.DEFAULT_GOAL`, tooling resolution (`UV`, `EXEC`, `PYTEST_EXEC`, `INVARIANTS_EXEC`), paths, and `TARGET`/`PLUGIN` validation (must always be included first for parse-time `ifeq` evaluation).
+- `tools/make/config.mk` — `.DEFAULT_GOAL`, tooling resolution (`UV`, `EXEC`, `PYTEST_EXEC`, `INVARIANTS_EXEC`), paths, and `TARGET`/`IMPLANT`/`TRANSPORT` validation (must always be included first for parse-time `ifeq` evaluation).
 - `tools/make/help.mk` — self-documenting `make help` parser reading `$(MAKEFILE_LIST)`.
 - `tools/make/setup.mk` — `install`, `install-shellcheck`, `package`, `clean`.
 - `tools/make/quality.mk` — `format`, `compile`, `check-invariants`, `lint-markdown`, `check-static`.
@@ -457,13 +503,19 @@ make ci                                 # Run full local CI pipeline (check TARG
 .venv/bin/pytest tests -m e2e -v
 .venv/bin/pytest tests -m "not e2e" -v
 
-# Plugin verification targets
-make check TARGET=plugins PLUGIN=<plugin_name>  # Full check for a specific plugin
-make check-static TARGET=plugins PLUGIN=<plugin_name>  # Non-test QA checks for a specific plugin
-make check TARGET=plugin-assets PLUGIN=<plugin_name>  # Validate plugin assets
-make check-static TARGET=plugin-assets PLUGIN=<plugin_name>  # Validate assets without running tests
-make test TARGET=plugins PLUGIN=<plugin_name>   # Run tests for a specific plugin
-make test TARGET=plugins                # Run tests across all plugins
+# Implant verification targets
+make check TARGET=implants IMPLANT=<implant_name>           # Full check for a specific implant
+make check-static TARGET=implants IMPLANT=<implant_name>    # Non-test QA checks for a specific implant
+make check TARGET=implant-assets IMPLANT=<implant_name>     # Validate implant assets
+make check-static TARGET=implant-assets IMPLANT=<implant_name>  # Validate assets without running tests
+make test TARGET=implants IMPLANT=<implant_name>            # Run tests for a specific implant
+make test TARGET=implants                                   # Run tests across all implants
+
+# Transport verification targets
+make check TARGET=transports TRANSPORT=<transport_name>     # Full check for a specific transport
+make check-static TARGET=transports TRANSPORT=<transport_name>  # Non-test QA checks for a specific transport
+make test TARGET=transports TRANSPORT=<transport_name>      # Run tests for a specific transport
+make test TARGET=transports                                 # Run tests across all transports
 ```
 
 ## Git Workflow & Commit Guidelines

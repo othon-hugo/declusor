@@ -59,8 +59,8 @@ The wire protocol uses ephemeral envelopes over a Bash `/dev/tcp` stream. See [P
 Run the plugin checks from the repository root:
 
 ```bash
-make check TARGET=plugins PLUGIN=shell_socket
-make check TARGET=plugin-assets PLUGIN=shell_socket
+make check TARGET=implants IMPLANT=shell_socket
+make check TARGET=implant-assets IMPLANT=shell_socket
 ```
 
 The asset check validates Python asset syntax and runs ShellCheck over shell assets. Install ShellCheck locally when it is not already available.

@@ -20,11 +20,12 @@ It emphasizes modularity, separation of concerns, and strict dependency inversio
 
 ### Multi-Tier Dynamic Discovery & Validation Barriers
 
-- The system discovers plugins dynamically at runtime across multiple source tiers:
-  1. **Built-in Plugins**: Shipped repository packages located in the plugins workspace.
-  2. **Python Entry Points**: Standard distribution packages registered via entry points (`declusor.implants` and `declusor.transports`).
-  3. **Operator Directories**: Custom drop-in directories specified via configuration or CLI parameters.
-- A strict validation barrier verifies candidate plugins against domain contracts prior to registration, preventing faulty third-party code from compromising runtime stability.
+- The system discovers both **Implants** (`core.ImplantManager`) and **Transports** (`core.TransportManager`) dynamically at runtime across four source tiers in increasing order of precedence:
+  1. **Built-in Workspace Packages**: Shipped repository packages under `plugins/implants/` and `plugins/transports/`.
+  2. **Python Entry Points**: Standard distribution packages registered via PEP 621 entry points (`declusor.implants` and `declusor.transports`).
+  3. **User Drop-in Directories**: Operator-local packages under `~/.declusor/implants/` and `~/.declusor/transports/`.
+  4. **Explicit CLI Directories**: Custom directories supplied at startup via `--implant-dir` and `--transport-dir`.
+- A strict validation barrier verifies candidate implants (`IImplantExtension`) and transports (`ITransportExtension`) against domain contracts prior to registration, preventing faulty third-party code from compromising runtime stability.
 
 ### Declarative Signal-Driven Flow Control
 
@@ -43,8 +44,8 @@ It emphasizes modularity, separation of concerns, and strict dependency inversio
 
 ### First-Class Testing SDK & Mock-Free Verification
 
-- Reusable test infrastructure is shipped as a first-class package within the project (`declusor.testing`).
-- Tests rely on deterministic, fully-typed test doubles (`DummyView`, `DummyConnection`, `DummyTransport`, `MemoryTransport`, `DummyRouter`, etc.) and automated contract conformance suites (`ImplantConformanceTestSuite`) rather than fragile, untyped mock monkeypatching.
+- Reusable test infrastructure is shipped as a first-class package within the project (`declusor.testing`) and lazily loaded from `declusor.__init__` (PEP 562) so production installations remain free of `pytest`.
+- Tests rely on deterministic, fully-typed test doubles (`DummyView`, `DummyConnection`, `DummyTransport`, `MemoryTransport`, `DummyImplant`, `DummyTransportExtension`, `DummyRouter`, etc.) and automated contract conformance suites (`ImplantConformanceTestSuite`, `TransportConformanceTestSuite`) rather than fragile, untyped mock monkeypatching.
 - The test suite is organized into 100% class-grouped suites (`class Test<Component><Aspect>:`) and executed across memory-isolated Python sessions.
 
 ## Layer Architecture & Dependency Model
@@ -54,21 +55,23 @@ Dependencies flow strictly downward from composition roots to foundational primi
 ```text
 main (Composition Root)
   ├── app (Application Flavors & Bootstrap)
-  ├── core (Infrastructure, Registries, Routing, Parser)
-  ├── transport (Physical Transports, Listeners, Decorators)
+  ├── core (Infrastructure, Registries, Routing, Two-Pass Parser)
   ├── controller (Application Layer & Handlers)
   ├── command (Encapsulated Operations & DTOs)
   ├── presentation (Terminal REPL & Console View)
   └── contract (Domain Interfaces & State Machines)
         ├── util (Stateless Primitives & Helpers)
         └── config (Constants, Enums, Settings, Exceptions)
+
+transport (Reusable TCP Primitives — consumed by external transports under plugins/transports/)
+  └── contract / util / config
 ```
 
 - **Composition Root & Application Bootstrap**
   - **`main`**: CLI entrypoint, argument parsing, error trapping, exit code mapping, and dynamic application execution.
-    - _Depends on_: `app`, `core`, `presentation`, `contract`, `util`, `config`
+    - _Depends on_: `app`, `core`, `presentation`, `contract`, `config`
   - **`app`**: Application flavors and bootstrap factories (e.g. `create_terminal_application`).
-    - _Depends on_: `core`, `transport`, `presentation`, `controller`, `contract`, `config`
+    - _Depends on_: `core`, `presentation`, `controller`, `contract`, `util`, `config` (zero direct imports of `declusor.transport`)
 - **Presentation**
   - **`presentation`**: Terminal REPL interactive prompt loop, readline input source, autocomplete completer, and console view.
     - _Depends on_: `contract`, `util`, `config`
@@ -91,25 +94,28 @@ main (Composition Root)
   - **`config`**: Foundation base centralizing domain exceptions (`DeclusorException`), operational enums (`OperationCode`, `ConnectionState`), settings, and paths.
     - _Depends on_: Standard library strictly (zero internal dependencies)
 - **Ecosystem & Verification**
-  - **`plugins`**: Autonomous, self-contained transport packages implementing `contract` interfaces.
-    - _Depends on_: `contract`, `config`, `util`
-  - **`testing`**: Public test harness supplying typed doubles and reusable conformance suites.
-    - _Depends on_: `contract`, `config`
+  - **`plugins/implants`**: Autonomous target-side implant packages (`shell_socket`, `py_socket`) implementing `contract.IImplantExtension`.
+    - _Depends on_: `contract`, `core` (support helpers), `config`, `util`
+  - **`plugins/transports`**: Autonomous wire-protocol packages (`tcp`, `xor`, `hmac`) implementing `contract.ITransportExtension`.
+    - _Depends on_: `contract`, `transport` (TCP primitives), `config`, `util`
+  - **`testing`**: Public test harness supplying typed doubles and reusable conformance suites (lazily loaded via PEP 562).
+    - _Depends on_: `contract`, `command`, `controller`, `presentation`, `core`, `config`, `util`
 
 ### Dependency Rules & Directional Invariants
 
 | Source Layer (From)               | Target Layer (To)                                            | Permitted? | Rule                                                                          |
 | :-------------------------------- | :----------------------------------------------------------- | :--------: | :---------------------------------------------------------------------------- |
-| `main`, `app`                     | `core`, `transport`, `controller`, `presentation`            |  **Yes**   | Composition roots wire concrete components and start execution.               |
+| `main`, `app`                     | `core`, `controller`, `presentation`, `contract`             |  **Yes**   | Composition roots wire abstractions and managers without concrete transports. |
+| `main`, `app`, `core`, `testing`  | `transport`                                                  |   **No**   | Core engine stays decoupled from physical TCP primitives and wire protocols.  |
 | `controller`                      | `command`, `contract`, `util`, `config`                      |  **Yes**   | Controllers translate requests into commands and dispatch via domain session. |
 | `command`, `core`, `presentation` | `contract`, `util`, `config`                                 |  **Yes**   | Components implement or consume domain interfaces.                            |
-| `transport`                       | `contract`, `util`, `config`                                 |  **Yes**   | Transports implement domain stream contracts and use base utilities/config.   |
+| `transport`                       | `contract`, `util`, `config`                                 |  **Yes**   | TCP primitives implement domain stream contracts and use base utilities.      |
 | `contract`                        | `config`                                                     |  **Yes**   | Domain interfaces rely strictly on base exceptions, settings, and enums.      |
 | `util`                            | `config`                                                     |  **Yes**   | Pure utilities depend only on base exceptions and constants.                  |
 | `contract`                        | `util`                                                       |   **No**   | Domain abstractions must never depend on stateless utility helpers.           |
 | `contract`                        | `core`, `transport`, `command`, `controller`, `presentation` |   **No**   | Domain abstractions must never depend on implementation layers.               |
-| `transport`                       | `core`, `command`, `controller`, `presentation`, `main`      |   **No**   | Transport implementations must never depend on higher application layers.     |
-| `src/declusor/`                   | concrete plugins                                             |   **No**   | Host code must never import specific plugin packages directly.                |
+| `transport`                       | `core`, `command`, `controller`, `presentation`, `main`      |   **No**   | Transport primitives must never depend on higher application layers.          |
+| `src/declusor/`, `tests/`         | concrete packages in `plugins/implants/` or `plugins/transports/` | **No** | Host code and core tests must never import concrete extension packages.       |
 | Production code                   | `testing`                                                    |   **No**   | Production packages must never depend on test infrastructure.                 |
 
 ## High-Level Layer Responsibilities
@@ -130,10 +136,10 @@ main (Composition Root)
 - **Command Operations (`command`)**: Encapsulates discrete remote tasks (command execution, script execution, file transfer, modular payload loading, interactive shell spawning) using immutable parameter objects with fail-fast validation.
 - **Application Controllers (`controller`)**: Serves as the application orchestration layer. Parses user arguments, constructs commands, coordinates execution through the active session, and signals declarative lifecycle actions back to the view loop.
 
-### Infrastructure & Transport (`core`, `transport`)
+### Infrastructure & Transport Primitives (`core`, `transport`)
 
-- **Infrastructure Services (`core`)**: Publishes reusable official route registrations, composes them with plugin route maps, manages command usage documentation, and provides command-line argument mapping and multi-tier plugin discovery.
-- **Physical & Decorator Transports (`transport`)**: Encapsulates raw socket I/O (`SocketTransport`), server listening (`TcpListener`), and composable stream ciphers (`XorTransport`). Implements clean exception translation and protects against stream segmentation desynchronization.
+- **Infrastructure Services (`core`)**: Publishes official route registrations, composes them with implant route maps, manages two-pass contextual CLI parsing (`DeclusorParser`), enforces M × N session compatibility (`check_session_compatibility`), and drives 4-tier discovery for both `ImplantManager` and `TransportManager`.
+- **Reusable TCP Primitives (`transport`)**: Provides low-level socket I/O (`SocketTransport`) and server listening (`TcpListener`) with deterministic exception translation. Concrete wire protocols (`tcp`, `xor`, `hmac`) live outside `src/declusor/` in autonomous packages under `plugins/transports/`.
 
 ### Presentation (`presentation`)
 
@@ -146,12 +152,29 @@ main (Composition Root)
 
 ### Ecosystem & Verification (`plugins`, `testing`)
 
-- **Autonomous Transport Plugins (`plugins`)**: Self-contained packages implementing domain contracts, providing dedicated launchers, libraries, on-demand modules, and colocated test suites.
-- **Public Testing SDK (`testing`)**: Supplies mock-free, deterministic doubles (`MemoryTransport`, `DummyTransport`, `DummyView`, `DummyConnection`, etc.) for all domain abstractions and provides reusable test suites (`ImplantConformanceTestSuite`) that verify plugins against host contract requirements.
+- **Autonomous Implants & Transports (`plugins/implants/`, `plugins/transports/`)**: Self-contained packages implementing `IImplantExtension` and `ITransportExtension`, bundled with dedicated launchers, libraries, on-demand modules, wire protocol layers, and colocated test suites.
+- **Public Testing SDK (`testing`)**: Lazily loaded via PEP 562 (`declusor.__init__`), supplying mock-free, deterministic doubles (`MemoryTransport`, `DummyTransport`, `DummyImplant`, `DummyTransportExtension`, `DummyView`, `DummyConnection`, etc.) and reusable conformance suites (`ImplantConformanceTestSuite`, `TransportConformanceTestSuite`).
 
-## Extensible Plugin Ecosystem
+## Extensible M × N Ecosystem (Implants × Transports)
 
-Declusor treats client transports as autonomous, independently versionable packages.
+Declusor decouples **what runs on the target** (**Implants**) from **how bytes travel over the wire** (**Transports**), enabling open M × N composition at runtime without modifying core code:
+
+```mermaid
+flowchart LR
+    App["core.Application"] --> IM["ImplantManager\n(declusor.implants)"]
+    App --> TM["TransportManager\n(declusor.transports)"]
+    IM --> Imp["IImplantExtension\ntarget_runtime = 'python' | 'posix_sh'"]
+    TM --> Tx["ITransportExtension\nsupported_target_runtimes"]
+    Imp <--> Compat{"check_session_compatibility()\nFail-Fast M x N Gate"}
+    Tx <--> Compat
+    Tx -- "render_client_connector()" --> Imp
+    Tx -- "create_runtime() -> ITransportListener" --> Wire["ITransport Channel"]
+    Wire --> Conn["IImplantRuntime.create_connection(transport)"]
+```
+
+- **Capability Negotiation**: Every implant declares its `target_runtime` (`"python"`, `"posix_sh"`, etc.) and every transport declares `supported_target_runtimes`. Before binding any socket, `core.check_session_compatibility()` verifies compatibility and fails fast on mismatched pairs (e.g. `shell_socket` + `hmac`).
+- **Client Connector Injection**: The selected `ITransportExtension` renders target-side connector code via `render_client_connector(host, port, config, target_runtime)` and injects it into the implant's launcher/client template through `client_connector_injection`, keeping implants agnostic of concrete wire protocols (`tcp`, `xor`, `hmac`, or third-party transports).
+- **Two-Pass Contextual CLI (`DeclusorParser`)**: Pass 1 parses `--implant-dir`, `--transport-dir`, `-i/--implant`, and `-T/--transport` so both managers discover extensions and register extension-specific CLI options before Pass 2 evaluates full arguments or renders contextual `--help`.
 
 ### Autonomous Plugin Package Structure
 
@@ -190,30 +213,30 @@ Declusor decouples initial client payload delivery from persistent session estab
 
 ```mermaid
 flowchart TD
-    Start(["CLI Invocation: declusor &lt;host&gt; &lt;port&gt;"]) --> Discover["ImplantManager &amp; TransportManager: Dynamic Multi-Tier Discovery"]
-    Discover --> Barrier{"Contract Validation Barrier"}
-    Barrier -- Fails --> Reject["Raise PluginError & Exit"]
-    Barrier -- Passes --> InitListener["TcpListener: Bind & Listen on Socket"]
+    Start(["CLI Invocation: declusor &lt;host&gt; &lt;port&gt; -i &lt;implant&gt; -T &lt;transport&gt;"]) --> Discover["ImplantManager &amp; TransportManager: 4-Tier Discovery"]
+    Discover --> Barrier{"Contract Validation &amp; M x N Compatibility"}
+    Barrier -- Fails --> Reject["Raise Domain Error &amp; Exit"]
+    Barrier -- Passes --> InitListener["ITransportRuntime: Bind &amp; Listen (ITransportListener)"]
 
     InitListener --> GenLauncher{"LauncherKind Check"}
-    GenLauncher -- "STAGED (Default)" --> Stage0["Generate Stage 0 Micro-Stager (~85 chars)"]
-    GenLauncher -- "STAGELESS" --> Stageless["Generate Monolithic Embedded Client"]
+    GenLauncher -- "STAGED (Default)" --> Stage0["Generate Stage 0 Micro-Stager (with injected connector)"]
+    GenLauncher -- "STAGELESS" --> Stageless["Generate Monolithic Embedded Client (with injected connector)"]
 
     Stage0 --> Delivery["Deliver Launcher (Terminal / Clipboard / File)"]
     Stageless --> Delivery
 
-    Delivery --> WaitConnect["TcpListener: Wait & Accept Incoming TCP Socket"]
-    TargetRemote["Remote Target: Execute Launcher"] -.->|TCP Connect| WaitConnect
+    Delivery --> WaitConnect["ITransportListener: Wait &amp; Accept Incoming Channel"]
+    TargetRemote["Remote Target: Execute Launcher"] -.->|Connect via Wire Protocol| WaitConnect
 
     WaitConnect --> CheckStaged{"Is Staged Mode?"}
-    CheckStaged -- Yes --> PushStage1["Transmit Stage 1 Client Script over same TCP Socket"]
-    PushStage1 --> EvalStage1["Target reads FD 3 & Evaluates Stage 1 In-Memory"]
+    CheckStaged -- Yes --> PushStage1["Transmit Stage 1 Client Script over same Channel"]
+    PushStage1 --> EvalStage1["Target Evaluates Stage 1 In-Memory"]
     EvalStage1 --> Handshake
-    CheckStaged -- No --> Handshake["Negotiate Session Handshake & Push Libraries"]
+    CheckStaged -- No --> Handshake["Negotiate Session Handshake &amp; Push Libraries"]
 
     Handshake --> AckCheck{"Target ACK Valid?"}
-    AckCheck -- No --> DropConn["Close Transport & Terminate"]
-    AckCheck -- Yes --> ReplInit["Initialize SessionContext & Start Interactive REPL"]
+    AckCheck -- No --> DropConn["Close Transport &amp; Terminate"]
+    AckCheck -- Yes --> ReplInit["Initialize SessionContext &amp; Start Interactive REPL"]
 
     subgraph REPLLoop ["Interactive Session Loop"]
         Prompt["Operator: Input Command"] --> RouteLookup["Router: Resolve Command Controller"]
@@ -221,7 +244,7 @@ flowchart TD
         ExecCmd --> StreamOutput["Stream Output Chunks to Presentation View"]
         StreamOutput --> CheckSignal{"Action Signal"}
         CheckSignal -- CONTINUE --> Prompt
-        CheckSignal -- TERMINATE --> CleanExit["Close Transport & Clean Exit"]
+        CheckSignal -- TERMINATE --> CleanExit["Close Transport &amp; Clean Exit"]
     end
 
     ReplInit --> REPLLoop
@@ -235,27 +258,28 @@ sequenceDiagram
     actor Operator
     participant Main as Composition Root (main/app)
     participant Core as Discovery & Parser (core)
-    participant Listener as Listener (transport.TcpListener)
-    participant Plugin as Client Implant (plugins/implants/)
+    participant Transport as Wire Transport (plugins/transports/)
+    participant Implant as Client Implant (plugins/implants/)
     participant View as Presentation REPL (presentation)
     participant Controller as Controller & Command
     participant Remote as Remote Client Agent
 
-    Operator->>Main: Launch CLI arguments
-    Main->>Core: Parse options & discover plugins
-    Core->>Plugin: Validate contract & load plugin
-    Core-->>Main: Configured client runtime
-    Main->>Listener: with listener: accept incoming transport
+    Operator->>Main: Launch CLI arguments (-i, -T)
+    Main->>Core: Two-pass parse & 4-tier discovery
+    Core->>Transport: Validate ITransportExtension & check M x N compatibility
+    Core->>Implant: Validate IImplantExtension & inject client connector
+    Core-->>Main: Configured implant & transport runtimes
+    Main->>Transport: with listener: accept incoming channel
     Operator->>Remote: Deliver & execute Stage 0 launcher
-    Remote->>Listener: Connect TCP socket (Stage 0)
-    Listener-->>Main: Return ITransport (SocketTransport)
+    Remote->>Transport: Connect over wire protocol (TCP / XOR / HMAC)
+    Transport-->>Main: Return ITransport channel
     opt Staged Mode (Default)
-        Main->>Remote: Stream Stage 1 client script over open socket
-        Remote->>Remote: Evaluate Stage 1 in-memory (reusing open socket)
+        Main->>Remote: Stream Stage 1 client script over open channel
+        Remote->>Remote: Evaluate Stage 1 in-memory (reusing open channel)
     end
-    Main->>Plugin: runtime.create_connection(transport)
-    Plugin->>Remote: Initialize session & negotiate libraries (via transport)
-    Remote-->>Plugin: Acknowledge handshake (ACK sentinel)
+    Main->>Implant: runtime.create_connection(transport)
+    Implant->>Remote: Initialize session & negotiate libraries (via transport)
+    Remote-->>Implant: Acknowledge handshake (ACK sentinel)
     Main->>View: Start interactive REPL with SessionContext
 
     loop Interactive Session
@@ -270,16 +294,16 @@ sequenceDiagram
     end
 
     View-->>Main: Exit requested or connection closed
-    Main->>Plugin: Close transport connection
+    Main->>Implant: Close transport connection
     Main-->>Operator: Exit process with status code
 ```
 
 ## Architecture Quality & Safety Invariants
 
-1. **Configured Strict Type Checking**: The codebase (core framework, native plugins, and test suites) is checked with the project's Mypy strict profile as part of `make check`. Explicit `Any`-related exceptions are recorded in `pyproject.toml`.
-2. **Mock-Free Testing**: Internal and external tests use typed test doubles and conformance suites, preventing test fragility caused by mock drift.
+1. **Configured Strict Type Checking**: The codebase (core framework, native implants, transports, and test suites) is checked with the project's Mypy strict profile as part of `make check`. Explicit `Any`-related exceptions are recorded in `pyproject.toml`.
+2. **Mock-Free Testing**: Internal and external tests use typed test doubles and conformance suites (`ImplantConformanceTestSuite`, `TransportConformanceTestSuite`), preventing test fragility caused by mock drift.
 3. **Class-Based Test Suite Grouping**: All unit, integration, and e2e test files group test cases into intention-revealing test classes (`class Test<Component><Aspect>:`). Loose top-level test functions are strictly forbidden.
-4. **Memory-Isolated Test Execution**: Automated testing executes across partitioned, memory-isolated processes (`make test TARGET=declusor` and `make test TARGET=plugins`), eliminating memory accumulation and container OOM risks.
+4. **Memory-Isolated Test Execution**: Automated testing executes across partitioned, memory-isolated processes (`make test TARGET=declusor`, `make test TARGET=implants`, and `make test TARGET=transports`), eliminating memory accumulation and container OOM risks.
 5. **Dual-Channel Stream Isolation**: Complete physical separation of raw binary payloads (`sys.stdout.buffer`) from formatted console output (`sys.stdout`).
 6. **Fail-Fast Validation**: Inputs, file paths, and plugin descriptors are validated at system boundaries before entering core execution paths.
 7. **Sandboxed File Operations**: All filesystem interactions enforce path-traversal safeguards and extension constraints.

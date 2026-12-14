@@ -61,8 +61,8 @@ The wire protocol uses chunked TLV frames over TCP. See [PROTOCOL.md](PROTOCOL.m
 Run the plugin checks from the repository root:
 
 ```bash
-make check TARGET=plugins PLUGIN=py_socket
-make check TARGET=plugin-assets PLUGIN=py_socket
+make check TARGET=implants IMPLANT=py_socket
+make check TARGET=implant-assets IMPLANT=py_socket
 ```
 
 The asset check validates Python asset syntax without applying the host plugin's type-checking rules.

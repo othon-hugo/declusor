@@ -84,18 +84,34 @@ declusor 127.0.0.1 4444
 # Select the cross-platform Python client
 declusor 127.0.0.1 4444 --implant py_socket
 
-# Load external custom plugins from an operator directory
-declusor 127.0.0.1 4444 --implant-dir ~/custom_plugins --implant my_agent
+# Load external custom implants or transports from operator directories
+declusor 127.0.0.1 4444 --implant-dir ~/custom_implants --implant my_agent --transport-dir ~/custom_transports --transport my_wire
+
+# Compose any compatible implant and transport (M x N)
+declusor 127.0.0.1 4444 -i py_socket -T hmac --transport-key mysecret
+
+# Inspect contextual options for the selected implant and transport
+declusor -i py_socket -T hmac --help
 ```
 
 On startup, Declusor initializes the listener and **prints the exact one-liner launcher command** to run on your target.
 
-### 2. Built-in Client Transports
+### 2. Built-in Implants & Transports
 
-| Client Plugin     | Flag              | Target OS             | Execution Mechanism                                                                                   |
+#### Implants (`-i` / `--implant`)
+
+| Implant           | Flag              | Target OS             | Execution Mechanism                                                                                   |
 | :---------------- | :---------------- | :-------------------- | :---------------------------------------------------------------------------------------------------- |
-| **Shell Socket**  | `-p shell_socket` | Linux / POSIX         | Native `/dev/tcp` file descriptor; ~85-char micro-stager that bootstraps Stage 1 over the same socket |
-| **Python Socket** | `-p py_socket`    | Linux, macOS, Windows | In-memory `exec()` with persistent session scope & compact ~135-char single-socket bootstrap loader   |
+| **Shell Socket**  | `-i shell_socket` | Linux / POSIX         | Native `/dev/tcp` file descriptor; ~85-char micro-stager that bootstraps Stage 1 over the same socket |
+| **Python Socket** | `-i py_socket`    | Linux, macOS, Windows | In-memory `exec()` with persistent session scope & compact ~135-char single-socket bootstrap loader   |
+
+#### Transports (`-T` / `--transport`)
+
+| Transport    | Flag      | Target Runtimes      | Wire Behavior                                                                          |
+| :----------- | :-------- | :------------------- | :------------------------------------------------------------------------------------- |
+| **TCP**      | `-T tcp`  | `python`, `posix_sh` | Plain bidirectional TCP byte stream (default)                                          |
+| **XOR**      | `-T xor`  | `python`             | Repeating-key symmetric XOR stream obfuscation (`--transport-key`)                     |
+| **HMAC**     | `-T hmac` | `python`             | Mutual HMAC-SHA256 authenticated and length-framed stream over TCP (`--transport-key`) |
 
 ### 3. Launcher Delivery Options
 
@@ -103,19 +119,19 @@ Declusor features an extensible **single-socket stager micro-framework**. Operat
 
 ```bash
 # Print staged one-liner to terminal (default)
-declusor 127.0.0.1 4444 -p shell_socket
+declusor 127.0.0.1 4444 -i shell_socket
 
 # Copy launcher directly to system clipboard (clean terminal output; uses OSC 52 + OS clipboard)
-declusor 127.0.0.1 4444 -p shell_socket -O clipboard
+declusor 127.0.0.1 4444 -i shell_socket -O clipboard
 
 # Monolithic stageless client (embeds full payload without second-stage staging)
-declusor 127.0.0.1 4444 -p shell_socket -K stageless
+declusor 127.0.0.1 4444 -i shell_socket -K stageless
 
 # Suppress launcher output (silent mode for headless automation and CI/CD)
-declusor 127.0.0.1 4444 -p shell_socket -O silent
+declusor 127.0.0.1 4444 -i shell_socket -O silent
 
 # Write launcher directly to an output file
-declusor 127.0.0.1 4444 -p py_socket -O file:/tmp/stager.py
+declusor 127.0.0.1 4444 -i py_socket -O file:/tmp/stager.py
 ```
 
 ### 4. Interact with the Session
@@ -207,14 +223,14 @@ curl -s -X POST https://target.example/api/diagnostics/ping \
 - **Directory-Isolated Modular Payloads (`load`)**: Stages and executes modular post-exploitation tasks directly from local module directories with strict argument boundaries.
 - **Direct Interactive Shell Pass-Through (`shell`)**: Transitions from structured framed dispatch to an unconstrained, interactive shell session whenever raw terminal access is required.
 
-### Extensible Transports & Autonomous Plugins
+### Extensible M × N Ecosystem (Implants × Transports)
 
-- **Decoupled Transport Abstraction (`ITransport`)**: Separates low-level byte streaming from session protocols. Native support for physical TCP sockets (`SocketTransport`, `TcpListener`), in-memory streams (`MemoryTransport`), and composable stream cipher decorators (`XorTransport`).
-- **Stream Fragmentation Immunity**: Egress and ingress cursors are tracked independently across stream decorators, guaranteeing that arbitrary TCP packet segmentation never desynchronizes obfuscated or encrypted channels.
-- **Three-Tier Dynamic Plugin Discovery**: Discovers transport plugins across repository built-ins, installed distribution packages (PEP 621 entry points), and drop-in operator directories (`--implant-dir`).
-- **Decoupled Transport Protocols & Agents**: Bundles native Linux `/dev/tcp` (`shell_socket`) and in-memory Python (`py_socket`) clients with zero hardcoded dependencies on the core orchestration engine.
-- **Contract-First Interface Isolation**: Enforces strict domain contracts (`IImplantExtension`, `IImplantRuntime`, `IConnection`, `ITransport`) with isolated asset overlays for launchers, initialization libraries, and payloads.
-- **Deterministic Conformance Test Suite**: Equips plugin authors with `ImplantConformanceTestSuite` and typed test doubles (`MemoryTransport`, `DummyTransport`) to verify full contract compliance in milliseconds without brittle mocks or network port binding.
+- **Decoupled Transport Abstraction (`ITransport` & `ITransportExtension`)**: Separates wire protocols from implant runtimes. Built-in TCP primitives (`SocketTransport`, `TcpListener`) live in `declusor.transport`, while concrete wire protocols (`tcp`, `xor`, `hmac`) ship as autonomous packages under `plugins/transports/` and compose dynamically with any compatible implant.
+- **Stream Fragmentation Immunity**: Egress and ingress cursors are tracked independently across stream layers, guaranteeing that arbitrary TCP packet segmentation never desynchronizes obfuscated or authenticated channels.
+- **Four-Tier Dynamic Extension Discovery**: Discovers implants and transports across workspace built-ins (`plugins/implants/`, `plugins/transports/`), installed distribution packages (`declusor.implants` and `declusor.transports` entry points), user drop-in directories (`~/.declusor/implants/`, `~/.declusor/transports/`), and explicit CLI directories (`--implant-dir`, `--transport-dir`).
+- **Capability-Based M × N Composition**: Implants declare their `target_runtime` (`python`, `posix_sh`), while transports declare `supported_target_runtimes` and render target-side connector code via `render_client_connector`, failing fast on incompatible combinations.
+- **Contract-First Interface Isolation**: Enforces strict domain contracts (`IImplantExtension`, `ITransportExtension`, `IConnection`, `ITransport`) with isolated asset overlays for launchers, initialization libraries, and payloads.
+- **Deterministic Conformance Test Suite**: Equips extension authors with `ImplantConformanceTestSuite`, `TransportConformanceTestSuite`, and typed test doubles (`MemoryTransport`, `DummyTransport`, `DummyImplant`, `DummyTransportExtension`) lazily loaded from `declusor.testing` (PEP 562) so production installs stay free of `pytest`.
 
 ## Getting Started
 
@@ -234,7 +250,8 @@ Clone the repository, create its virtual environment, and install the CLI and bu
 git clone https://github.com/othonhugo/declusor.git
 cd declusor
 uv sync --no-default-groups
-make install TARGET=plugins
+make install TARGET=implants
+make install TARGET=transports
 .venv/bin/declusor 127.0.0.1 4444
 ```
 
@@ -247,9 +264,10 @@ cd declusor
 # Create and activate an isolated environment
 python3 -m venv .venv && source .venv/bin/activate
 
-# Install the CLI from the checkout and link its built-in plugins
+# Install the CLI from the checkout and link its built-in implants and transports
 python -m pip install -e .
-make install TARGET=plugins
+make install TARGET=implants
+make install TARGET=transports
 
 # Start the CLI
 declusor 127.0.0.1 4444
@@ -294,13 +312,13 @@ Declusor adheres to strict **Clean Architecture** and **Dependency Inversion** p
 - **Single-Socket Stager Bootstrap**: Stage 0 micro-stagers reuse the established TCP connection to stream and execute Stage 1 payloads in-memory, avoiding secondary network drops or reconnect delays.
 - **Explicit Fail-Fast Dependency Injection**: `Application` and `create_terminal_application` require explicit dependencies (`transport_listener`, `launcher_renderer`, `router`, `view`, `input_source`, `session_runner`), with defaults composed solely at the `main` composition root.
 - **Dual-Channel Stream Isolation**: Physical separation of raw binary payloads (`sys.stdout.buffer`) from formatted console output (`sys.stdout`) guarantees zero stream corruption or terminal bleeding.
-- **Selectable Transport Layers**: The transport layer (`declusor.transport`) isolates physical network mechanics behind `ITransport` and `ITransportListener`, supporting user-selected transport layers (`tcp`, `xor`, `hmac`) via `wrap_transport` without touching session logic.
+- **Open M × N Wire Transports**: Concrete wire protocols (`tcp`, `xor`, `hmac`, or third-party packages) implement `ITransportExtension` outside `src/declusor/`, keeping core, app, and main completely decoupled from concrete transports while injecting target-side connectors into compatible implants.
 - **Fail-Fast Invariants**: Immutable Command DTOs validate parameters at the boundary, preventing invalid operations from propagating into transports.
 - **Deterministic Flow Control**: Controllers return explicit lifecycle signals (`CONTINUE`, `TERMINATE`) rather than relying on control-flow exceptions.
 - **Deterministic Test Boundaries**: Component tests use in-memory doubles; focused socket-adapter and native-client workflows use loopback connections with deterministic teardown.
-- **Memory-Isolated Verification**: Unit, application E2E, and plugin suites run in isolated processes via `make test TARGET=declusor` and `make test TARGET=plugins`, under the configured Mypy strict profile.
+- **Memory-Isolated Verification**: Unit, application E2E, implant, and transport suites run in isolated processes via `make test TARGET=declusor`, `make test TARGET=implants`, and `make test TARGET=transports`, under the configured Mypy strict profile.
 
-Read the complete architectural specification in [ARCHITECTURE.md](docs/ARCHITECTURE.md).
+For hands-on container training targets, see [Declusor Labs](labs/README.md). Read the complete architectural specification in [ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ## Contributing & Quality Gates
 

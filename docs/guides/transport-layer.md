@@ -107,20 +107,36 @@ Encapsulates the raw transport stream inside standard WebSocket binary frames pr
 - **Cons**:
   - **Framing Overhead**: Adds an initial HTTP handshake and a small per-frame header cost.
 
+## Extensible Transport Architecture (M × N)
+
+Every wire transport in Declusor is an autonomous extension implementing `contract.ITransportExtension` and registered under the `declusor.transports` entry point group. `core.TransportManager` discovers transports across four tiers:
+
+1. Built-in workspace packages (`plugins/transports/`).
+2. Installed Python Entry Points (`declusor.transports`).
+3. User drop-in directory (`~/.declusor/transports/`).
+4. Explicit CLI directories (`--transport-dir`).
+
+To enable open M × N composition with any compatible implant:
+
+- Each transport declares `supported_target_runtimes` (for example `frozenset({"python", "posix_sh"})` for `tcp`, or `frozenset({"python"})` for `xor` and `hmac`).
+- Before listening, `core.check_session_compatibility()` verifies that the selected implant's `target_runtime` is supported by the selected transport.
+- The transport renders target-side connector code via `render_client_connector(host, port, config, target_runtime)` so the implant injects the exact wire connector into its launcher/client script without coupling to concrete transport implementations.
+- For authenticated transports such as `hmac`, the listener side (`role="server"`) and target connector (`role="client"`) execute complementary mutual HMAC-SHA256 challenge-response roles over the accepted stream.
+
 ## Available Layers
 
 Operators can select any discovered transport at startup using the `-T` / `--transport` flag (and load custom transports via `--transport-dir`):
 
-| Transport               | CLI Flag       |      Status      | Description                                                                               |
-| :---------------------- | :------------- | :--------------: | :---------------------------------------------------------------------------------------- |
-| **`tcp`**               | `-T tcp`       |  **Available**   | Plain bidirectional TCP byte-stream transport (default).                                  |
-| **`xor`**               | `-T xor`       |  **Available**   | Repeating-key symmetric XOR stream obfuscation (`--transport-key`).                       |
-| **`hmac`**              | `-T hmac`      |  **Available**   | Mutual HMAC-SHA256 integrity and authentication (`--transport-key`).                      |
-| **`tls13`**             | `-T tls13`     |   **Upcoming**   | TLS 1.3 standard confidentiality, integrity, and authentication.                          |
-| **`noise_psk`**         | `-T noise_psk` |   **Upcoming**   | Mutual authentication and secure channel using Noise Protocol with pre-shared keys (PSK). |
-| **`chacha20_poly1305`** | `-T chacha20`  |   _Extensible_   | High-speed authenticated stream cipher (AEAD) ideal for embedded and non-AES-NI targets.  |
-| **`zlib`**              | `-T zlib`      |   _Extensible_   | Real-time stream compression to reduce bandwidth and speed up large transfers.            |
-| **`websocket`**         | `-T ws`        |   _Extensible_   | RFC 6455 WebSocket encapsulation for traversing HTTP proxies and Layer-7 firewalls.       |
+| Transport               | CLI Flag       | Target Runtimes      |      Status      | Description                                                                               |
+| :---------------------- | :------------- | :------------------- | :--------------: | :---------------------------------------------------------------------------------------- |
+| **`tcp`**               | `-T tcp`       | `python`, `posix_sh` |  **Available**   | Plain bidirectional TCP byte-stream transport (default).                                  |
+| **`xor`**               | `-T xor`       | `python`             |  **Available**   | Repeating-key symmetric XOR stream obfuscation (`--transport-key`).                       |
+| **`hmac`**              | `-T hmac`      | `python`             |  **Available**   | Mutual HMAC-SHA256 integrity and authentication (`--transport-key`).                      |
+| **`tls13`**             | `-T tls13`     | _Custom_             |   **Upcoming**   | TLS 1.3 standard confidentiality, integrity, and authentication.                          |
+| **`noise_psk`**         | `-T noise_psk` | _Custom_             |   **Upcoming**   | Mutual authentication and secure channel using Noise Protocol with pre-shared keys (PSK). |
+| **`chacha20_poly1305`** | `-T chacha20`  | _Custom_             |   _Extensible_   | High-speed authenticated stream cipher (AEAD) ideal for embedded and non-AES-NI targets.  |
+| **`zlib`**              | `-T zlib`      | _Custom_             |   _Extensible_   | Real-time stream compression to reduce bandwidth and speed up large transfers.            |
+| **`websocket`**         | `-T ws`        | _Custom_             |   _Extensible_   | RFC 6455 WebSocket encapsulation for traversing HTTP proxies and Layer-7 firewalls.       |
 
 ## Usage Examples
 

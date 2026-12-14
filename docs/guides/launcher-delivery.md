@@ -71,11 +71,11 @@ Controls where Declusor sends the generated launcher when starting up:
 
 ## Shell Wrapper (`-W` / `--launcher-wrapper`)
 
-By default, each plugin wraps its launcher in a sensible command for its runtime (such as `bash -c '...'` or `python3 -c '...'`). You can override how the command is invoked on the target using `-W` and the `$DECLUSOR_SCRIPT` placeholder:
+By default, each implant wraps its launcher in a sensible command for its runtime (such as `bash -c '...'` or `python3 -c '...'`). You can override how the command is invoked on the target using `-W` and the `$DECLUSOR_SCRIPT` placeholder. When `$DECLUSOR_SCRIPT` appears inside single quotes, `LauncherDelivery.wrapped_text` safely escapes embedded single quotes (`'"'"'`) so complex payloads (including injected transport connectors) never break shell quoting:
 
 ```bash
 # Wrap the payload inside a custom command execution template
-declusor 127.0.0.1 4444 -p py_socket -W "/usr/local/bin/python3 -c '$DECLUSOR_SCRIPT'"
+declusor 127.0.0.1 4444 -i py_socket -W "/usr/local/bin/python3 -c '$DECLUSOR_SCRIPT'"
 ```
 
 ## Usage Examples

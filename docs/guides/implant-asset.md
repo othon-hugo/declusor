@@ -1,6 +1,6 @@
-# Plugin Assets
+# Implant Assets
 
-**Plugin Assets** are target-side scripts, bootstrap stagers, runtime libraries, and operational modules bundled with each Declusor client plugin.
+**Implant Assets** are target-side scripts, bootstrap stagers, runtime libraries, and operational modules bundled with each Declusor client implant.
 
 ## The Problem It Solves
 
@@ -10,11 +10,11 @@ Traditional reverse shells treat remote targets as blunt interactive terminals, 
 - **Operator Noise & Leakage**: Unchecked command failures and syntax errors spray stderr back into operator terminals and system log files on the target.
 - **Monolithic Inflexibility**: Packing all capabilities into the initial reverse shell makes payloads huge, noisy, and difficult to deliver through size-constrained vectors.
 
-Declusor solves this by organizing target-side payloads into a structured asset hierarchy (`launchers/`, `libraries/`, and `modules/`) managed by each plugin's `IPluginProcessor` and `PluginFilesystem`.
+Declusor solves this by organizing target-side payloads into a structured asset hierarchy (`launchers/`, `libraries/`, and `modules/`) managed by each implant's `IImplantProcessor` (typically `core.AssetProcessor`) and `contract.ImplantFilesystem`.
 
 ## Asset Directory Layout
 
-Each plugin declares an `assets/` directory adhering to the standard structure:
+Each implant declares an `assets/` directory adhering to the standard structure:
 
 ```mermaid
 flowchart TD
@@ -24,9 +24,9 @@ flowchart TD
     Libraries["libraries/\nAnti-Corruption Layer (ACL) & Standard Library"]
     Modules["modules/\nOn-Demand Capabilities by Category"]
 
-    PluginAssets --> Launchers
-    PluginAssets --> Libraries
-    PluginAssets --> Modules
+    ImplantAssets --> Launchers
+    ImplantAssets --> Libraries
+    ImplantAssets --> Modules
 
     Launchers --> Stager["*_stager.* (Micro-Stager)"]
     Launchers --> Client["*_client.* (Full Framed Client)"]
@@ -100,43 +100,43 @@ Modules are domain-specific scripts organized into capability directories (`disc
 
 ## Discovery and Path Resolution
 
-Declusor resolves plugin assets at runtime through `declusor.contract.PluginFilesystem`:
+Declusor resolves implant assets at runtime through `declusor.contract.ImplantFilesystem`:
 
 ```python
-plugin_fs = PluginFilesystem.from_root(plugin_dir)
+implant_fs = ImplantFilesystem.from_root(implant_dir)
 
 # Access typed asset subdirectories
-launchers_dir = plugin_fs.launchers  # -> assets/launchers
-libraries_dir = plugin_fs.libraries  # -> assets/libraries
-modules_dir = plugin_fs.modules  # -> assets/modules
+launchers_dir = implant_fs.launchers  # -> assets/launchers
+libraries_dir = implant_fs.libraries  # -> assets/libraries
+modules_dir = implant_fs.modules  # -> assets/modules
 ```
 
-When running in CLI mode, the interactive REPL automatically binds tab completion to the active plugin's `assets/modules/` directory:
+When running in CLI mode, the interactive REPL automatically binds tab completion to the active implant's `assets/modules/` directory:
 
 - Typing `load <TAB>` presents the available categories and module scripts.
 - The path resolver automatically suppresses internal development artifacts (`__pycache__`, `.git`, `.venv`, `.pyc`).
 
 ## Customizing Assets (`--assets-dir`)
 
-Operators can override the active plugin's built-in asset directory using the `--assets-dir` CLI option:
+Operators can override the active implant's built-in asset directory using the `--assets-dir` CLI option:
 
 ```bash
 # Start listener with a custom assets tree
-declusor 127.0.0.1 4444 -p shell_socket --assets-dir /opt/custom-assets
+declusor 127.0.0.1 4444 -i shell_socket --assets-dir /opt/custom-assets
 ```
 
-When `--assets-dir` is provided, Declusor replaces the plugin's default asset root, allowing operators to deploy tailored standard libraries or proprietary module sets without modifying the core repository.
+When `--assets-dir` is provided, Declusor replaces the implant's default asset root, allowing operators to deploy tailored standard libraries or proprietary module sets without modifying the core repository.
 
 ## Asset Verification and Quality Control
 
-All plugin assets undergo automated linting and syntax validation as part of the project test lifecycle:
+All implant assets undergo automated linting and syntax validation as part of the project test lifecycle:
 
 ```bash
-# Validate scripts across all plugin assets
-make check TARGET=plugin-assets
+# Validate scripts across all implant assets
+make check TARGET=implant-assets
 
-# Check asset formatting and types
-make check TARGET=plugins
+# Check implant formatting, linting, types, and tests
+make check TARGET=implants
 ```
 
 - **Shell Assets (`shell_socket`)**: Validated against `shellcheck` with project-level `.shellcheckrc` configuration enforcing portable syntax and POSIX safety.
