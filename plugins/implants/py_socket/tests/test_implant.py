@@ -68,22 +68,30 @@ class TestPySocketImplantConfig:
 class TestPySocketImplantRuntime:
     """Verify PySocketImplant runtime creation and asset delivery."""
 
-    def test_build_runtime__renders_bundled_staged_launcher_with_injected_connector(self) -> None:
-        """Verify default bundled stager renders with injected client connector."""
+    def test_build_runtime__renders_bundled_staged_launcher_and_bootstraps_stage1_with_connector(self) -> None:
+        """Verify Stage-0 stager is a transport-agnostic one-liner and Stage 1 embeds the connector."""
 
         options = py_socket.PySocketImplant.extract_options({})
         cfg = py_socket.PySocketImplant.build_config("192.168.1.50", 5555, options)
-        connector = "def _connect():\n    return None"
+        connector = "def _connect(sock=None):\n    return sock"
         runtime = py_socket.PySocketImplant.build_runtime(cfg, client_connector=connector)
 
         delivery = runtime.launcher
         assert isinstance(delivery, contract.LauncherDelivery)
         assert delivery.kind == config.LauncherKind.STAGED
         assert delivery.wrapper_template == py_socket.PySocketRuntime.STAGED_WRAPPER_TEMPLATE
-        assert delivery.wrapped_text == f"python3 -c '{delivery.text}'"
-        assert "def _connect():" in delivery.text
+        assert "\n" not in delivery.text
+        assert "192.168.1.50" in delivery.text
+        assert "5555" in delivery.text
+        assert "def _connect" not in delivery.text
         assert "$DECLUSOR_TRANSPORT_CONNECTOR" not in delivery.text
-        assert "$DECLUSOR_MAX_TLV_FRAME_SIZE" not in delivery.text
+
+        raw_transport = testing.DummyTransport(peer_address="192.168.1.50:5555")
+        runtime.bootstrap_stage1(raw_transport)
+        assert len(raw_transport.written_bytes) > 4
+        stage1_source = raw_transport.written_bytes[4:].decode("utf-8")
+        assert "def _connect(sock=None):" in stage1_source
+        assert "$DECLUSOR_TRANSPORT_CONNECTOR" not in stage1_source
 
     def test_build_runtime__renders_bundled_stageless_launcher__substitutes_connection_parameters(self) -> None:
         """Verify stageless launcher renders with hex-encoded payload and injected connector."""

@@ -26,6 +26,7 @@ class TestShellSocketIntegration:
 
         try:
             raw_transport = listener.accept(timeout=5.0)
+            runtime.bootstrap_stage1(raw_transport)
 
             connection = runtime.create_connection(raw_transport)
             state: contract.ConnectionState = connection.state
@@ -80,6 +81,7 @@ class TestShellSocketIntegration:
 
         try:
             raw_transport = listener.accept(timeout=5.0)
+            runtime.bootstrap_stage1(raw_transport)
             connection = runtime.create_connection(raw_transport)
             connection.handshake()
 
@@ -126,6 +128,7 @@ class TestShellSocketIntegration:
 
         try:
             raw_transport = listener.accept(timeout=5.0)
+            runtime.bootstrap_stage1(raw_transport)
             connection = runtime.create_connection(raw_transport)
             connection.handshake()
 

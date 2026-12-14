@@ -20,7 +20,7 @@ class TestTcpTransportExtension:
         runtime = TcpTransportExtension.build_runtime(cfg)
 
         py_connector = runtime.render_client_connector(config.TargetRuntime.PYTHON.value)
-        assert "def _connect():" in py_connector
+        assert "def _connect(sock=None):" in py_connector
         assert "127.0.0.1" in py_connector
         assert "4444" in py_connector
         assert "'" not in py_connector

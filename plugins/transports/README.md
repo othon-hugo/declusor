@@ -17,6 +17,12 @@ my_transport = "declusor_transport_my:MyTransportExtension"
 | `xor`     | `declusor-transport-xor`  | `python`                  | Repeating-key symmetric XOR stream obfuscation over TCP          |
 | `hmac`    | `declusor-transport-hmac` | `python`                  | Mutual HMAC-SHA256 authenticated and framed transport over TCP   |
 
+## Connector Templates Convention
+
+Target-side connector templates must never be hardcoded as multi-line string literals inside `transport.py`. Each transport package places its templates under `src/<pkg>/templates/*.tmpl` (e.g. `python_connector.py.tmpl`, `posix_sh_connector.sh.tmpl`) and loads them at runtime via `importlib.resources.files(__package__)`, ensuring `uv_build` embeds them into published wheels without triggering Ruff/Mypy false positives.
+
+Python connectors must define `def _connect(sock=None):` so Stage 1 clients can wrap an already-connected socket handed off by a transport-agnostic Stage 0 stager (or dial a fresh TCP socket in stageless mode).
+
 ## Discovery Tiers
 
 `core.TransportManager` discovers transports in increasing order of precedence:

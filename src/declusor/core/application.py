@@ -211,6 +211,7 @@ class Application:
         active_transport = incoming_transport
 
         try:
+            implant_runtime.bootstrap_stage1(incoming_transport)
             active_transport = transport_runtime.wrap_transport(incoming_transport)
             active_transport.establish()
             connection = implant_runtime.create_connection(active_transport)

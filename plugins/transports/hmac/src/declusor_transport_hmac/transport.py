@@ -1,92 +1,25 @@
 """HMAC-SHA256 transport extension, runtime, and target-side initiator client connector."""
 
+import functools
+import importlib.resources
 import json
 from collections.abc import Mapping
+from pathlib import Path
 
 from declusor import config, contract, transport
 
 from .layer import HmacRole, HmacTransport
 
-_PYTHON_CONNECTOR_TEMPLATE = """import hashlib
-import hmac
-import os
-import socket
-import struct
-_HMAC_MAX = {max_frame_size}
-def _re(s, n):
-    b = bytearray()
-    while len(b) < n:
-        c = s.recv(n - len(b))
-        if not c:
-            return None
-        b.extend(c)
-    return bytes(b)
-class _HmacChannel:
-    _FH = struct.Struct(">8sQI")
-    def __init__(self, s, k):
-        if not k:
-            raise ValueError("HMAC key cannot be empty")
-        self._s = s
-        self._k = k
-        self._sc = 0
-        self._rc = 0
-        self._buf = bytearray()
-    def _t(self, lbl, *ps):
-        h = hmac.new(self._k, digestmod=hashlib.sha256)
-        h.update(lbl)
-        for p in ps:
-            h.update(p)
-        return h.digest()
-    def establish(self):
-        in_ = os.urandom(32)
-        self._s.sendall(b"DECLHMAC1I" + in_)
-        rs = _re(self._s, 74)
-        if not rs or rs[:10] != b"DECLHMAC1R":
-            raise ValueError("Invalid HMAC responder")
-        rn = rs[10:42]
-        tr = in_ + rn
-        if not hmac.compare_digest(rs[42:], self._t(b"response", tr)):
-            raise ValueError("HMAC responder auth failed")
-        self._s.sendall(b"DECLHMAC1P" + self._t(b"proof", tr))
-        ak = _re(self._s, 42)
-        if ak != b"DECLHMAC1A" + self._t(b"ack", tr):
-            raise ValueError("Invalid HMAC ack")
-    def read_exact(self, n):
-        while len(self._buf) < n:
-            hd = _re(self._s, 20)
-            if hd is None:
-                return None
-            mg, ct, ln = self._FH.unpack(hd)
-            if mg != b"DHMACFR1" or ct != self._rc or ln > _HMAC_MAX:
-                raise ValueError("Invalid HMAC frame")
-            pl = _re(self._s, ln)
-            tg = _re(self._s, 32)
-            if pl is None or tg is None or not hmac.compare_digest(tg, self._t(b"responder-frame", hd, pl)):
-                raise ValueError("HMAC auth failed")
-            self._rc += 1
-            self._buf.extend(pl)
-        out = bytes(self._buf[:n])
-        del self._buf[:n]
-        return out
-    def write(self, d):
-        if d:
-            if len(d) > _HMAC_MAX:
-                raise ValueError("HMAC frame exceeds max size")
-            hd = self._FH.pack(b"DHMACFR1", self._sc, len(d))
-            self._s.sendall(hd + d + self._t(b"initiator-frame", hd, d))
-            self._sc += 1
-    def close(self):
-        self._s.close()
-def _connect():
-    s = socket.create_connection(({host}, {port}))
-    c = _HmacChannel(s, bytes.fromhex("{key_hex}"))
-    try:
-        c.establish()
-    except BaseException:
-        c.close()
-        raise
-    return c
-"""
+
+@functools.cache
+def _load_template(filename: str) -> str:
+    """Load an embedded connector template from this package's ``templates/`` directory."""
+
+    template_path = Path(__file__).resolve().parent / "templates" / filename
+    if template_path.is_file():
+        return template_path.read_text(encoding="utf-8")
+
+    return importlib.resources.files("declusor_transport_hmac").joinpath("templates", filename).read_text(encoding="utf-8")
 
 
 class HmacTransportConfig(contract.ParsedArguments, total=False):
@@ -136,12 +69,16 @@ class HmacTransportRuntime(contract.ITransportRuntime):
         """Render the target-side HMAC initiator client connector for ``target_runtime``."""
 
         if target_runtime == config.TargetRuntime.PYTHON.value:
-            return _PYTHON_CONNECTOR_TEMPLATE.format(
-                host=json.dumps(self._config.host),
-                port=int(self._config.port),
-                key_hex=self._key.hex(),
-                max_frame_size=config.MAX_TLV_FRAME_SIZE,
-            ).strip()
+            return (
+                _load_template("python_connector.py.tmpl")
+                .format(
+                    host=json.dumps(self._config.host),
+                    port=int(self._config.port),
+                    key_hex=self._key.hex(),
+                    max_frame_size=config.MAX_TLV_FRAME_SIZE,
+                )
+                .strip()
+            )
 
         raise config.TransportError(
             f"Transport 'hmac' does not support target runtime {target_runtime!r}.",

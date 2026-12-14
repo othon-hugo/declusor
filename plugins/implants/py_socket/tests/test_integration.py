@@ -52,6 +52,7 @@ class TestPySocketIntegration:
 
         try:
             raw_transport = listener.accept(timeout=5.0)
+            runtime.bootstrap_stage1(raw_transport)
 
             connection = runtime.create_connection(raw_transport)
             state: contract.ConnectionState = connection.state
@@ -103,6 +104,7 @@ class TestPySocketIntegration:
 
         try:
             raw_transport = listener.accept(timeout=5.0)
+            runtime.bootstrap_stage1(raw_transport)
             connection = runtime.create_connection(raw_transport)
             connection.handshake()
 
@@ -137,6 +139,7 @@ class TestPySocketIntegration:
 
         try:
             raw_transport = listener.accept(timeout=5.0)
+            runtime.bootstrap_stage1(raw_transport)
             connection = runtime.create_connection(raw_transport)
             connection.handshake()
 
@@ -176,6 +179,7 @@ class TestPySocketIntegration:
 
         try:
             raw_transport = listener.accept(timeout=5.0)
+            runtime.bootstrap_stage1(raw_transport)
             connection = runtime.create_connection(raw_transport)
             connection.handshake()
 
@@ -218,6 +222,7 @@ class TestPySocketIntegration:
 
         try:
             raw_transport = listener.accept(timeout=5.0)
+            runtime.bootstrap_stage1(raw_transport)
             connection = runtime.create_connection(raw_transport)
             assert isinstance(connection, py_socket.PySocketConnection)
             connection.handshake()
@@ -252,6 +257,7 @@ class TestPySocketIntegration:
 
         try:
             raw_transport = listener.accept(timeout=5.0)
+            runtime.bootstrap_stage1(raw_transport)
             connection = runtime.create_connection(raw_transport)
             connection.handshake()
 
@@ -286,6 +292,7 @@ class TestPySocketIntegration:
 
         try:
             raw_transport = listener.accept(timeout=5.0)
+            runtime.bootstrap_stage1(raw_transport)
             connection = runtime.create_connection(raw_transport)
             assert isinstance(connection, py_socket.PySocketConnection)
             connection.handshake()
@@ -316,6 +323,7 @@ class TestPySocketIntegration:
 
         try:
             raw_transport = listener.accept(timeout=5.0)
+            runtime.bootstrap_stage1(raw_transport)
             connection = runtime.create_connection(raw_transport)
             assert isinstance(connection, py_socket.PySocketConnection)
             connection.handshake()
@@ -346,6 +354,7 @@ class TestPySocketIntegration:
 
         try:
             raw_transport = listener.accept(timeout=5.0)
+            runtime.bootstrap_stage1(raw_transport)
             connection = runtime.create_connection(raw_transport)
             assert isinstance(connection, py_socket.PySocketConnection)
             connection.handshake()
@@ -377,6 +386,7 @@ class TestPySocketIntegration:
 
         try:
             raw_transport = listener.accept(timeout=5.0)
+            runtime.bootstrap_stage1(raw_transport)
             connection = runtime.create_connection(raw_transport)
             assert isinstance(connection, py_socket.PySocketConnection)
             connection.handshake()
@@ -412,6 +422,7 @@ class TestPySocketIntegration:
 
         try:
             raw_transport = listener.accept(timeout=5.0)
+            runtime.bootstrap_stage1(raw_transport)
             connection = runtime.create_connection(raw_transport)
             assert isinstance(connection, py_socket.PySocketConnection)
             connection.handshake()
@@ -444,6 +455,7 @@ class TestPySocketIntegration:
 
         try:
             raw_transport = listener.accept(timeout=5.0)
+            runtime.bootstrap_stage1(raw_transport)
             connection = runtime.create_connection(raw_transport)
             assert isinstance(connection, py_socket.PySocketConnection)
             connection.handshake()
@@ -498,6 +510,7 @@ class TestPySocketIntegration:
 
         try:
             raw_transport = listener.accept(timeout=5.0)
+            i_runtime.bootstrap_stage1(raw_transport)
             active_transport = t_runtime.wrap_transport(raw_transport)
             active_transport.establish()
 

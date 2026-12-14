@@ -1,48 +1,25 @@
 """XOR transport extension, runtime, and target-side client connector."""
 
+import functools
+import importlib.resources
 import json
 from collections.abc import Mapping
+from pathlib import Path
 
 from declusor import config, contract, transport
 
 from .layer import XorTransport
 
-_PYTHON_CONNECTOR_TEMPLATE = """import socket
-def _re(s, n):
-    b = bytearray()
-    while len(b) < n:
-        c = s.recv(n - len(b))
-        if not c:
-            return None
-        b.extend(c)
-    return bytes(b)
-class _XorChannel:
-    def __init__(self, s, k):
-        if not k:
-            raise ValueError("XOR key cannot be empty")
-        self._s = s
-        self._k = k
-        self._r = 0
-        self._w = 0
-    def _x(self, d, o):
-        kl = len(self._k)
-        return bytes(b ^ self._k[(o + i) % kl] for i, b in enumerate(d))
-    def read_exact(self, n):
-        d = _re(self._s, n)
-        if d is None:
-            return None
-        out = self._x(d, self._r)
-        self._r = (self._r + len(d)) % len(self._k)
-        return out
-    def write(self, d):
-        if d:
-            self._s.sendall(self._x(d, self._w))
-            self._w = (self._w + len(d)) % len(self._k)
-    def close(self):
-        self._s.close()
-def _connect():
-    return _XorChannel(socket.create_connection(({host}, {port})), bytes.fromhex("{key_hex}"))
-"""
+
+@functools.cache
+def _load_template(filename: str) -> str:
+    """Load an embedded connector template from this package's ``templates/`` directory."""
+
+    template_path = Path(__file__).resolve().parent / "templates" / filename
+    if template_path.is_file():
+        return template_path.read_text(encoding="utf-8")
+
+    return importlib.resources.files("declusor_transport_xor").joinpath("templates", filename).read_text(encoding="utf-8")
 
 
 class XorTransportConfig(contract.ParsedArguments, total=False):
@@ -85,11 +62,15 @@ class XorTransportRuntime(contract.ITransportRuntime):
         """Render the target-side XOR client connector for ``target_runtime``."""
 
         if target_runtime == config.TargetRuntime.PYTHON.value:
-            return _PYTHON_CONNECTOR_TEMPLATE.format(
-                host=json.dumps(self._config.host),
-                port=int(self._config.port),
-                key_hex=self._key.hex(),
-            ).strip()
+            return (
+                _load_template("python_connector.py.tmpl")
+                .format(
+                    host=json.dumps(self._config.host),
+                    port=int(self._config.port),
+                    key_hex=self._key.hex(),
+                )
+                .strip()
+            )
 
         raise config.TransportError(
             f"Transport 'xor' does not support target runtime {target_runtime!r}.",

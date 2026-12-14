@@ -1,32 +1,23 @@
 """Plain TCP transport extension, runtime, and target-side client connectors."""
 
+import functools
+import importlib.resources
 import json
 from collections.abc import Mapping
+from pathlib import Path
 
 from declusor import config, contract, transport
 
-_PYTHON_CONNECTOR_TEMPLATE = """import socket
-def _re(s, n):
-    b = bytearray()
-    while len(b) < n:
-        c = s.recv(n - len(b))
-        if not c:
-            return None
-        b.extend(c)
-    return bytes(b)
-class _TcpChannel:
-    def __init__(self, s):
-        self._s = s
-    def read_exact(self, n):
-        return _re(self._s, n)
-    def write(self, d):
-        if d:
-            self._s.sendall(d)
-    def close(self):
-        self._s.close()
-def _connect():
-    return _TcpChannel(socket.create_connection(({host}, {port})))
-"""
+
+@functools.cache
+def _load_template(filename: str) -> str:
+    """Load an embedded connector template from this package's ``templates/`` directory."""
+
+    template_path = Path(__file__).resolve().parent / "templates" / filename
+    if template_path.is_file():
+        return template_path.read_text(encoding="utf-8")
+
+    return importlib.resources.files("declusor_transport_tcp").joinpath("templates", filename).read_text(encoding="utf-8")
 
 
 class TcpTransportConfig(contract.ParsedArguments, total=False):
@@ -58,13 +49,24 @@ class TcpTransportRuntime(contract.ITransportRuntime):
         """Render the target-side plain TCP client connector for ``target_runtime``."""
 
         if target_runtime == config.TargetRuntime.PYTHON.value:
-            return _PYTHON_CONNECTOR_TEMPLATE.format(
-                host=json.dumps(self._config.host),
-                port=int(self._config.port),
-            ).strip()
+            return (
+                _load_template("python_connector.py.tmpl")
+                .format(
+                    host=json.dumps(self._config.host),
+                    port=int(self._config.port),
+                )
+                .strip()
+            )
 
         if target_runtime == config.TargetRuntime.POSIX_SH.value:
-            return f'exec 3<>"/dev/tcp/{self._config.host}/{int(self._config.port)}" || exit 1'
+            return (
+                _load_template("posix_sh_connector.sh.tmpl")
+                .format(
+                    host=self._config.host,
+                    port=int(self._config.port),
+                )
+                .strip()
+            )
 
         raise config.TransportError(
             f"Transport 'tcp' does not support target runtime {target_runtime!r}.",

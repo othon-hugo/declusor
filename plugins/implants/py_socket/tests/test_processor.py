@@ -305,7 +305,8 @@ class TestPySocketProcessor:
             client_connector=connector,
         ).decode("utf-8")
         assert "'" not in staged
-        assert "def _connect():" in staged
+        assert "\n" not in staged
+        assert "def _connect" not in staged
         assert "$DECLUSOR_" not in staged
 
         stageless = bytes.fromhex(

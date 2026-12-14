@@ -403,10 +403,16 @@ plugins/transports/<transport_name>/
 │   └── declusor_transport_<name>/
 │       ├── __init__.py                  # Exports: __all__ = ["<TransportExtensionClass>"]
 │       ├── transport.py                 # Implements ITransportExtension & ITransportRuntime
-│       └── layer.py                     # Optional ITransportLayer stream framing/obfuscation/auth
+│       ├── layer.py                     # Optional ITransportLayer stream framing/obfuscation/auth
+│       └── templates/                   # Embedded target-side connector templates (*.tmpl)
+│           ├── python_connector.py.tmpl # Must define _connect(sock=None)
+│           └── posix_sh_connector.sh.tmpl
 └── tests/
     └── test_conformance.py              # Inherits from testing.TransportConformanceTestSuite
 ```
+
+> [!IMPORTANT]
+> Never hardcode multi-line connector templates as inline string literals in `transport.py`. Store them under `src/declusor_transport_<name>/templates/*.tmpl` and load them via `importlib.resources.files(__package__)` so they are cleanly embedded in built wheels without linter/type-checker false positives.
 
 Register the transport in `plugins/transports/<transport_name>/pyproject.toml`:
 

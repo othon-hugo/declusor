@@ -90,7 +90,7 @@ def main() -> None:
     if existing_chan is not None:
         chan = existing_chan
     else:
-        chan = _connect()
+        chan = _connect(globals().get("_sock"))
 
     try:
         SESSION_SCOPE["_send_frame"] = lambda ch, data: _send_frame(chan, ch, data)
@@ -136,5 +136,5 @@ def main() -> None:
         chan.close()
 
 
-if __name__ == "__main__" or "_chan" in globals():
+if __name__ == "__main__" or "_chan" in globals() or "_sock" in globals():
     main()

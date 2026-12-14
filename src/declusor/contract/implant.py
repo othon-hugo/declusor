@@ -339,6 +339,21 @@ class IImplantRuntime(ABC):
 
         raise NotImplementedError
 
+    def bootstrap_stage1(self, raw_transport: "ITransport", /) -> None:
+        """Transmit optional Stage-1 client payload over the raw transport before wrapping.
+
+        In staged mode, transport-agnostic Stage-0 stagers open a plain connection and
+        read the Stage-1 client (which embeds the active transport connector) before
+        wire-level transport wrapping and handshakes begin. Runtimes that do not require
+        pre-wrap Stage-1 streaming inherit this no-op default.
+
+        Args:
+            raw_transport: Raw accepted transport channel prior to wire wrapping.
+        """
+
+        del raw_transport
+        return None
+
     @abstractmethod
     def create_connection(self, transport: "ITransport", /) -> "IConnection":
         """Create a connection for an accepted transport channel.

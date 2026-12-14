@@ -198,11 +198,10 @@ Plugins bundle default assets within their own directories. Operators can overla
 Declusor decouples initial client payload delivery from persistent session establishment via a two-stage single-socket micro-framework (`LauncherKind`):
 
 - **Staged Mode (`LauncherKind.STAGED`, Default)**:
-  - Generates an ultra-compact Stage 0 launcher (~85 characters for POSIX Bash, ~135 characters for Python).
-  - The Stage 0 stager connects back to the listening address and opens a TCP bidirectional stream (e.g., file descriptor 3 in Bash, or a socket in Python).
-  - The Declusor engine accepts the connection, detects staged mode, and immediately transmits the monolithic Stage 1 client script over the **same physical TCP socket**.
-  - The target client reads the payload directly from the open socket descriptor into process memory and evaluates it (`IFS= read -r -d "" -u 3 c; eval "$c"` or `exec(...)`).
-  - The running client seamlessly inherits the established transport connection without dropping or reconnecting the TCP session.
+  - Generates an ultra-compact, transport-agnostic Stage 0 one-liner (Bash `/dev/tcp` or Python `socket.create_connection`) with zero transport-specific logic.
+  - The Stage 0 stager connects back to the listening address and opens a raw TCP stream (FD 3 in Bash, or a raw socket in Python).
+  - The Declusor engine accepts the raw connection and calls `implant_runtime.bootstrap_stage1(incoming_transport)` to stream the Stage 1 client script (which embeds `$DECLUSOR_TRANSPORT_CONNECTOR`) over the **same physical TCP socket**.
+  - Stage 1 evaluates in-memory, inherits the open socket/FD, and executes `_connect(globals().get("_sock"))` while the server executes `transport_runtime.wrap_transport(incoming_transport)` and `active_transport.establish()`, upgrading the same connection to the configured wire transport (`tcp`, `xor`, `hmac`, etc.) without dropping or reconnecting.
 - **Stageless Mode (`LauncherKind.STAGELESS`)**:
   - Compiles the full client transport, state machine, and initial protocol logic directly into a standalone self-contained launcher script.
   - Used in environments where second-stage delivery is prohibited by egress filtering or when single-shot monolithic payload injection is required.
@@ -219,20 +218,21 @@ flowchart TD
     Barrier -- Passes --> InitListener["ITransportRuntime: Bind &amp; Listen (ITransportListener)"]
 
     InitListener --> GenLauncher{"LauncherKind Check"}
-    GenLauncher -- "STAGED (Default)" --> Stage0["Generate Stage 0 Micro-Stager (with injected connector)"]
-    GenLauncher -- "STAGELESS" --> Stageless["Generate Monolithic Embedded Client (with injected connector)"]
+    GenLauncher -- "STAGED (Default)" --> Stage0["Generate 1-Line Stage 0 Micro-Stager (Raw TCP)"]
+    GenLauncher -- "STAGELESS" --> Stageless["Generate Monolithic Client (with injected connector)"]
 
     Stage0 --> Delivery["Deliver Launcher (Terminal / Clipboard / File)"]
     Stageless --> Delivery
 
-    Delivery --> WaitConnect["ITransportListener: Wait &amp; Accept Incoming Channel"]
-    TargetRemote["Remote Target: Execute Launcher"] -.->|Connect via Wire Protocol| WaitConnect
+    Delivery --> WaitConnect["ITransportListener: Accept Incoming Raw Channel"]
+    TargetRemote["Remote Target: Execute Launcher"] -.->|TCP Connect| WaitConnect
 
     WaitConnect --> CheckStaged{"Is Staged Mode?"}
-    CheckStaged -- Yes --> PushStage1["Transmit Stage 1 Client Script over same Channel"]
-    PushStage1 --> EvalStage1["Target Evaluates Stage 1 In-Memory"]
-    EvalStage1 --> Handshake
-    CheckStaged -- No --> Handshake["Negotiate Session Handshake &amp; Push Libraries"]
+    CheckStaged -- Yes --> PushStage1["bootstrap_stage1(): Transmit Stage 1 Client (with connector) over Raw Channel"]
+    PushStage1 --> EvalStage1["Target Evaluates Stage 1 &amp; Calls _connect(_sock)"]
+    EvalStage1 --> WrapWire["wrap_transport() + establish()"]
+    CheckStaged -- No --> WrapWire
+    WrapWire --> Handshake["create_connection() + Handshake &amp; Push Libraries"]
 
     Handshake --> AckCheck{"Target ACK Valid?"}
     AckCheck -- No --> DropConn["Close Transport &amp; Terminate"]

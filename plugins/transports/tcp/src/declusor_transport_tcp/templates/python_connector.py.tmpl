@@ -1,0 +1,22 @@
+import socket
+def _re(s, n):
+    b = bytearray()
+    while len(b) < n:
+        c = s.recv(n - len(b))
+        if not c:
+            return None
+        b.extend(c)
+    return bytes(b)
+class _TcpChannel:
+    def __init__(self, s):
+        self._s = s
+    def read_exact(self, n):
+        return _re(self._s, n)
+    def write(self, d):
+        if d:
+            self._s.sendall(d)
+    def close(self):
+        self._s.close()
+def _connect(sock=None):
+    s = sock if sock is not None else socket.create_connection(({host}, {port}))
+    return _TcpChannel(s)
