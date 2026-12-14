@@ -9,7 +9,7 @@ The host-side implementation in `src/declusor_py_socket` follows the current Dec
 - Python socket transport for Linux, macOS, and Windows targets.
 - Chunked TLV framing with separate output, error, control, and exit channels.
 - In-memory client bootstrap and library/module delivery.
-- Command execution, code evaluation, uploads, and interactive shells.
+- Command execution, code evaluation, uploads, downloads, session info, and interactive shells.
 
 ## Compatibility
 
@@ -24,7 +24,7 @@ The host-side implementation in `src/declusor_py_socket` follows the current Dec
 Install the main project and the plugin in editable mode:
 
 ```bash
-make install
+make install TARGET=all
 ```
 
 Or install this package directly:
@@ -47,14 +47,14 @@ The wire protocol uses chunked TLV frames over TCP. See [PROTOCOL.md](PROTOCOL.m
 
 ## Package layout
 
-| Path                                   | Responsibility                                     |
-| -------------------------------------- | -------------------------------------------------- |
-| `src/declusor_py_socket/plugin.py`     | Plugin registration, runtime, and asset processing |
-| `src/declusor_py_socket/connection.py` | Connection and framed I/O                          |
-| `src/declusor_py_socket/renderer.py`   | Operation rendering                                |
-| `assets/launchers/`                    | Remote bootstrap and client payloads               |
-| `assets/libraries/`                    | Remote standard library modules                    |
-| `assets/modules/`                      | Optional remote capability modules                 |
+| Path                                   | Responsibility                                      |
+| -------------------------------------- | --------------------------------------------------- |
+| `src/declusor_py_socket/implant.py`    | Implant registration, runtime, and asset processing |
+| `src/declusor_py_socket/connection.py` | Connection and framed I/O                           |
+| `src/declusor_py_socket/renderer.py`   | Operation rendering                                 |
+| `assets/launchers/`                    | Remote bootstrap and client payloads                |
+| `assets/libraries/`                    | Remote standard library modules                     |
+| `assets/modules/`                      | Optional remote capability modules                  |
 
 ## Development and validation
 

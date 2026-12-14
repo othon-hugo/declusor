@@ -42,11 +42,11 @@ flowchart TD
     Modules --> Lateral["lateral/"]
 ```
 
-| Asset Tier    | Directory    | Execution Timing                     | Purpose & Responsibilities                                                                                             |
-| :------------ | :----------- | :----------------------------------- | :--------------------------------------------------------------------------------------------------------------------- |
-| **Launchers** | `launchers/` | Initial connection bootstrap         | Stage 0 micro-stagers (`*_stager.*`) and standalone framed clients (`*_client.*`) delivered via `--launcher-kind`.     |
+| Asset Tier    | Directory    | Execution Timing                     | Purpose & Responsibilities                                                                                                     |
+| :------------ | :----------- | :----------------------------------- | :----------------------------------------------------------------------------------------------------------------------------- |
+| **Launchers** | `launchers/` | Initial connection bootstrap         | Stage 0 micro-stagers (`*_stager.*`) and standalone framed clients (`*_client.*`) delivered via `--launcher-kind`.             |
 | **Libraries** | `libraries/` | Client initialization                | Target standard library (`default.sh`, `default.py`) loaded once at session startup, acting as an Anti-Corruption Layer (ACL). |
-| **Modules**   | `modules/`   | On-demand (`load <category/module>`) | Domain-specific reconnaissance and task scripts executed in memory via the session runner.                             |
+| **Modules**   | `modules/`   | On-demand (`load <category/module>`) | Domain-specific reconnaissance and task scripts executed in memory via the session runner.                                     |
 
 ## Asset Components & Architecture
 
@@ -55,7 +55,7 @@ flowchart TD
 Launchers are the entry points to establishing a Declusor session on the target:
 
 - **Stagers (`*_stager.*`)**: Ultra-compact bootstrap loaders (~85–135 bytes). When executed on the target, the stager connects back over TCP, downloads the full client script from Declusor over the exact same socket, and executes it in memory without spawning secondary network connections.
-- **Clients (`*_client.*`)**: Complete protocol clients implementing framing (e.g., Netstring length-prefixing or raw streams), heartbeat handling, and command evaluation. In staged delivery, the client is streamed automatically by Declusor upon connection; in stageless delivery, it is directly embedded in the initial launcher.
+- **Clients (`*_client.*`)**: Complete protocol clients implementing framing (such as `chunked_tlv` in `py_socket` or `ephemeral_envelope` in `shell_socket`), heartbeat handling, and command evaluation. In staged delivery, the client is streamed automatically by Declusor upon connection; in stageless delivery, it is directly embedded in the initial launcher.
 
 ### 2. Libraries (`libraries/`)
 
@@ -63,7 +63,7 @@ The standard library serves as an in-memory **Anti-Corruption Layer (ACL)** on t
 
 ```mermaid
 flowchart LR
-    Module["Asset Module\n(e.g., stage_encode)"] --> ACL["Library Function\n(e.g., encode_b64)"]
+    Module["Asset Module\n(e.g., discovery/system)"] --> ACL["Library Function\n(e.g., encode_b64)"]
 
     ACL --> Try1{"Try Native / Built-in"}
     Try1 -- "Available" --> Done["Execute Silently"]
@@ -75,6 +75,7 @@ flowchart LR
 Key ACL abstractions implemented across `libraries/` files:
 
 - **Encoding & Hashing**: `encode_b64`, `decode_b64`, `hash_value`.
+- **File Storage & Transfer**: `store_file`, `read_file` (bounded 64 MiB Base64 envelope `OK:<b64>` / `ERR:<reason>`), `remove_file`.
 - **Compression & Archiving**: `compress_gzip`, `decompress_gzip`, `archive_dir`, `extract_archive`.
 - **HTTP / Remote Retrieval**: `fetch_url`.
 - **Process & Socket Inspection**: `list_processes`, `list_sockets` .
@@ -94,8 +95,8 @@ Modules are domain-specific scripts organized into capability directories (`disc
 - **Library Integration**: Modules invoke `libraries/` primitives rather than raw shell pipelines. For example, modules use `label "Section"` and `format_perms` to render structured output consistently across targets.
 - **On-Demand Loading**: In interactive sessions, operators load modules using the built-in `load` command:
   ```bash
-  [declusor] load discovery/system_info
-  [declusor] load collection/stage_encode
+  [declusor] load discovery/system
+  [declusor] load collection/ssh
   ```
 
 ## Discovery and Path Resolution
@@ -140,4 +141,4 @@ make check TARGET=implants
 ```
 
 - **Shell Assets (`shell_socket`)**: Validated against `shellcheck` with project-level `.shellcheckrc` configuration enforcing portable syntax and POSIX safety.
-- **Python Assets (`py_socket`)**: Validated against `ruff` and `mypy` using isolated configuration targets in `plugins/implants/py_socket/pyproject.toml`.
+- **Python Assets (`py_socket`)**: Validated via `py_compile` in `make check TARGET=implant-assets` and linted for Python 3.6+ target compatibility using `plugins/implants/py_socket/assets/ruff.toml`.

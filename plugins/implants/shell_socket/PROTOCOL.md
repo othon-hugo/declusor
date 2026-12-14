@@ -4,7 +4,7 @@ This document specifies the wire protocol, framing format, ephemeral envelope me
 
 ## Protocol Architecture & Framing Mode
 
-The `shell_socket` plugin implements the **`FramingMode.EPHEMERAL_ENVELOPE`** protocol over raw TCP byte streams and Linux `/dev/tcp` virtual file descriptors.
+The `shell_socket` implant implements the **`ephemeral_envelope`** framing strategy over raw TCP byte streams and Linux `/dev/tcp` virtual file descriptors (see [Framing Modes](../../../docs/guides/framing-mode.md)).
 
 While POSIX `/bin/sh` and standard Bash environments lack native support for binary type-length-value (TLV) parsing without external tools, `EPHEMERAL_ENVELOPE` provides mathematically sound session boundaries by generating a dynamic, cryptographically secure delimiter per transaction:
 
@@ -169,3 +169,11 @@ while read -r -d '' -u 3 nonce && IFS= read -r -d '' -u 3 data; do
     printf '__DECLUSOR_EOF_%s__\n' "$nonce"
 done >&3 2>&1
 ```
+
+## File Download Envelope (`OperationCode.READ_FILE`)
+
+To keep remote file downloads binary-safe over text-delimited shell streams and distinguish 0-byte files from remote I/O errors, `ShellSocketRenderer` renders `OperationCode.READ_FILE` as `read_file <quoted_remote_path>`, implemented in `assets/libraries/default.sh`:
+
+- Enforces a 64 MiB read limit (`67108864` bytes, matching `config.MAX_FILE_READ_BYTES`) via `head -c` and `wc -c` before Base64 encoding.
+- Prints `OK:<base64>\n` on success (`OK:\n` for empty 0-byte files).
+- Prints `ERR:<reason>\n` when the path is empty, missing, not a regular file, unreadable, or exceeds the size limit.

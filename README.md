@@ -140,14 +140,17 @@ Once your target connects back, Declusor drops you into an interactive session:
 
 ```text
 [declusor] help
-help    : Show available commands or detailed help for one command.
-load    : Load a module on the remote client.
-command : Run a command on the remote client.
-eval    : Evaluate code in the client runtime.
-shell   : Start an interactive remote shell.
-upload  : Upload a local file to the remote client.
-execute : Execute a local script on the remote client.
-exit    : End the active session.
+help     : Show available commands or detailed help for one command.
+exit     : End the active session.
+clear    : Clear the operator console output.
+load     : Load a module on the remote client.
+command  : Run a command on the remote client.
+eval     : Evaluate code in the client runtime.
+shell    : Start an interactive remote shell.
+upload   : Upload a local file to the remote client.
+download : Download a remote file from the target to the local host.
+execute  : Execute a local script on the remote client.
+info     : Show active session metadata.
 ```
 
 #### Example: Running Commands
@@ -161,7 +164,7 @@ Linux target-node 6.8.0-45-generic #45-Ubuntu SMP PREEMPT_DYNAMIC x86_64 GNU/Lin
 #### Example: In-Memory Module Loading
 
 ```text
-[declusor] load discovery/system_info.py
+[declusor] load discovery/system.py
 
 SYSTEM INFORMATION
 ------------------
@@ -213,13 +216,14 @@ curl -s -X POST https://target.example/api/diagnostics/ping \
 
 - **Command-Aware Readline REPL**: Interactive command loop with intelligent tab-completion dynamically scoped to active plugin assets (automatically discovering modules in `assets/modules/` for `load`) while preserving local filesystem navigation for `upload` and `execute`.
 - **Persistent History & Navigation Safety**: Maintains cross-session command history and insulates the connection against drops caused by unhandled arrow keys or terminal escape sequences.
-- **Real-Time Stream Delivery & Diagnostics**: Streams remote stdout/stderr chunks in real time, accompanied by dedicated diagnostic reporting and structured tabular formatting.
+- **Real-Time Stream Delivery & Diagnostics**: Streams remote stdout/stderr chunks in real time, accompanied by dedicated diagnostic reporting, session metadata inspection (`info`), and ANSI console clearing (`clear`) via `IView`.
 
 ### Remote Execution & Payload Delivery Primitives
 
 - **Framed Remote Command Dispatch (`command`)**: Executes individual commands on the remote target with framing sentinels that prevent socket desynchronization.
 - **Diskless In-Memory Script Staging (`execute`)**: Streams local scripts directly into remote process memory, eliminating on-disk forensic artifacts in temporary directories.
 - **Chunked Binary Staging & Uploads (`upload`)**: Transfers reconnaissance, enumeration, and privilege-escalation binaries via framed byte chunks.
+- **Bounded Atomic File Downloads (`download`)**: Retrieves remote files into local storage via Base64-framed envelopes (`OK:<b64>` / `ERR:<reason>`) with a 64 MiB bilateral size ceiling, stream isolation, and atomic local persistence.
 - **Directory-Isolated Modular Payloads (`load`)**: Stages and executes modular post-exploitation tasks directly from local module directories with strict argument boundaries.
 - **Direct Interactive Shell Pass-Through (`shell`)**: Transitions from structured framed dispatch to an unconstrained, interactive shell session whenever raw terminal access is required.
 

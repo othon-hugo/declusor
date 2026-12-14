@@ -4,7 +4,7 @@ This document specifies the wire protocol, framing format, channel multiplexing,
 
 ## Protocol Architecture & Framing Mode
 
-The `py_socket` plugin implements the **`FramingMode.CHUNKED_TLV`** (Type-Length-Value) protocol over raw TCP byte streams.
+The `py_socket` implant implements the **`chunked_tlv`** (Type-Length-Value) framing strategy over raw TCP byte streams (see [Framing Modes](../../../docs/guides/framing-mode.md)).
 
 Unlike sentinel-based protocols that scan for byte sequences or delimiters in the stream, `CHUNKED_TLV` frames data with deterministic prefix headers. This achieves:
 
@@ -211,3 +211,11 @@ def read_frame(sock: socket.socket) -> bytes | None:
 
     return read_exact(sock, length)
 ```
+
+## File Download Envelope (`OperationCode.READ_FILE`)
+
+To keep remote file downloads binary-safe and distinguish 0-byte files from remote I/O errors across multiplexed streams, `PySocketRenderer` renders `OperationCode.READ_FILE` as `read_file(<remote_path>)`, implemented in `assets/libraries/default.py`:
+
+- Enforces a 64 MiB read limit (`67108864` bytes, matching `config.MAX_FILE_READ_BYTES`) before Base64 encoding.
+- Prints `OK:<base64>\n` on success (`OK:\n` for empty 0-byte files).
+- Prints `ERR:<reason>\n` when the path is empty, missing, not a regular file, unreadable, or exceeds the size limit.

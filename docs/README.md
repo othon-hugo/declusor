@@ -9,6 +9,7 @@ Reference guides for the protocol and runtime concepts used by Declusor.
 - [Framing Modes](guides/framing-mode.md): boundaries and wire formats for command responses.
 - [Launcher Delivery](guides/launcher-delivery.md): staged, stageless, and output delivery options.
 - [Implant Assets](guides/implant-asset.md): target-side launchers, ACL standard libraries, and module hierarchies.
+- [Session Commands](guides/session-commands.md): protected core routes, official routes, autocompletion modes, and file transfer contracts.
 - [Transport Layers](guides/transport-layer.md): composable obfuscation, authentication, and encryption layers.
 
 ## Status Vocabulary

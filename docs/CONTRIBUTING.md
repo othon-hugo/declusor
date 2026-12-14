@@ -141,7 +141,7 @@ from .session import SessionContext
 
 ```python
 # FORBIDDEN: Importing own package namespace from within that package
-# (e.g. inside src/declusor/contract/plugin.py)
+# (e.g. inside src/declusor/contract/implant.py)
 from declusor import contract
 
 
@@ -456,6 +456,7 @@ Each `.mk` file declares its own `.PHONY:` targets locally and documents public 
 Repository invariants are enforced by the stdlib-only package `tools/scripts/invariants/` (`PYTHONPATH=tools/scripts python -m invariants`, invoked via `make check-invariants`). It is configured strictly in the development sections of `pyproject.toml` (`[tool.mypy]`, `[tool.pytest.ini_options]`, `[tool.pyright]`) and is never included in `[project.scripts]` or built distributions.
 
 It checks eight invariants automatically:
+
 1. 1:1 prefix-based unit-test parity (`src/declusor/` ↔ `tests/unit/`).
 2. Zero concrete plugin imports inside core `tests/`.
 3. Unidirectional layer import boundaries across all 10 non-root layers (`config`, `util`, `contract`, `transport`, `command`, `presentation`, `controller`, `core`, `app`, `testing`).
