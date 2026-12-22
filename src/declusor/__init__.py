@@ -16,7 +16,6 @@ from . import (
     transport,
     util,
 )
-from .util import lang
 
 if TYPE_CHECKING:
     from . import testing
@@ -40,7 +39,6 @@ __all__ = [
     "contract",
     "controller",
     "core",
-    "lang",
     "main",
     "presentation",
     "testing",

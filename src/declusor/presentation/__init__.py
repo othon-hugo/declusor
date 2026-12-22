@@ -1,9 +1,5 @@
 """Presentation package providing terminal views, prompt loops, and input sources."""
 
-from declusor.config import (
-    PromptError,
-)
-
 from .input_source import (
     SystemReadlineAdapter,
     TerminalInputSource,
@@ -20,7 +16,6 @@ from .view import (
 
 __all__ = [
     "ControllerRequest",
-    "PromptError",
     "PromptLoop",
     "SystemReadlineAdapter",
     "TerminalInputSource",

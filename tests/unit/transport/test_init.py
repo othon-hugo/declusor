@@ -10,9 +10,6 @@ class TestTransportExports:
         """Every declared public transport primitive symbol is exported and accessible."""
 
         expected = [
-            "ConnectionClosed",
-            "ConnectionError",
-            "ConnectionTimeoutError",
             "SocketTransport",
             "TcpListener",
         ]

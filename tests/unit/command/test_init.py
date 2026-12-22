@@ -10,8 +10,6 @@ class TestCommandExports:
         """Every declared public command symbol is exported and accessible."""
 
         expected = [
-            "CommandError",
-            "CommandValidationError",
             "DownloadFile",
             "DownloadFileDTO",
             "EvaluateCode",
@@ -22,7 +20,6 @@ class TestCommandExports:
             "ExecuteFileDTO",
             "GetInfo",
             "GetInfoDTO",
-            "InvalidOperation",
             "LaunchShell",
             "LaunchShellDTO",
             "LoadModule",
