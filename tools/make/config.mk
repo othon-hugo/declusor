@@ -12,6 +12,8 @@ RELEASE_TAG      ?=
 TARGET           ?= declusor
 IMPLANT          ?=
 TRANSPORT        ?=
+NAME             ?=
+OUT_DIR          ?=
 CONTAINER_ENGINE ?= podman
 
 ifneq ($(strip $(UV)),)
@@ -27,6 +29,7 @@ endif
 PYTEST_EXEC     := PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 $(EXEC)pytest --exitfirst
 INVARIANTS_EXEC := PYTHONPATH=tools/scripts $(EXEC)python -m invariants
 MDLINT_EXEC     := PYTHONPATH=tools/scripts $(EXEC)python -m mdlint
+SCAFFOLD_EXEC   := PYTHONPATH=tools/scripts $(EXEC)python -m scaffold
 
 # =============================================================================
 # Project Paths

@@ -1,6 +1,6 @@
 ##@ Setup & Packaging
 
-.PHONY: install install-shellcheck package clean \
+.PHONY: install install-shellcheck install-hooks uninstall-hooks new-implant new-transport package clean \
         _install-declusor _install-implants _install-transports \
         _package-declusor _package-implants _package-transports
 
@@ -50,6 +50,22 @@ _install-transports:
 
 install-shellcheck: ## Install shellcheck via apt-get (for CI/Linux environments)
 	sudo apt-get update && sudo apt-get install --yes shellcheck
+
+install-hooks: ## Enable repository git pre-commit hooks (.githooks)
+	git config core.hooksPath .githooks
+	@echo "Git hooks enabled (core.hooksPath=.githooks). Run 'make uninstall-hooks' to disable."
+
+uninstall-hooks: ## Disable repository git pre-commit hooks
+	git config --unset core.hooksPath || true
+	@echo "Git hooks disabled."
+
+new-implant: ## Scaffold a new implant plugin (usage: make new-implant NAME=<name> [OUT_DIR=<dir>])
+	@test -n "$(NAME)" || { echo "Usage: make new-implant NAME=<snake_case_name> [OUT_DIR=<dir>]"; exit 1; }
+	$(SCAFFOLD_EXEC) implant --name "$(NAME)" $(if $(OUT_DIR),--out-dir "$(OUT_DIR)",)
+
+new-transport: ## Scaffold a new transport plugin (usage: make new-transport NAME=<name> [OUT_DIR=<dir>])
+	@test -n "$(NAME)" || { echo "Usage: make new-transport NAME=<snake_case_name> [OUT_DIR=<dir>]"; exit 1; }
+	$(SCAFFOLD_EXEC) transport --name "$(NAME)" $(if $(OUT_DIR),--out-dir "$(OUT_DIR)",)
 
 package: ## Build packages for the selected TARGET
 ifeq ($(TARGET),declusor)
