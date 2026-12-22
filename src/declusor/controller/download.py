@@ -19,9 +19,17 @@ def call_download(
     session: contract.SessionContext,
     req: contract.IControllerRequest[DownloadArguments],
 ) -> contract.ControllerResult:
-    """Download a file from the remote target to the local filesystem."""
+    """Download a file from the remote target to the local filesystem.
 
-    arguments, _ = parse_typed_arguments(req, DownloadArguments)
+    Args:
+        session: Active session context.
+        req: Controller request carrying remote source and optional local destination.
+
+    Returns:
+        Continuation result keeping the interactive session open.
+    """
+
+    arguments = parse_typed_arguments(req, DownloadArguments)
 
     dto = command.DownloadFileDTO(source_path=arguments["filepath"], destination_path=arguments.get("destination"))
     session.execute(command.DownloadFile(dto))

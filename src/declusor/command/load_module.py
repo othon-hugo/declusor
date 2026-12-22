@@ -4,7 +4,7 @@ from dataclasses import dataclass
 
 from declusor import config, contract, util
 
-from .base import BaseStreamCommand, render_encoded_command
+from .base import BaseStreamCommand, render_encoded_command, validate_command_path
 
 
 @dataclass(frozen=True)
@@ -12,30 +12,41 @@ class LoadModuleDTO:
     """Data transfer object containing parameters for loading a client module.
 
     Raises:
-        config.CommandValidationError: If ``module_name`` is empty or consists solely of whitespace.
+        config.CommandValidationError: If ``module_name`` is empty, contains null bytes,
+            or contains ASCII control characters.
     """
 
     module_name: str
     """Non-empty module identifier or relative path (e.g. ``discovery/system``)."""
 
     def __post_init__(self) -> None:
-        """Validate module name invariant to ensure non-empty stripped identifier."""
+        """Validate module name invariant to ensure safe, non-empty identifier."""
 
-        if not self.module_name or not self.module_name.strip():
-            raise config.CommandValidationError(
-                "Module name cannot be empty.",
-                field="module_name",
-                value=self.module_name,
-            )
+        cleaned = validate_command_path(
+            self.module_name,
+            field="module_name",
+            label="Module name",
+            command_name=config.OfficialRoute.LOAD.value,
+        )
 
-        object.__setattr__(self, "module_name", self.module_name.strip())
+        object.__setattr__(self, "module_name", cleaned)
 
 
 class LoadModule(BaseStreamCommand):
     """Load an operator-selected module into the remote client."""
 
     def __init__(self, dto: LoadModuleDTO, /) -> None:
-        """Initialize LoadModule with validated module parameters."""
+        """Initialize LoadModule with validated module parameters.
+
+        Args:
+            dto: Validated module loading parameters.
+
+        Raises:
+            TypeError: If ``dto`` is ``None``.
+        """
+
+        if dto is None:
+            raise TypeError("LoadModule: 'dto' cannot be None.")
 
         super().__init__()
         self._dto = dto
@@ -63,5 +74,5 @@ class LoadModule(BaseStreamCommand):
             session.connection.renderer,
             config.OperationCode.LOAD_MODULE,
             module_b64,
-            error_message="Failed to generate script data for module loading.",
+            error_message=f"Failed to generate script data for loading module {self._dto.module_name!r}.",
         )

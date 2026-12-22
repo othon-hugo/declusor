@@ -214,7 +214,7 @@ class TestLoadModule:
         dto = LoadModuleDTO(module_name=module_name)
         command = LoadModule(dto)
 
-        with pytest.raises(config.InvalidOperation, match="Failed to generate script data for module loading."):
+        with pytest.raises(config.InvalidOperation, match="Failed to generate script data for loading module 'discovery/sysinfo'."):
             command.send_request(test_session)
 
     def test_load_module_send_request__renderer_returns_empty_string__raises_invalid_operation(
@@ -232,7 +232,7 @@ class TestLoadModule:
         dto = LoadModuleDTO(module_name=module_name)
         command = LoadModule(dto)
 
-        with pytest.raises(config.InvalidOperation, match="Failed to generate script data for module loading."):
+        with pytest.raises(config.InvalidOperation, match="Failed to generate script data for loading module 'discovery/sysinfo'."):
             command.send_request(test_session)
 
     def test_load_module_send_request__successful_render__transmits_utf8_payload_to_connection(

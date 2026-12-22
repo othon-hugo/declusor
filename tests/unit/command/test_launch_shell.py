@@ -713,3 +713,18 @@ class TestLaunchShell:
         assert command._stop_event.is_set()
         for thread in command._task_pool._threads:
             assert not thread.is_alive()
+
+    def test_launch_shell_send_request__called_twice__raises_invalid_operation(
+        self,
+        test_session: contract.SessionContext,
+    ) -> None:
+        """LaunchShell rejects duplicate send_request invocations while a shell session is already active."""
+
+        command = LaunchShell(LaunchShellDTO())
+        command.send_request(test_session)
+        try:
+            with pytest.raises(config.InvalidOperation):
+                command.send_request(test_session)
+        finally:
+            command._stop_event.set()
+            command.read_response(test_session)

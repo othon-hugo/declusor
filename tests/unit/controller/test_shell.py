@@ -122,16 +122,13 @@ class TestShellController:
         with pytest.raises(config.InvalidOperation, match="requires an active input source"):
             shell_module.call_shell(session_without_input, req)
 
-    def test_call_shell__extraneous_request_tokens__ignores_arguments(
+    def test_call_shell__extraneous_request_tokens__raises_parser_error(
         self,
         test_session: contract.SessionContext,
-        dummy_input_source: testing.DummyInputSource,
     ) -> None:
-        """call_shell ignores arbitrary request tokens passed on the command line."""
+        """call_shell rejects extraneous request tokens with ParserError."""
 
-        dummy_input_source.input_exception = KeyboardInterrupt()
         req = testing.create_dummy_controller_request("--verbose --color=always", shell_module.ShellArguments)
 
-        result = shell_module.call_shell(test_session, req)
-
-        assert result.action == contract.ControllerAction.CONTINUE
+        with pytest.raises(config.ParserError):
+            shell_module.call_shell(test_session, req)

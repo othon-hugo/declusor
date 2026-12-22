@@ -4,7 +4,7 @@ from dataclasses import dataclass
 
 from declusor import config
 
-from .base import BaseRenderedCommand
+from .base import BaseRenderedCommand, validate_command_text
 
 
 @dataclass(frozen=True)
@@ -21,19 +21,28 @@ class ExecuteCommandDTO:
     def __post_init__(self) -> None:
         """Validate command line content to ensure non-empty command."""
 
-        if not self.command_line or not self.command_line.strip():
-            raise config.CommandValidationError(
-                "Command line cannot be empty.",
-                field="command_line",
-                value=self.command_line,
-            )
+        validate_command_text(
+            self.command_line,
+            field="command_line",
+            label="Command line",
+            command_name=config.OfficialRoute.COMMAND.value,
+        )
 
 
 class ExecuteCommand(BaseRenderedCommand):
     """Execute a raw shell command string on the remote client."""
 
     def __init__(self, dto: ExecuteCommandDTO, /) -> None:
-        """Initialize ExecuteCommand with validated parameters."""
+        """Initialize ExecuteCommand with validated parameters.
+
+        Args:
+            dto: Validated command execution parameters.
+
+        Raises:
+            TypeError: If ``dto`` is ``None``.
+        """
+
+        if dto is None:
+            raise TypeError("ExecuteCommand: 'dto' cannot be None.")
 
         super().__init__(config.OperationCode.EXEC_COMMAND, dto.command_line)
-        self._dto = dto

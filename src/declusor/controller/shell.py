@@ -2,6 +2,8 @@
 
 from declusor import command, contract
 
+from ._parsing import parse_typed_arguments
+
 
 class ShellArguments(contract.ControllerArguments, total=False):
     """Arguments for interactive shell session."""
@@ -11,7 +13,17 @@ def call_shell(
     session: contract.SessionContext,
     req: contract.IControllerRequest[ShellArguments],
 ) -> contract.ControllerResult:
-    """Launch an interactive pseudo-terminal shell session over the active connection."""
+    """Launch an interactive shell session over the active connection.
+
+    Args:
+        session: Active session context.
+        req: Controller request (must carry no arguments).
+
+    Returns:
+        Continuation result keeping the interactive session open after shell exit.
+    """
+
+    parse_typed_arguments(req, ShellArguments)
 
     dto = command.LaunchShellDTO()
     session.execute(command.LaunchShell(dto))

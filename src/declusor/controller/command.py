@@ -16,9 +16,17 @@ def call_command(
     session: contract.SessionContext,
     req: contract.IControllerRequest[CommandArguments],
 ) -> contract.ControllerResult:
-    """Execute a single command on the remote system."""
+    """Execute a single command on the remote system.
 
-    arguments, _ = parse_typed_arguments(req, CommandArguments)
+    Args:
+        session: Active session context.
+        req: Controller request carrying the shell command argument.
+
+    Returns:
+        Continuation result keeping the interactive session open.
+    """
+
+    arguments = parse_typed_arguments(req, CommandArguments)
 
     dto = command.ExecuteCommandDTO(command_line=arguments["command"])
     session.execute(command.ExecuteCommand(dto))

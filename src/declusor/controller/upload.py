@@ -1,7 +1,5 @@
 """File upload controller dispatching to UploadFile command."""
 
-from pathlib import Path
-
 from declusor import command, contract
 
 from ._parsing import parse_typed_arguments
@@ -21,11 +19,19 @@ def call_upload(
     session: contract.SessionContext,
     req: contract.IControllerRequest[UploadArguments],
 ) -> contract.ControllerResult:
-    """Upload a file from the local system to the remote system."""
+    """Upload a file from the local system to the remote system.
 
-    arguments, _ = parse_typed_arguments(req, UploadArguments)
+    Args:
+        session: Active session context.
+        req: Controller request carrying local source and optional remote destination.
 
-    dto = command.UploadFileDTO(source_path=Path(arguments["filepath"]), destination_path=arguments.get("destination"))
+    Returns:
+        Continuation result keeping the interactive session open.
+    """
+
+    arguments = parse_typed_arguments(req, UploadArguments)
+
+    dto = command.UploadFileDTO(source_path=arguments["filepath"], destination_path=arguments.get("destination"))
     session.execute(command.UploadFile(dto))
 
     return contract.ControllerResult.for_continuation()

@@ -12,88 +12,15 @@ if TYPE_CHECKING:
     from .upload_file import UploadFileDTO
 
 
-@contextlib.contextmanager
-def suspend_timeout(connection: contract.IConnection, /) -> Iterator[None]:
-    """Temporarily disable connection timeout and restore it if the connection remains open."""
-
-    previous_timeout = connection.timeout
-
-    try:
-        connection.timeout = None
-        yield
-    finally:
-        if not connection.is_closed:
-            connection.timeout = previous_timeout
-
-
-def render_encoded_command(
-    renderer: contract.IOperationRenderer,
-    opcode: config.OperationCode,
-    *args: str,
-    error_message: str | None = None,
-) -> bytes:
-    """Render an operation command and encode it to UTF-8 bytes, failing fast if unsupported."""
-
-    rendered = renderer.render_operation_command(opcode, *args)
-
-    if not rendered:
-        message = error_message or f"Operation {opcode.name} is not supported by {renderer!r}"
-        raise config.InvalidOperation(message)
-
-    return rendered.encode()
-
-
-def resolve_local_source_path(
-    source_path: Path | str,
-    /,
-    *,
-    base_dir: Path | None = None,
-    field: str = "source_path",
-) -> Path:
-    """Validate and resolve a local file path against an optional base directory."""
-
-    raw_path = str(source_path).strip()
-
-    if not raw_path:
-        raise config.CommandValidationError("File path cannot be empty.", field=field, value=str(source_path))
-
-    if "\0" in raw_path:
-        raise config.CommandValidationError("File path cannot contain null bytes.", field=field, value=str(source_path))
-
-    target = Path(raw_path)
-
-    if base_dir is not None and not target.is_absolute():
-        target = base_dir / target
-
-    return util.ensure_file_exists(target)
-
-
-def validate_command_path(
-    raw_path: str,
-    /,
-    *,
-    field: str,
-    label: str = "Path",
-    command_name: str | None = None,
-) -> str:
-    """Validate a command path argument via ``util.validate_safe_path_string``."""
-
-    try:
-        return util.validate_safe_path_string(raw_path, label=label)
-    except ValueError as error:
-        raise config.CommandValidationError(
-            str(error),
-            field=field,
-            value=raw_path,
-            command_name=command_name,
-        ) from error
-
-
 class BaseStreamCommand(contract.ICommand):
     """Base command for operations streaming binary chunks from client connection to view."""
 
     def read_response(self, session: contract.SessionContext, /) -> None:
-        """Stream response chunks from the remote client and write them to the view."""
+        """Stream response chunks from the remote client and write them to the view.
+
+        Args:
+            session: Active session context containing the connection and view.
+        """
 
         with suspend_timeout(session.connection):
             for data in session.connection.read():
@@ -104,14 +31,29 @@ class BaseRenderedCommand(BaseStreamCommand):
     """Base stream command rendering a single operation opcode and transmitting its payload."""
 
     def __init__(self, opcode: config.OperationCode, argument: str, /) -> None:
-        """Initialize the rendered command with its target opcode and primary argument."""
+        """Initialize the rendered command with its target opcode and primary argument.
+
+        Args:
+            opcode: Operation code supported by the active connection renderer.
+            argument: Primary argument passed to the operation renderer.
+
+        Raises:
+            TypeError: If ``opcode`` is ``None``.
+        """
+
+        if opcode is None:
+            raise TypeError("BaseRenderedCommand: 'opcode' cannot be None.")
 
         super().__init__()
         self._opcode = opcode
         self._argument = argument
 
     def send_request(self, session: contract.SessionContext, /) -> None:
-        """Render and transmit the command payload to the remote client."""
+        """Render and transmit the command payload to the remote client.
+
+        Args:
+            session: Active session context containing the connection.
+        """
 
         session.connection.write(self._payload(session))
 
@@ -133,16 +75,44 @@ class BaseFileCommand[T: "ExecuteFileDTO | UploadFileDTO"](BaseStreamCommand):
         config.OperationCode.STORE_FILE,
     ]
 
-    def __init__(self, dto: T, /, *, opcode: "_SupportedOperationCodes") -> None:
-        """Initialize the base file command."""
+    def __init__(
+        self,
+        dto: T,
+        /,
+        *,
+        opcode: "_SupportedOperationCodes",
+        max_bytes: int = config.MAX_FILE_READ_BYTES,
+    ) -> None:
+        """Initialize the base file command.
+
+        Args:
+            dto: Validated file transfer DTO carrying ``source_path``.
+            opcode: Supported file operation opcode (``EXEC_FILE`` or ``STORE_FILE``).
+            max_bytes: Positive maximum local file size in bytes.
+
+        Raises:
+            TypeError: If ``dto`` is ``None``.
+            ValueError: If ``max_bytes`` is not positive.
+        """
+
+        if dto is None:
+            raise TypeError("BaseFileCommand: 'dto' cannot be None.")
+
+        if max_bytes <= 0:
+            raise ValueError(f"max_bytes must be positive, got {max_bytes}.")
 
         super().__init__()
 
         self._dto: T = dto
         self._opcode: BaseFileCommand._SupportedOperationCodes = opcode
+        self._max_bytes = max_bytes
 
     def send_request(self, session: contract.SessionContext, /) -> None:
-        """Encode the local file and send the formatted operation command to the client."""
+        """Encode the local file and send the formatted operation command to the client.
+
+        Args:
+            session: Active session context containing the connection.
+        """
 
         session.connection.write(self._payload(session))
 
@@ -159,7 +129,7 @@ class BaseFileCommand[T: "ExecuteFileDTO | UploadFileDTO"](BaseStreamCommand):
             config.InvalidOperation: If the client runtime fails to produce a valid command.
         """
 
-        file_bytes = util.load_file(self._dto.source_path)
+        file_bytes = util.load_file(self._dto.source_path, max_bytes=self._max_bytes)
         file_b64 = util.convert_to_base64(file_bytes)
 
         return render_encoded_command(
@@ -169,3 +139,163 @@ class BaseFileCommand[T: "ExecuteFileDTO | UploadFileDTO"](BaseStreamCommand):
             *self._operation_arguments(),
             error_message="Failed to generate script data for the file operation.",
         )
+
+
+@contextlib.contextmanager
+def suspend_timeout(connection: contract.IConnection, /) -> Iterator[None]:
+    """Temporarily disable connection timeout and restore it if the connection remains open.
+
+    Teardown suppresses ``ConnectionClosed`` and ``ConnectionError`` so restoring
+    the timeout never masks an active exception unwinding out of the block.
+
+    Args:
+        connection: Active connection whose timeout is temporarily cleared.
+    """
+
+    previous_timeout = connection.timeout
+
+    try:
+        connection.timeout = None
+        yield
+    finally:
+        if not connection.is_closed:
+            with contextlib.suppress(config.ConnectionClosed, config.ConnectionError):
+                connection.timeout = previous_timeout
+
+
+def render_encoded_command(
+    renderer: contract.IOperationRenderer,
+    opcode: config.OperationCode,
+    *args: str,
+    error_message: str | None = None,
+) -> bytes:
+    """Render an operation command and encode it to UTF-8 bytes, failing fast if unsupported.
+
+    Args:
+        renderer: Active implant operation renderer.
+        opcode: Operation code to render.
+        *args: String arguments forwarded to the renderer.
+        error_message: Optional custom failure message.
+
+    Returns:
+        UTF-8 encoded command payload bytes.
+
+    Raises:
+        config.InvalidOperation: If the renderer rejects or omits the operation.
+    """
+
+    rendered = renderer.render_operation_command(opcode, *args)
+
+    if not rendered:
+        message = error_message or f"Operation {opcode.name} is not supported by {renderer!r}"
+        raise config.InvalidOperation(message)
+
+    return rendered.encode()
+
+
+def resolve_local_source_path(
+    source_path: Path | str,
+    /,
+    *,
+    base_dir: Path | None = None,
+    field: str = "source_path",
+    command_name: str | None = None,
+) -> Path:
+    """Validate and resolve a local source file path against an optional base directory.
+
+    Args:
+        source_path: Raw local source path string or ``Path``.
+        base_dir: Optional directory anchoring relative paths.
+        field: Field identifier attached to validation errors.
+        command_name: Optional owning command name for error context.
+
+    Returns:
+        Canonical resolved ``Path`` to an existing regular file.
+
+    Raises:
+        config.CommandValidationError: If the path string is empty, contains null bytes,
+            or contains ASCII control characters.
+        config.StorageValidationError: If the resolved file does not exist or is not a file.
+    """
+
+    raw_text = str(source_path)
+
+    try:
+        cleaned = util.validate_safe_path_string(raw_text, label="File path")
+    except (TypeError, ValueError) as error:
+        raise config.CommandValidationError(
+            str(error),
+            field=field,
+            value=raw_text,
+            command_name=command_name,
+        ) from error
+
+    return util.resolve_source_path(cleaned, base_dir=base_dir)
+
+
+def validate_command_path(
+    raw_path: str,
+    /,
+    *,
+    field: str,
+    label: str = "Path",
+    command_name: str | None = None,
+) -> str:
+    """Validate a command path argument via ``util.validate_safe_path_string``.
+
+    Args:
+        raw_path: Raw path argument to validate.
+        field: DTO field name attached to raised errors.
+        label: Human-readable field prefix for error messages.
+        command_name: Optional owning command name for error context.
+
+    Returns:
+        Stripped validated path string.
+
+    Raises:
+        config.CommandValidationError: If validation fails.
+    """
+
+    try:
+        return util.validate_safe_path_string(raw_path, label=label)
+    except (TypeError, ValueError) as error:
+        raise config.CommandValidationError(
+            str(error),
+            field=field,
+            value=raw_path,
+            command_name=command_name,
+        ) from error
+
+
+def validate_command_text(
+    raw_text: str,
+    /,
+    *,
+    field: str,
+    label: str = "Value",
+    command_name: str | None = None,
+) -> str:
+    """Validate a non-empty command text argument via ``util.validate_non_empty_string``.
+
+    Args:
+        raw_text: Raw text argument to validate.
+        field: DTO field name attached to raised errors.
+        label: Human-readable field prefix for error messages.
+        command_name: Optional owning command name for error context.
+
+    Returns:
+        Stripped non-empty string.
+
+    Raises:
+        config.CommandValidationError: If ``raw_text`` is not a string or is blank.
+    """
+
+    try:
+        return util.validate_non_empty_string(raw_text, label=label)
+    except (TypeError, ValueError) as error:
+        raise config.CommandValidationError(
+            str(error),
+            field=field,
+            value=raw_text,
+            command_name=command_name,
+        ) from error

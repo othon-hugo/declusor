@@ -2,7 +2,9 @@
 
 from typing import is_typeddict
 
-from declusor import contract, testing
+import pytest
+
+from declusor import config, contract, testing
 from declusor.controller import exit as exit_module
 
 
@@ -44,18 +46,16 @@ class TestExitController:
         assert isinstance(result, contract.ControllerResult)
         assert result.action == contract.ControllerAction.TERMINATE
 
-    def test_call_exit__extraneous_arguments__ignores_tokens_and_returns_termination_result(
+    def test_call_exit__extraneous_arguments__raises_parser_error(
         self,
         test_session: contract.SessionContext,
     ) -> None:
-        """call_exit terminates the session cleanly even when extraneous arguments are supplied."""
+        """call_exit rejects extraneous arguments with ParserError."""
 
         req = testing.create_dummy_controller_request("now --force 123", exit_module.ExitArguments)
 
-        result = exit_module.call_exit(test_session, req)
-
-        assert isinstance(result, contract.ControllerResult)
-        assert result.action == contract.ControllerAction.TERMINATE
+        with pytest.raises(config.ParserError):
+            exit_module.call_exit(test_session, req)
 
     def test_call_exit__execution__leaves_session_and_connection_unmodified(
         self,

@@ -3,7 +3,6 @@
 import dataclasses
 import io
 import sys
-from unittest import mock
 
 import pytest
 
@@ -100,9 +99,13 @@ class TestRunDispatch:
         """main falls back to sys.argv[1:] when argv is omitted or None."""
 
         deps, runner, _, _, _ = _build_in_memory_dependencies()
+        original_argv = list(sys.argv)
 
-        with mock.patch.object(sys, "argv", ["declusor", "10.0.0.1", "8888"]):
+        try:
+            sys.argv = ["declusor", "10.0.0.1", "8888"]
             exit_code = main.run(None, dependencies=deps)
+        finally:
+            sys.argv = original_argv
 
         assert exit_code == config.ExitCode.SUCCESS
         assert len(runner.run_calls) == 1

@@ -1,19 +1,27 @@
 """Shared typed argument parsing helper deriving definitions from TypedDict schemas."""
 
-from typing import get_type_hints
-
-from declusor import contract
+from declusor import contract, util
 
 
 def parse_typed_arguments[T: contract.ControllerArguments](
     req: contract.IControllerRequest[T],
     schema: type[T],
     /,
-    *,
-    allow_unknown: bool = False,
-) -> tuple[T, list[str]]:
-    """Parse controller request arguments using the field annotations of ``schema``."""
+) -> T:
+    """Parse controller request arguments using cached field annotations of ``schema``.
 
-    definitions: contract.ArgumentDefinitions = get_type_hints(schema)
+    Args:
+        req: Incoming controller request containing the raw command argument line.
+        schema: TypedDict subclass declaring expected argument names and types.
 
-    return req.parse_arguments(definitions, allow_unknown=allow_unknown)
+    Returns:
+        Parsed and typed argument dictionary conforming to ``schema``.
+
+    Raises:
+        config.ParserError: If required arguments are missing, invalid, or unexpected.
+    """
+
+    definitions = util.extract_argument_definitions(schema)
+    parsed, _ = req.parse_arguments(definitions, allow_unknown=False)
+
+    return parsed

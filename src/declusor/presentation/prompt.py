@@ -1,10 +1,13 @@
 """Interactive REPL prompt loop, signal trapping, and controller dispatch runner."""
 
-from typing import Never
+from typing import Final, Never
 
-from declusor import config, contract
+from declusor import config, contract, util
 
 from .request import ControllerRequest
+
+_PROMPT_TEMPLATE: Final[str] = "[{name}] "
+_ASCII_CONTROL_CHAR_LIMIT: Final[int] = 32
 
 
 class PromptLoop(contract.ISessionRunner):
@@ -25,15 +28,24 @@ class PromptLoop(contract.ISessionRunner):
         router: contract.IRouter | None = None,
         session: contract.SessionContext | None = None,
     ) -> None:
-        """Initialize PromptLoop with an optional prompt prefix name, router, and session.
+        """Initialize PromptLoop with a validated prompt prefix name, optional router, and session.
 
         Args:
-            name: Display name used as prompt prefix (e.g. project name).
+            name: Non-empty display name used as prompt prefix (e.g. project name).
             router: Optional router mapping command routes to controller functions.
-            session: Optional active SessionContext encapsulating connection, view, input, and files.
+            session: Optional active ``SessionContext`` encapsulating connection, view, input, and files.
+
+        Raises:
+            TypeError: If ``name`` is not a string.
+            ValueError: If ``name`` is blank or contains control characters.
         """
 
-        self._prompt = f"[{name}] "
+        cleaned_name = util.validate_non_empty_string(name, label="Prompt name")
+
+        if any(ord(char) < _ASCII_CONTROL_CHAR_LIMIT for char in cleaned_name):
+            raise ValueError("Prompt name cannot contain control characters.")
+
+        self._prompt = _PROMPT_TEMPLATE.format(name=cleaned_name)
         self._router = router
         self._session = session
 
@@ -52,7 +64,8 @@ class PromptLoop(contract.ISessionRunner):
         """Start the interactive prompt loop.
 
         Blocks until a controller signals termination (e.g. ``call_exit`` returning
-        ``ControllerAction.TERMINATE``) or the user sends ``KeyboardInterrupt`` at the input prompt.
+        ``ControllerAction.TERMINATE``), the connection closes, or the user sends
+        ``KeyboardInterrupt`` / ``EOFError`` at the input prompt.
 
         Args:
             session: Active session context to drive. Defaults to session provided in constructor.
@@ -68,12 +81,14 @@ class PromptLoop(contract.ISessionRunner):
         if active_session is None or active_router is None:
             raise config.InvalidOperation("PromptLoop requires an active session and router.")
 
-        if active_session.input is None:
+        input_source = active_session.input
+
+        if input_source is None:
             raise config.InvalidOperation("PromptLoop requires an active session with an input source.")
 
-        while True:
+        while not active_session.connection.is_closed:
             try:
-                command_line = self._read_command(active_session)
+                command_line = self._read_command(input_source)
             except (KeyboardInterrupt, EOFError):
                 break
 
@@ -84,23 +99,17 @@ class PromptLoop(contract.ISessionRunner):
                     break
             except KeyboardInterrupt:
                 continue
-            except config.ConnectionClosed as e:
-                active_session.view.write_error(e)
+            except config.ConnectionClosed as error:
+                active_session.view.write_error(error)
                 break
-            except config.DeclusorException as e:
-                active_session.view.write_error(e)
+            except config.DeclusorException as error:
+                active_session.view.write_error(error)
 
-    def _read_command(self, session: contract.SessionContext) -> str:
-        """Block until the user enters a non-empty command line.
-
-        Loops (re-prompting) if the stripped line is empty.
-        """
-
-        if session.input is None:
-            raise config.InvalidOperation("Input source is not available.")
+    def _read_command(self, input_source: contract.IInputSource) -> str:
+        """Block until the user enters a non-empty command line."""
 
         while True:
-            if command_line := session.input.read_command(self._prompt):
+            if command_line := input_source.read_command(self._prompt):
                 return command_line
 
     def _route_command(
@@ -109,31 +118,27 @@ class PromptLoop(contract.ISessionRunner):
         session: contract.SessionContext,
         router: contract.IRouter,
     ) -> contract.ControllerAction:
-        """Split *command_line* into a route and an argument, then dispatch.
+        """Split ``command_line`` into a route and argument text, then dispatch.
 
-        The first whitespace-delimited token is the route; the remainder is
-        passed as the argument string to the located controller.
+        Args:
+            command_line: Raw non-empty operator command line.
+            session: Active session context passed to the controller.
+            router: Router resolving route names to controller callables.
 
         Returns:
             ControllerAction indicating whether to continue or terminate the prompt loop.
 
         Raises:
-            PromptError: If ``command_line`` produces an empty route.
-            RouterError: If the route is not registered.
+            config.PromptError: If ``command_line`` produces an empty route.
+            config.RouterError: If the route is not registered.
         """
 
-        stripped_line = command_line.strip()
+        try:
+            route, argument_text = util.split_command_line(command_line)
+        except ValueError as error:
+            raise config.PromptError(command_line, "empty route") from error
 
-        if not stripped_line:
-            raise config.PromptError(command_line, "empty route")
-
-        parts = stripped_line.split(maxsplit=1)
-
-        if not parts:
-            raise config.PromptError(command_line, "invalid command")
-
-        route = parts[0]
-        request: ControllerRequest[Never] = ControllerRequest(parts[1].strip()) if len(parts) == 2 else ControllerRequest()
+        request: ControllerRequest[Never] = ControllerRequest(argument_text) if argument_text else ControllerRequest()
         result = router.locate(route)(session, request)
 
         if result.message is not None:

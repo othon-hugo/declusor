@@ -16,9 +16,17 @@ def call_load(
     session: contract.SessionContext,
     req: contract.IControllerRequest[LoadArguments],
 ) -> contract.ControllerResult:
-    """Load a selected module from the active implant's module repository on the remote system."""
+    """Load a selected module from the active implant's module repository on the remote system.
 
-    arguments, _ = parse_typed_arguments(req, LoadArguments)
+    Args:
+        session: Active session context.
+        req: Controller request carrying the module identifier.
+
+    Returns:
+        Continuation result keeping the interactive session open.
+    """
+
+    arguments = parse_typed_arguments(req, LoadArguments)
 
     dto = command.LoadModuleDTO(module_name=arguments["module"])
     session.execute(command.LoadModule(dto))

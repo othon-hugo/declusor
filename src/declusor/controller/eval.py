@@ -16,9 +16,17 @@ def call_eval(
     session: contract.SessionContext,
     req: contract.IControllerRequest[EvalArguments],
 ) -> contract.ControllerResult:
-    """Execute native client runtime code directly on the remote agent."""
+    """Execute native client runtime code directly on the remote agent.
 
-    arguments, _ = parse_typed_arguments(req, EvalArguments)
+    Args:
+        session: Active session context.
+        req: Controller request carrying the code snippet to evaluate.
+
+    Returns:
+        Continuation result keeping the interactive session open.
+    """
+
+    arguments = parse_typed_arguments(req, EvalArguments)
 
     dto = command.EvaluateCodeDTO(code=arguments["code"])
     session.execute(command.EvaluateCode(dto))

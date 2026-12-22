@@ -1,10 +1,26 @@
 """Interactive reverse shell streaming command and session launch DTO."""
 
 from dataclasses import dataclass
+from enum import Enum
+from typing import Final
 
 from declusor import config, contract, util
 
 from .base import render_encoded_command, suspend_timeout
+
+_STREAMER_THREAD_NAME: Final[str] = "shell_output_streamer"
+_MISSING_INPUT_MESSAGE: Final[str] = "Interactive shell requires an active input source."
+_KEYBOARD_INTERRUPT_MESSAGE: Final[str] = "[keyboard interrupt received]"
+_TERMINATED_MESSAGE: Final[str] = "[interactive shell terminated]"
+_EMPTY_READ_BACKOFF_SECONDS: Final[float] = 0.01
+
+
+class _ShellState(Enum):
+    """Explicit lifecycle states guarding interactive shell execution."""
+
+    IDLE = "idle"
+    RUNNING = "running"
+    STOPPED = "stopped"
 
 
 @dataclass(frozen=True)
@@ -25,11 +41,23 @@ class LaunchShell(contract.ICommand):
     """
 
     def __init__(self, dto: LaunchShellDTO, /) -> None:
-        """Initialize the interactive shell command."""
+        """Initialize the interactive shell command.
+
+        Args:
+            dto: Validated shell launch configuration.
+
+        Raises:
+            TypeError: If ``dto`` is ``None``.
+        """
+
+        if dto is None:
+            raise TypeError("LaunchShell: 'dto' cannot be None.")
 
         super().__init__()
 
         self._dto = dto
+        self._state = _ShellState.IDLE
+        self._banner_written = False
         self._stop_event = util.TaskEvent()
         self._task_pool = util.TaskPool(self._stop_event)
 
@@ -52,10 +80,22 @@ class LaunchShell(contract.ICommand):
         return self._task_pool.errors
 
     def send_request(self, session: contract.SessionContext, /) -> None:
-        """Validate session input availability and start the background output streamer."""
+        """Validate session input availability, emit banner, and start the output streamer.
+
+        Args:
+            session: Active session context containing connection, view, and input source.
+
+        Raises:
+            config.InvalidOperation: If input source is missing or shell is already running.
+        """
 
         if session.input is None:
-            raise config.InvalidOperation("Interactive shell requires an active input source.")
+            raise config.InvalidOperation(_MISSING_INPUT_MESSAGE)
+
+        if self._state is _ShellState.RUNNING:
+            raise config.InvalidOperation("Interactive shell is already running.")
+
+        self._emit_banner_once(session.view)
 
         self._stop_event.clear()
         self._task_pool = util.TaskPool(self._stop_event)
@@ -65,49 +105,65 @@ class LaunchShell(contract.ICommand):
             session.view,
         )
 
-        self._task_pool.add_task(output_streamer, name="shell_output_streamer")
+        self._task_pool.add_task(output_streamer, name=_STREAMER_THREAD_NAME)
+        self._state = _ShellState.RUNNING
         self._task_pool.start_all()
 
     def read_response(self, session: contract.SessionContext, /) -> None:
-        """Forward operator input from the input source to the remote client until interrupted."""
+        """Forward operator input from the input source to the remote client until interrupted.
+
+        Args:
+            session: Active session context containing connection, view, and input source.
+
+        Raises:
+            config.InvalidOperation: If session has no active input source.
+        """
 
         if session.input is None:
             self._shutdown_tasks()
-            raise config.InvalidOperation("Interactive shell requires an active input source.")
+            raise config.InvalidOperation(_MISSING_INPUT_MESSAGE)
 
         input_forwarder = self._create_shell_input_handler(
             session.connection,
             session.input,
+            view=session.view,
         )
 
         try:
-            if self._dto.banner:
-                session.view.write_message(self._dto.banner)
-
+            self._emit_banner_once(session.view)
             input_forwarder(self._stop_event)
         except KeyboardInterrupt:
-            session.view.write_message("[keyboard interrupt received]")
+            session.view.write_message(_KEYBOARD_INTERRUPT_MESSAGE)
         except EOFError:
-            session.view.write_message("[interactive shell terminated]")
+            session.view.write_message(_TERMINATED_MESSAGE)
         finally:
             self._shutdown_tasks()
 
         for error in self._task_pool.errors:
             session.view.write_error(error)
 
+    def _emit_banner_once(self, view: contract.IView) -> None:
+        """Emit the optional shell banner at most once per command instance."""
+
+        if self._dto.banner and not self._banner_written:
+            view.write_message(self._dto.banner)
+            self._banner_written = True
+
     def _shutdown_tasks(self) -> None:
         """Signal and drain background shell streaming threads."""
 
-        self._task_pool.stop()
-
         for _ in self._task_pool.return_all(config.SHELL_SHUTDOWN_TIMEOUT_SECONDS):
             pass
+
+        self._state = _ShellState.STOPPED
 
     def _create_shell_input_handler(
         self,
         connection: contract.IConnection,
         input_source: contract.IInputSource,
         /,
+        *,
+        view: contract.IView | None = None,
     ) -> util.TaskHandler:
         """Return a TaskHandler that reads lines from input source and sends them over the connection."""
 
@@ -130,7 +186,12 @@ class LaunchShell(contract.ICommand):
 
                     try:
                         connection.write(payload)
-                    except (config.ConnectionClosed, config.ConnectionError):
+                    except config.ConnectionClosed:
+                        stop_event.set()
+                        break
+                    except config.ConnectionError as error:
+                        if view is not None:
+                            view.write_error(error)
                         stop_event.set()
                         break
 
@@ -150,8 +211,17 @@ class LaunchShell(contract.ICommand):
             with suspend_timeout(connection):
                 while not stop_event.is_set():
                     try:
+                        yielded_any = False
+
                         for chunk in connection.read():
+                            yielded_any = True
                             view.write_binary_data(chunk)
+
+                            if stop_event.is_set():
+                                break
+
+                        if not yielded_any:
+                            stop_event.wait(timeout=_EMPTY_READ_BACKOFF_SECONDS)
                     except config.ConnectionClosed:
                         stop_event.set()
                         break

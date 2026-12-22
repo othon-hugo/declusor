@@ -249,13 +249,14 @@ class TestPromptLoopDeclusorException:
 class TestPromptLoopDefensiveGuards:
     """Tests verifying internal defensive guards in PromptLoop subroutines."""
 
-    def test_prompt_loop_read_command_when_session_input_is_none__raises_invalid_operation(
+    def test_prompt_loop_run_when_session_input_is_none__raises_invalid_operation(
         self,
+        dummy_router: testing.DummyRouter,
         dummy_connection: testing.DummyConnection,
         dummy_view: testing.DummyView,
         dummy_file_store: testing.DummyImplantFileStore,
     ) -> None:
-        """_read_command defends against session input dynamically becoming None."""
+        """run defends against session having no input source."""
 
         session_without_input = contract.SessionContext(
             connection=dummy_connection,
@@ -265,8 +266,8 @@ class TestPromptLoopDefensiveGuards:
         )
         prompt = presentation.PromptLoop()
 
-        with pytest.raises(config.InvalidOperation, match="Input source is not available"):
-            prompt._read_command(session_without_input)
+        with pytest.raises(config.InvalidOperation, match="input source"):
+            prompt.run(session_without_input, dummy_router)
 
     def test_prompt_loop_route_command_empty_string__raises_prompt_error(
         self,
@@ -309,5 +310,5 @@ class TestPromptLoopDefensiveGuards:
         prompt = presentation.PromptLoop(router=dummy_router, session=test_session)
         invalid_line = EmptyTokensString("bad_line")
 
-        with pytest.raises(config.PromptError, match="invalid command"):
+        with pytest.raises(config.PromptError, match="empty route"):
             prompt._route_command(invalid_line, test_session, dummy_router)

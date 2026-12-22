@@ -1,21 +1,22 @@
 """Unit tests for TerminalInputSource tab completion and file discovery in declusor.presentation.input_source."""
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from pathlib import Path
 
 import pytest
 
-from declusor import presentation, testing
+from declusor import config, presentation, testing
 
 
 def _get_configured_completer(
     source: presentation.TerminalInputSource,
     routes: list[str],
     assets_dir: Path | None = None,
+    route_completions: Mapping[str, config.RouteCompletionMode] | None = None,
 ) -> Callable[[str, int], str | None]:
     """Helper to configure completer and retrieve the bound readline completer function."""
 
-    source.setup_completer(routes, assets_dir)
+    source.setup_completer(routes, assets_dir, route_completions)
     completer = source.readline_adapter.get_completer()
     assert completer is not None
     return completer
@@ -314,7 +315,15 @@ class TestTerminalInputSourceAssetCompletion:
 
         readline_double = testing.DummyReadlineAdapter(line_buffer="load ")
         source = presentation.TerminalInputSource(readline_adapter=readline_double)
-        completer = _get_configured_completer(source, ["load", "upload"], assets_dir=assets_dir)
+        completer = _get_configured_completer(
+            source,
+            ["load", "upload"],
+            assets_dir=assets_dir,
+            route_completions={
+                "load": config.RouteCompletionMode.MODULE_PATH,
+                "upload": config.RouteCompletionMode.HOST_PATH,
+            },
+        )
 
         assert completer("", 0) == "discovery/"
         assert completer("", 1) is None
@@ -336,16 +345,21 @@ class TestTerminalInputSourceAssetCompletion:
 
         readline_double = testing.DummyReadlineAdapter(line_buffer="load ")
         source = presentation.TerminalInputSource(readline_adapter=readline_double)
-        completer = _get_configured_completer(source, ["load"], assets_dir=assets_dir)
+        completer = _get_configured_completer(
+            source,
+            ["load"],
+            assets_dir=assets_dir,
+            route_completions={"load": config.RouteCompletionMode.MODULE_PATH},
+        )
 
         assert completer("", 0) == "payload.py"
         assert completer("", 1) is None
 
-    def test_terminal_input_source_complete_load__with_explicit_host_prefix__completes_from_host_filesystem(
+    def test_terminal_input_source_complete_load__with_escaping_prefix__returns_none(
         self,
         tmp_path: Path,
     ) -> None:
-        """load command respects explicit ./ prefix to complete from the operator host directory."""
+        """load command enforces MODULE_PATH containment and rejects parent-directory escapes."""
 
         assets_dir = tmp_path / "assets"
         (assets_dir / "modules").mkdir(parents=True)
@@ -355,12 +369,16 @@ class TestTerminalInputSourceAssetCompletion:
         host_dir.mkdir()
         (host_dir / "local_script.py").write_bytes(b"")
 
-        readline_double = testing.DummyReadlineAdapter(line_buffer="load ./loc")
+        readline_double = testing.DummyReadlineAdapter(line_buffer="load ../host/loc")
         source = presentation.TerminalInputSource(readline_adapter=readline_double, working_dir=host_dir)
-        completer = _get_configured_completer(source, ["load"], assets_dir=assets_dir)
+        completer = _get_configured_completer(
+            source,
+            ["load"],
+            assets_dir=assets_dir,
+            route_completions={"load": config.RouteCompletionMode.MODULE_PATH},
+        )
 
-        assert completer("./loc", 0) == "./local_script.py"
-        assert completer("./loc", 1) is None
+        assert completer("../host/loc", 0) is None
 
     def test_terminal_input_source_complete_upload__with_assets_dir__defaults_to_host_filesystem(
         self,
@@ -378,7 +396,15 @@ class TestTerminalInputSourceAssetCompletion:
 
         readline_double = testing.DummyReadlineAdapter(line_buffer="upload ")
         source = presentation.TerminalInputSource(readline_adapter=readline_double, working_dir=host_dir)
-        completer = _get_configured_completer(source, ["upload", "load"], assets_dir=assets_dir)
+        completer = _get_configured_completer(
+            source,
+            ["upload", "load"],
+            assets_dir=assets_dir,
+            route_completions={
+                "upload": config.RouteCompletionMode.HOST_PATH,
+                "load": config.RouteCompletionMode.MODULE_PATH,
+            },
+        )
 
         assert completer("", 0) == "upload_target.bin"
         assert completer("", 1) is None
@@ -399,7 +425,12 @@ class TestTerminalInputSourceAssetCompletion:
 
         readline_double = testing.DummyReadlineAdapter(line_buffer="execute ")
         source = presentation.TerminalInputSource(readline_adapter=readline_double, working_dir=host_dir)
-        completer = _get_configured_completer(source, ["execute"], assets_dir=assets_dir)
+        completer = _get_configured_completer(
+            source,
+            ["execute"],
+            assets_dir=assets_dir,
+            route_completions={"execute": config.RouteCompletionMode.HOST_PATH},
+        )
 
         assert completer("", 0) == "run_me.sh"
         assert completer("", 1) is None
@@ -510,7 +541,39 @@ class TestTerminalInputSourceBlocklistFiltering:
 
         readline_double = testing.DummyReadlineAdapter(line_buffer="load ")
         source = presentation.TerminalInputSource(readline_adapter=readline_double)
-        completer = _get_configured_completer(source, ["load"], assets_dir=assets_dir)
+        completer = _get_configured_completer(
+            source,
+            ["load"],
+            assets_dir=assets_dir,
+            route_completions={"load": config.RouteCompletionMode.MODULE_PATH},
+        )
 
         assert completer("", 0) == "discovery.py"
         assert completer("", 1) is None
+
+    def test_terminal_input_source_complete__caches_matches_and_rejects_negative_state(
+        self,
+        tmp_path: Path,
+    ) -> None:
+        """Repeated readline state queries reuse cached file_lister results and negative state returns None."""
+
+        (tmp_path / "alpha.txt").write_bytes(b"a")
+        (tmp_path / "beta.txt").write_bytes(b"b")
+        calls = 0
+
+        def counting_lister(*args: object, **kwargs: object) -> list[str]:
+            nonlocal calls
+            calls += 1
+            return ["alpha.txt", "beta.txt"]
+
+        prefix = f"{tmp_path}/"
+        readline_double = testing.DummyReadlineAdapter(line_buffer=f"upload {prefix}")
+        source = presentation.TerminalInputSource(readline_adapter=readline_double, file_lister=counting_lister)
+        completer = _get_configured_completer(source, ["upload"])
+
+        assert completer(prefix, -1) is None
+        assert calls == 0
+        assert completer(prefix, 0) == str(tmp_path / "alpha.txt")
+        assert completer(prefix, 1) == str(tmp_path / "beta.txt")
+        assert completer(prefix, 2) is None
+        assert calls == 1

@@ -398,6 +398,45 @@ class TestTerminalViewPositionalParameters:
         with pytest.raises(TypeError, match="positional-only"):
             view.write_success(message="done")  # type: ignore[call-arg]
 
+
+class TestTerminalViewAdapterAndConcurrency:
+    """Tests for _TextStreamBinaryAdapter isolation and thread-safe concurrent writes."""
+
+    def test_terminal_view_write_binary_data__custom_text_stdout__writes_via_adapter_without_buffer_leak(self) -> None:
+        """When custom stdout is an io.StringIO without buffer, binary writes route into it safely."""
+
+        stdout = io.StringIO()
+        view = presentation.TerminalView(stdout=stdout)
+
+        view.write_binary_data(b"hello binary")
+
+        assert stdout.getvalue() == "hello binary"
+
+    def test_terminal_view_concurrent_writes__thread_safe_under_task_lock(self) -> None:
+        """Concurrent message writes serialize cleanly without losing lines."""
+
+        import threading
+
+        stdout = io.StringIO()
+        view = presentation.TerminalView(stdout=stdout)
+        workers: list[threading.Thread] = []
+
+        for idx in range(10):
+
+            def _write(worker_id: int = idx) -> None:
+                for step in range(20):
+                    view.write_message(f"w{worker_id}-{step}")
+
+            thread = threading.Thread(target=_write)
+            workers.append(thread)
+            thread.start()
+
+        for thread in workers:
+            thread.join(timeout=5.0)
+
+        lines = stdout.getvalue().splitlines()
+        assert len(lines) == 200
+
     def test_terminal_view_write_binary_data_keyword_call__raises_type_error(self) -> None:
         """write_binary_data enforces positional-only argument passing for data."""
 

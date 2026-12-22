@@ -319,6 +319,7 @@ class TestDownloadFileExecution:
             DownloadFile(dto, max_bytes=64).read_response(test_session)
 
         assert not dest.exists()
+        assert dummy_connection.is_closed is True
 
     @pytest.mark.parametrize("rendered_value", [None, ""])
     def test_download_file_send_request__unsupported_or_empty_renderer__raises_invalid_operation(

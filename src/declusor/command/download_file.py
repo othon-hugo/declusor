@@ -1,6 +1,6 @@
 """Remote file download command, response decoding, and parameter validation DTO."""
 
-import binascii
+import contextlib
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Final
@@ -10,7 +10,8 @@ from declusor import config, contract, util
 from .base import BaseRenderedCommand, suspend_timeout, validate_command_path
 
 _ENVELOPE_OVERHEAD_BYTES: Final[int] = 1024
-_COMMAND_NAME: Final[str] = "download"
+_COMMAND_NAME: Final[str] = config.OfficialRoute.DOWNLOAD.value
+_DEFAULT_READ_ERROR: Final[str] = "Remote file read failed."
 
 
 @dataclass(frozen=True, init=False)
@@ -19,7 +20,8 @@ class DownloadFileDTO:
 
     Raises:
         config.CommandValidationError: If paths are empty, contain null bytes, or contain control characters.
-        config.StorageValidationError: If the local destination parent directory does not exist.
+        config.StorageValidationError: If the local destination parent directory does not exist
+            or resolves to an existing directory.
     """
 
     source_path: str
@@ -76,7 +78,19 @@ class DownloadFile(BaseRenderedCommand):
     """Download a remote file from the target host and save it atomically to local storage."""
 
     def __init__(self, dto: DownloadFileDTO, /, *, max_bytes: int = config.MAX_FILE_READ_BYTES) -> None:
-        """Initialize DownloadFile with validated parameters and bounded payload ceiling."""
+        """Initialize DownloadFile with validated parameters and bounded payload ceiling.
+
+        Args:
+            dto: Validated download parameters.
+            max_bytes: Positive maximum decoded file size in bytes.
+
+        Raises:
+            TypeError: If ``dto`` is ``None``.
+            ValueError: If ``max_bytes`` is not positive.
+        """
+
+        if dto is None:
+            raise TypeError("DownloadFile: 'dto' cannot be None.")
 
         if max_bytes <= 0:
             raise ValueError(f"max_bytes must be positive, got {max_bytes}.")
@@ -86,7 +100,14 @@ class DownloadFile(BaseRenderedCommand):
         self._max_bytes = max_bytes
 
     def read_response(self, session: contract.SessionContext, /) -> None:
-        """Read framed Base64 response, decode payload, and persist it atomically to disk."""
+        """Read framed Base64 response, decode payload, and persist it atomically to disk.
+
+        Args:
+            session: Active session context containing the connection and view.
+
+        Raises:
+            config.CommandError: If response envelope is malformed, oversized, or fails decoding.
+        """
 
         raw_response = self._read_bounded_response(session.connection)
 
@@ -96,7 +117,7 @@ class DownloadFile(BaseRenderedCommand):
             raise config.CommandError(str(error), command_name=_COMMAND_NAME) from error
 
         if not is_ok:
-            raise config.CommandError(payload or "Remote file read failed.", command_name=_COMMAND_NAME)
+            raise config.CommandError(payload or _DEFAULT_READ_ERROR, command_name=_COMMAND_NAME)
 
         decoded_bytes = _decode_strict_base64(payload)
         saved_path = util.save_file(self._dto.destination_path, decoded_bytes, max_bytes=self._max_bytes)
@@ -104,7 +125,11 @@ class DownloadFile(BaseRenderedCommand):
         session.view.write_success(f"Downloaded {self._dto.source_path!r} to {str(saved_path)!r} ({len(decoded_bytes)} bytes).")
 
     def _read_bounded_response(self, connection: contract.IConnection, /) -> bytes:
-        """Accumulate response bytes up to the Base64-expanded wire ceiling."""
+        """Accumulate response bytes up to the Base64-expanded wire ceiling.
+
+        If the ceiling is exceeded mid-stream, closes the connection so unread
+        protocol bytes cannot desynchronize subsequent commands.
+        """
 
         wire_limit = util.encoded_base64_length(self._max_bytes) + _ENVELOPE_OVERHEAD_BYTES
         buffer = bytearray()
@@ -112,6 +137,9 @@ class DownloadFile(BaseRenderedCommand):
         with suspend_timeout(connection):
             for chunk in connection.read():
                 if len(buffer) + len(chunk) > wire_limit:
+                    with contextlib.suppress(config.ConnectionClosed, config.ConnectionError):
+                        connection.close()
+
                     raise config.CommandError(
                         f"Remote file exceeds maximum download size ({self._max_bytes} bytes).",
                         command_name=_COMMAND_NAME,
@@ -125,10 +153,7 @@ class DownloadFile(BaseRenderedCommand):
 def _decode_strict_base64(encoded: str, /) -> bytes:
     """Strictly decode an ASCII Base64 string into raw file bytes."""
 
-    if not encoded:
-        return b""
-
     try:
         return util.convert_base64_to_bytes(encoded, validate=True)
-    except (binascii.Error, ValueError) as error:
+    except ValueError as error:
         raise config.CommandError(f"Failed to decode remote file payload: {error}", command_name=_COMMAND_NAME) from error
