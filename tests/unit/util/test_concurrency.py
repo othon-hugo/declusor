@@ -185,8 +185,8 @@ class TestTaskPoolLifecycle:
             ready_event.set()
             pool.wait_all()
 
-    def test_task_pool_start_all__previously_set_stop_event__clears_event(self) -> None:
-        """Verify start_all clears the stop event before starting threads."""
+    def test_task_pool_start_all__external_set_stop_event__preserves_cancellation_signal(self) -> None:
+        """Verify start_all does not clear an externally supplied, already-set stop event."""
 
         event = concurrency.TaskEvent()
         event.set()
@@ -196,7 +196,7 @@ class TestTaskPoolLifecycle:
         pool.start_all()
         pool.wait_all()
 
-        assert not event.is_set()
+        assert event.is_set()
 
     def test_task_pool_wait_all__running_threads__blocks_until_completion(self) -> None:
         """Verify wait_all blocks until all threads have completed execution."""
@@ -421,8 +421,8 @@ class TestTaskPoolContextManager:
         assert err1 in exc_info.value.exceptions
         assert err2 in exc_info.value.exceptions
 
-    def test_task_pool_context_manager__outer_exception_with_task_failure__chains_outer_cause(self) -> None:
-        """Verify ExceptionGroup chains the outer with-block exception as its cause."""
+    def test_task_pool_context_manager__outer_exception_with_task_failure__preserves_body_exception(self) -> None:
+        """Verify an exception raised inside the with-block is never masked by worker errors."""
 
         task_err = ValueError("task failure")
         outer_err = RuntimeError("outer with-block failure")
@@ -430,14 +430,12 @@ class TestTaskPoolContextManager:
         pool = concurrency.TaskPool()
         pool.add_task(lambda _: (_ for _ in ()).throw(task_err))
 
-        with pytest.raises(ExceptionGroup) as exc_info:
+        with pytest.raises(RuntimeError, match="outer with-block failure"):
             with pool:
                 pool.wait_all()
                 raise outer_err
 
-        assert exc_info.value.__cause__ is not None
-        assert isinstance(exc_info.value.__cause__, RuntimeError)
-        assert str(exc_info.value.__cause__) == "outer with-block failure"
+        assert task_err in pool.errors
 
 
 class TestTaskPoolIteration:
@@ -461,3 +459,64 @@ class TestTaskPoolIteration:
         pool = concurrency.TaskPool()
 
         assert list(pool) == []
+
+
+class TestTaskPoolLifecycleAndDeadlines:
+    """Verify TaskPoolState transitions, shared monotonic deadlines, and early generator close."""
+
+    def test_task_pool_state__lifecycle_transitions(self) -> None:
+        """Verify TaskPool exposes CREATED -> RUNNING -> DRAINED state transitions."""
+
+        pool = concurrency.TaskPool()
+        initial_state: concurrency.TaskPoolState = pool.state
+        assert initial_state == concurrency.TaskPoolState.CREATED
+
+        pool.add_task(lambda _: 1)
+        pool.start_all()
+        running_state: concurrency.TaskPoolState = pool.state
+        assert running_state == concurrency.TaskPoolState.RUNNING
+
+        pool.wait_all(timeout=1.0)
+        list(pool.return_all(1.0))
+        drained_state: concurrency.TaskPoolState = pool.state
+        assert drained_state == concurrency.TaskPoolState.STOPPED
+
+    def test_task_pool_wait_all__two_stalled_tasks__shares_single_monotonic_deadline(self) -> None:
+        """Two stalled tasks must share one timeout deadline rather than doubling wait time."""
+
+        release = concurrency.TaskEvent()
+        pool = concurrency.TaskPool()
+        pool.add_task(lambda _: release.wait(timeout=2.0), name="stall-1")
+        pool.add_task(lambda _: release.wait(timeout=2.0), name="stall-2")
+        pool.start_all()
+
+        try:
+            start = time.monotonic()
+            pool.wait_all(timeout=0.08)
+            elapsed = time.monotonic() - start
+            assert elapsed < 0.14
+        finally:
+            release.set()
+            pool.wait_all(timeout=1.0)
+
+    def test_task_pool_return_all__closed_early__joins_remaining_workers(self) -> None:
+        """Closing the return_all() generator early signals stop and joins remaining workers."""
+
+        finished = concurrency.TaskEvent()
+
+        def worker(stop_event: concurrency.TaskEvent) -> None:
+            stop_event.wait(timeout=1.0)
+            finished.set()
+
+        pool = concurrency.TaskPool()
+        pool.add_task(lambda _: "first", name="t1")
+        pool.add_task(worker, name="t2")
+        pool.start_all()
+
+        gen = pool.return_all(1.0)
+        first = next(gen)
+        assert first.result == "first"
+
+        gen.close()
+        assert finished.is_set()
+        assert all(not thread.is_alive() for thread in pool._threads)

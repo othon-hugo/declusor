@@ -131,28 +131,34 @@ class TestConvertToBytes:
         assert encoding.convert_to_bytes(b"") == b""
 
 
-class TestConvertBytesToHex:
-    """Verify byte formatting to escaped hex string representations."""
+class TestDecodeHexBytes:
+    """Verify ASCII hexadecimal decoding into raw bytes."""
 
-    def test_convert_bytes_to_hex__empty_bytes__returns_empty_string(self) -> None:
-        """Verify empty bytes input produces an empty string."""
+    def test_decode_hex_bytes__valid_str_and_bytes__returns_decoded_bytes(self) -> None:
+        """Decode valid ASCII hex strings and bytes to raw bytes."""
 
-        assert encoding.convert_bytes_to_hex(b"") == ""
+        assert encoding.decode_hex_bytes("48656c6c6f") == b"Hello"
+        assert encoding.decode_hex_bytes(b"00ff") == b"\x00\xff"
 
-    def test_convert_bytes_to_hex__single_digits__zero_pads_hex_escape(self) -> None:
-        """Verify hex formatting zero-pads single-digit byte values with \\x prefix."""
+    def test_decode_hex_bytes__invalid_ascii_or_hex__raises_value_error(self) -> None:
+        """Reject non-ASCII bytes and invalid hexadecimal characters."""
 
-        assert encoding.convert_bytes_to_hex(b"\x00\x05\x0a\x0f") == r"\x00\x05\x0a\x0f"
+        with pytest.raises(ValueError, match="ASCII"):
+            encoding.decode_hex_bytes(b"\xff\xfe")
 
-    def test_convert_bytes_to_hex__boundary_bytes__formats_null_and_max_byte(self) -> None:
-        """Verify boundary bytes 0x00 and 0xFF format properly."""
+        with pytest.raises(ValueError):
+            encoding.decode_hex_bytes("zz")
 
-        assert encoding.convert_bytes_to_hex(b"\x00\xff") == r"\x00\xff"
 
-    def test_convert_bytes_to_hex__ascii_bytes__formats_hex_escapes(self) -> None:
-        """Verify ASCII characters are formatted as escaped hex values."""
+class TestRenderShellWrapper:
+    """Verify launcher wrapper template rendering."""
 
-        assert encoding.convert_bytes_to_hex(b"ABC") == r"\x41\x42\x43"
+    def test_render_shell_wrapper__replaces_placeholder(self) -> None:
+        """Substitute the script payload into the wrapper template."""
+
+        rendered = encoding.render_shell_wrapper("echo hi", "bash -c '$DECLUSOR_SCRIPT'")
+
+        assert rendered == "bash -c 'echo hi'"
 
 
 class TestConvertToBase64:

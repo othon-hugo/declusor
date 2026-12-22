@@ -3,6 +3,23 @@
 from base64 import b64decode, b64encode
 from hashlib import sha256
 from string import Template
+from typing import Final
+
+__all__ = [
+    "convert_base64_to_bytes",
+    "convert_to_base64",
+    "convert_to_bytes",
+    "decode_hex_bytes",
+    "encoded_base64_length",
+    "format_template",
+    "hash_sha256",
+    "quote",
+    "render_shell_wrapper",
+    "xor_bytes",
+]
+
+_BASE64_INPUT_BLOCK: Final[int] = 3
+_BASE64_OUTPUT_BLOCK: Final[int] = 4
 
 
 def quote(s: str) -> str:
@@ -39,8 +56,31 @@ def format_template(template_str: str, /, **kwargs: str | int) -> str:
     return Template(template_str).safe_substitute(**kwargs)
 
 
+def render_shell_wrapper(
+    payload: str,
+    wrapper_template: str,
+    /,
+    *,
+    placeholder: str = "$DECLUSOR_SCRIPT",
+) -> str:
+    """Inject a script payload into a launcher wrapper template.
+
+    Args:
+        payload: Rendered script payload string.
+        wrapper_template: Wrapper template containing ``placeholder``.
+        placeholder: Variable placeholder name (default ``"$DECLUSOR_SCRIPT"``).
+
+    Returns:
+        Wrapped launcher command string.
+    """
+
+    key = placeholder.removeprefix("$").strip("{}")
+
+    return format_template(wrapper_template, **{key: payload})
+
+
 def convert_to_bytes(data: bytes | str, /) -> bytes:
-    """Converts a string to bytes using UTF-8 encoding, or returns the input if it's already bytes.
+    """Convert a string to UTF-8 bytes, or return bytes unchanged.
 
     Args:
         data: The string or bytes object to convert.
@@ -52,17 +92,25 @@ def convert_to_bytes(data: bytes | str, /) -> bytes:
     return data.encode() if isinstance(data, str) else data
 
 
-def convert_bytes_to_hex(data: bytes, /) -> str:
-    """Convert a bytes object to its hexadecimal string representation.
+def decode_hex_bytes(data: str | bytes, /) -> bytes:
+    """Decode an ASCII hexadecimal string or bytes sequence back into raw bytes.
 
     Args:
-        data: The bytes object to convert.
+        data: Hexadecimal string or ASCII-encoded hex bytes.
 
     Returns:
-        The hexadecimal string representation of the bytes.
+        Decoded raw byte payload.
+
+    Raises:
+        ValueError: If ``data`` contains non-ASCII bytes or invalid hexadecimal characters.
     """
 
-    return "".join(f"\\x{i:02x}" for i in data)
+    try:
+        hex_text = data.decode("ascii") if isinstance(data, bytes) else data
+    except UnicodeDecodeError as error:
+        raise ValueError(f"Hex payload must be valid ASCII: {error}") from error
+
+    return bytes.fromhex(hex_text)
 
 
 def convert_to_base64(data: str | bytes, /) -> str:
@@ -87,6 +135,10 @@ def convert_base64_to_bytes(data: str, /, *, validate: bool = False) -> bytes:
 
     Returns:
         The original bytes representation.
+
+    Raises:
+        binascii.Error: If ``data`` is malformed or (when ``validate=True``) contains
+            non-Base64 characters.
     """
 
     return b64decode(data, validate=validate)
@@ -95,6 +147,12 @@ def convert_base64_to_bytes(data: str, /, *, validate: bool = False) -> bytes:
 def encoded_base64_length(decoded_bytes: int, /) -> int:
     """Compute the exact Base64-encoded ASCII length for a payload of ``decoded_bytes``.
 
+    Args:
+        decoded_bytes: Non-negative raw payload size in bytes.
+
+    Returns:
+        Number of ASCII characters in the Base64 representation.
+
     Raises:
         ValueError: If ``decoded_bytes`` is negative.
     """
@@ -102,7 +160,9 @@ def encoded_base64_length(decoded_bytes: int, /) -> int:
     if decoded_bytes < 0:
         raise ValueError(f"decoded_bytes must be non-negative, got {decoded_bytes}.")
 
-    return ((decoded_bytes + 2) // 3) * 4
+    blocks = (decoded_bytes + _BASE64_INPUT_BLOCK - 1) // _BASE64_INPUT_BLOCK
+
+    return blocks * _BASE64_OUTPUT_BLOCK
 
 
 def hash_sha256(data: str | bytes, /) -> bytes:

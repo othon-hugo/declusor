@@ -235,3 +235,88 @@ class TestValidateSafePathString:
 
         with pytest.raises(ValueError, match="cannot contain control characters"):
             security.validate_safe_path_string("/tmp/bad\npath")
+
+
+class TestNetworkAndCryptoValidators:
+    """Tests for string, host, port, timeout, key, HMAC, and constant-time comparison helpers."""
+
+    def test_validate_non_empty_string__valid_and_invalid(self) -> None:
+        """Strip valid strings and reject non-strings or blank input."""
+
+        assert security.validate_non_empty_string("  ok  ") == "ok"
+
+        with pytest.raises(TypeError, match="must be a string"):
+            security.validate_non_empty_string(123)  # type: ignore[arg-type]
+
+        with pytest.raises(ValueError, match="cannot be empty"):
+            security.validate_non_empty_string("   \t ")
+
+    def test_validate_host__valid_and_injection_chars(self) -> None:
+        """Accept clean host/IP literals and reject whitespace, control, or shell metacharacters."""
+
+        assert security.validate_host(" 127.0.0.1 ") == "127.0.0.1"
+        assert security.validate_host("::1") == "::1"
+
+        for bad in ("", "127.0.0.1 80", "bad\nhost", "host;id", "host$(x)", "a'b", 'a"b'):
+            with pytest.raises(ValueError):
+                security.validate_host(bad)
+
+    def test_validate_port__bounds_and_bool_rejection(self) -> None:
+        """Validate port integer range and reject booleans and non-integers."""
+
+        assert security.validate_port(0) == 0
+        assert security.validate_port(4444) == 4444
+        assert security.validate_port(65535) == 65535
+
+        with pytest.raises(TypeError, match="must be an integer"):
+            security.validate_port(True)
+
+        with pytest.raises(TypeError, match="must be an integer"):
+            security.validate_port("4444")  # type: ignore[arg-type]
+
+        for bad in (-1, 65536):
+            with pytest.raises(ValueError, match="must be between"):
+                security.validate_port(bad)
+
+    def test_validate_timeout__finite_bounds_and_allow_zero(self) -> None:
+        """Validate finite timeout values, allow_zero behavior, and reject booleans/NaN/inf."""
+
+        assert security.validate_timeout(1.5) == 1.5
+        assert security.validate_timeout(0, allow_zero=True) == 0.0
+
+        with pytest.raises(TypeError, match="must be a finite number"):
+            security.validate_timeout(False)
+
+        for bad in (float("nan"), float("inf"), float("-inf"), -0.1, 0.0):
+            with pytest.raises(ValueError):
+                security.validate_timeout(bad)
+
+        with pytest.raises(ValueError, match="non-negative"):
+            security.validate_timeout(-0.5, allow_zero=True)
+
+    def test_validate_non_empty_key__str_bytes_and_invalid(self) -> None:
+        """Encode string keys as UTF-8, accept non-empty bytes, and reject empty or wrong types."""
+
+        assert security.validate_non_empty_key("secret") == b"secret"
+        assert security.validate_non_empty_key(b"\x01\x02") == b"\x01\x02"
+
+        with pytest.raises(TypeError, match="must be str or bytes"):
+            security.validate_non_empty_key(42)  # type: ignore[arg-type]
+
+        for bad in ("", b""):
+            with pytest.raises(ValueError, match="cannot be empty"):
+                security.validate_non_empty_key(bad)
+
+    def test_compute_hmac_sha256_and_constant_time_equals(self) -> None:
+        """Compute deterministic 32-byte HMAC-SHA256 digests and compare in constant time."""
+
+        digest_a = security.compute_hmac_sha256(b"key", b"part1", b"part2")
+        digest_b = security.compute_hmac_sha256(b"key", b"part1part2")
+        digest_c = security.compute_hmac_sha256(b"other", b"part1part2")
+
+        assert len(digest_a) == 32
+        assert security.constant_time_equals(digest_a, digest_b) is True
+        assert security.constant_time_equals(digest_a, digest_c) is False
+
+        with pytest.raises(ValueError, match="HMAC key cannot be empty"):
+            security.compute_hmac_sha256(b"", b"data")

@@ -1,14 +1,25 @@
-"""Custom argument parser subclasses and typed argument definition builders."""
+"""Custom argument parser subclasses, command-line splitters, and typed argument builders."""
 
 import shlex
 import types
 from argparse import Action, ArgumentParser, HelpFormatter
 from collections.abc import Mapping
-from typing import Final, NoReturn, Protocol, Union, get_args, get_origin
+from typing import Final, NoReturn, Protocol, Union, get_args, get_origin, get_type_hints
 
 from declusor import config
 
-UNION_TYPES: Final = (Union, types.UnionType)
+__all__ = [
+    "ArgumentDefinitions",
+    "ParsedCommandArguments",
+    "Parser",
+    "build_command_parser",
+    "extract_argument_definitions",
+    "parse_command_arguments",
+    "parse_status_envelope",
+    "split_command_line",
+]
+
+_UNION_TYPES: Final = (Union, types.UnionType)
 
 type SupportedType = type[str] | type[int]
 """Primitive types accepted as command-line arguments."""
@@ -23,35 +34,21 @@ type ParsedCommandArguments = dict[str, object]
 """Extracted argument-value pairs resulting from command parsing."""
 
 
-class _HelpFormatterFactory(Protocol):
-    """Protocol for HelpFormatter factory callables."""
-
-    def __call__(self, *, prog: str) -> HelpFormatter: ...
-
-
-class _CompactHelpFormatter(HelpFormatter):
-    """HelpFormatter that prints option metavar/choices once after all aliases."""
-
-    def _format_action_invocation(self, action: Action) -> str:
-        """Format option aliases without duplicating metavar for short and long flags."""
-
-        if not action.option_strings or action.nargs == 0:
-            return super()._format_action_invocation(action)
-
-        default = self._get_default_metavar_for_optional(action)
-        args_string = self._format_args(action, default)
-
-        return f"{', '.join(action.option_strings)} {args_string}"
-
-
 class Parser(ArgumentParser):
-    """Custom argument parser that extends argparse.ArgumentParser."""
+    """Custom argument parser that extends ``argparse.ArgumentParser``."""
 
     MAX_HELP_POSITION: Final[int] = 64
     """Maximum character offset for aligning option help messages in formatting output."""
 
     def __init__(self, /, prog: str | None = None, usage: str | None = None, description: str | None = None, add_help: bool = True) -> None:
-        """Initialize custom argument parser with customized help formatter."""
+        """Initialize custom argument parser with compact help formatter.
+
+        Args:
+            prog: Program name displayed in usage text.
+            usage: Explicit usage string override.
+            description: Help description shown above options.
+            add_help: Whether to register ``-h/--help`` options.
+        """
 
         formatter_class = self.get_formatter_class()
 
@@ -64,45 +61,142 @@ class Parser(ArgumentParser):
         )
 
     def error(self, message: str) -> NoReturn:
-        """Overrides the default ArgumentParser error behavior."""
+        """Raise ``config.ParserError`` instead of exiting the process.
+
+        Args:
+            message: Diagnostic error message from argparse.
+
+        Raises:
+            config.ParserError: Always raised with ``message``.
+        """
 
         raise config.ParserError(message)
 
-    def get_formatter_class(self) -> _HelpFormatterFactory:
-        """Subclasses can override this to customize help formatting."""
+    def get_formatter_class(self) -> "_HelpFormatterFactory":
+        """Return the help formatter factory used by this parser."""
 
         return self._default_formatter_factory
 
     @classmethod
     def _default_formatter_factory(cls, *, prog: str) -> HelpFormatter:
-        """Construct a compact HelpFormatter configured with max_help_position."""
+        """Construct a compact HelpFormatter configured with ``max_help_position``."""
 
         return _CompactHelpFormatter(prog, max_help_position=cls.MAX_HELP_POSITION)
 
 
-def build_command_parser(definitions: ArgumentDefinitions) -> Parser:
-    """Builds and configures a command parser based on argument definitions.
+def split_command_line(line: str, /) -> tuple[str, str]:
+    """Split a raw interactive input line into ``(route, arg_text)``.
 
     Args:
-        definitions: A mapping of argument names to their expected types.
+        line: Raw command line entered by the operator.
 
     Returns:
-        A configured Parser instance ready to process input arguments.
+        Tuple containing the command route token and the stripped argument remainder.
 
     Raises:
-        InvalidOperation: If an argument type is not supported.
+        ValueError: If ``line`` is empty or whitespace-only.
     """
 
-    parser: Parser = Parser(add_help=False)
+    stripped_line = line.strip()
+
+    if not stripped_line:
+        raise ValueError("Command line cannot be empty.")
+
+    parts = stripped_line.split(maxsplit=1)
+
+    if not parts:
+        raise ValueError("Command line cannot be empty.")
+
+    route = parts[0]
+    argument_text = parts[1].strip() if len(parts) > 1 else ""
+
+    return route, argument_text
+
+
+_ARGUMENT_DEFINITIONS_CACHE: dict[type[object], ArgumentDefinitions] = {}
+
+
+def extract_argument_definitions(schema: type[object], /) -> ArgumentDefinitions:
+    """Resolve and cache type-hint definitions for a TypedDict argument schema.
+
+    Args:
+        schema: TypedDict or class carrying annotated command argument fields.
+
+    Returns:
+        Cached mapping of argument names to their declared types.
+    """
+
+    cached = _ARGUMENT_DEFINITIONS_CACHE.get(schema)
+
+    if cached is not None:
+        return cached
+
+    definitions = get_type_hints(schema)
+    _ARGUMENT_DEFINITIONS_CACHE[schema] = definitions
+
+    return definitions
+
+
+def parse_command_arguments(line: str, definitions: ArgumentDefinitions, allow_unknown: bool = False) -> tuple[ParsedCommandArguments, list[str]]:
+    """Parse command arguments from a string based on provided definitions.
+
+    Args:
+        line: Command argument string to parse.
+        definitions: Mapping of argument names to their expected types (``str`` or ``int``).
+        allow_unknown: If True, unknown arguments are returned instead of raising an error.
+
+    Returns:
+        Tuple containing parsed argument dictionary and list of unknown tokens.
+
+    Raises:
+        config.InvalidOperation: If an argument type is not supported.
+        config.ParserError: If there is a syntax or parsing error.
+    """
+
+    cleaned_line = line.strip()
+
+    if not cleaned_line and not definitions:
+        return {}, []
+
+    parser = build_command_parser(definitions)
+
+    try:
+        args_list = shlex.split(cleaned_line) if cleaned_line else []
+    except ValueError as error:
+        raise config.ParserError(f"Parsing error: {error}") from error
+
+    if allow_unknown:
+        namespace, unrecognized_args = parser.parse_known_args(args_list)
+    else:
+        namespace = parser.parse_args(args_list)
+        unrecognized_args = []
+
+    return vars(namespace), unrecognized_args
+
+
+def build_command_parser(definitions: ArgumentDefinitions) -> Parser:
+    """Build and configure a command parser based on argument definitions.
+
+    Args:
+        definitions: Mapping of argument names to their expected types.
+
+    Returns:
+        Configured ``Parser`` instance ready to process input arguments.
+
+    Raises:
+        config.InvalidOperation: If an argument type is not supported.
+    """
+
+    parser = Parser(add_help=False)
 
     for arg_name, raw_type in definitions.items():
         origin: object = get_origin(raw_type)
         target_type: object = raw_type
         is_optional = False
 
-        if origin in UNION_TYPES:
+        if origin in _UNION_TYPES:
             all_args: tuple[object, ...] = get_args(raw_type)
-            non_none_args: list[object] = [a for a in all_args if a is not type(None)]
+            non_none_args: list[object] = [arg for arg in all_args if arg is not type(None)]
 
             if len(non_none_args) < len(all_args):
                 is_optional = True
@@ -125,47 +219,6 @@ def build_command_parser(definitions: ArgumentDefinitions) -> Parser:
     return parser
 
 
-def parse_command_arguments(line: str, definitions: ArgumentDefinitions, allow_unknown: bool = False) -> tuple[ParsedCommandArguments, list[str]]:
-    """Parses command arguments from a string based on provided definitions.
-
-    Args:
-        line: The command line string to parse.
-        definitions: A mapping of argument names to their expected types (str or int).
-        allow_unknown: If True, unknown arguments are returned instead of raising an error.
-
-    Returns:
-        A tuple containing:
-            - dict of parsed arguments
-            - list of unknown arguments (if allow_unknown=True)
-
-    Raises:
-        InvalidOperation: If an argument type is not supported.
-        ParserError: If there is a syntax or parsing error.
-    """
-
-    cleaned_line: str = line.strip()
-
-    if not cleaned_line and not definitions:
-        return {}, []
-
-    parser: Parser = build_command_parser(definitions)
-
-    try:
-        args_list: list[str] = shlex.split(cleaned_line) if cleaned_line else []
-    except ValueError as e:
-        raise config.ParserError(f"Parsing error: {e}") from e
-
-    unrecognized_args: list[str]
-
-    if allow_unknown:
-        namespace, unrecognized_args = parser.parse_known_args(args_list)
-    else:
-        namespace = parser.parse_args(args_list)
-        unrecognized_args = []
-
-    return vars(namespace), unrecognized_args
-
-
 def parse_status_envelope(
     raw_response: bytes,
     /,
@@ -177,6 +230,11 @@ def parse_status_envelope(
 
     Scans non-empty lines from the end so benign preceding output does not mask
     the terminal status envelope.
+
+    Args:
+        raw_response: Raw UTF-8 response bytes received from the remote implant.
+        ok_prefix: Prefix marking a successful response line.
+        err_prefix: Prefix marking a failed response line.
 
     Returns:
         ``(True, payload)`` when an ``ok_prefix`` line is matched, or
@@ -197,3 +255,24 @@ def parse_status_envelope(
             return False, line[len(err_prefix) :].strip()
 
     raise ValueError("Malformed or empty status envelope.")
+
+
+class _HelpFormatterFactory(Protocol):
+    """Protocol for HelpFormatter factory callables."""
+
+    def __call__(self, *, prog: str) -> HelpFormatter: ...
+
+
+class _CompactHelpFormatter(HelpFormatter):
+    """HelpFormatter that prints option metavar/choices once after all aliases."""
+
+    def _format_action_invocation(self, action: Action) -> str:
+        """Format option aliases without duplicating metavar for short and long flags."""
+
+        if not action.option_strings or action.nargs == 0:
+            return super()._format_action_invocation(action)
+
+        default = self._get_default_metavar_for_optional(action)
+        args_string = self._format_args(action, default)
+
+        return f"{', '.join(action.option_strings)} {args_string}"

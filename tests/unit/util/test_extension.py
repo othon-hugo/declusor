@@ -4,6 +4,9 @@ import sys
 from pathlib import Path
 from types import ModuleType
 
+import pytest
+
+from declusor import config
 from declusor.util import extension
 
 
@@ -253,11 +256,17 @@ class TestImportPluginFromFile:
         src_str = str(src_dir)
         assert src_str not in sys.path
 
-        result = extension.import_extension_from_file("src_sys_path_test", init_file, SampleBase)
+        try:
+            result = extension.import_extension_from_file("src_sys_path_test", init_file, SampleBase)
 
-        assert result is not None
-        assert getattr(result, "is_src_present", False) is True
-        assert src_str not in sys.path
+            assert result is not None
+            assert getattr(result, "is_src_present", False) is True
+            assert src_str in sys.path
+            assert result.__module__ in sys.modules
+        finally:
+            if src_str in sys.path:
+                sys.path.remove(src_str)
+            sys.modules.pop("declusor_dynamic_extension_src_sys_path_test", None)
 
     def test_import_plugin_from_file__src_already_in_sys_path__preserves_existing_sys_path(self, tmp_path: Path) -> None:
         """Verify if src is already present in sys.path, it is not removed in finally."""
@@ -282,8 +291,8 @@ class TestImportPluginFromFile:
             if src_str in sys.path:
                 sys.path.remove(src_str)
 
-    def test_import_plugin_from_file__injected_import_state__restores_custom_containers(self, tmp_path: Path) -> None:
-        """Verify loading can use caller-owned import state without leaking the temporary module."""
+    def test_import_plugin_from_file__injected_import_state__retains_on_success_and_restores_on_failure(self, tmp_path: Path) -> None:
+        """Verify successful imports stay registered while failed imports roll back custom containers."""
 
         file_path = tmp_path / "implant.py"
         file_path.write_text(
@@ -305,7 +314,25 @@ class TestImportPluginFromFile:
 
         assert result is not None
         assert module_search_path == []
-        assert module_registry[module_name] is existing_module
+        assert result.__module__ == module_name
+        assert module_registry[module_name] is not existing_module
+
+        failing_path = tmp_path / "broken.py"
+        failing_path.write_text("raise RuntimeError('boom')\n", encoding="utf-8")
+        fail_name = "declusor_dynamic_extension_injected_fail"
+        fail_registry: dict[str, ModuleType] = {fail_name: existing_module}
+
+        with pytest.warns(config.DeclusorWarning):
+            failed = extension.import_extension_from_file(
+                "injected_fail",
+                failing_path,
+                SampleBase,
+                module_search_path=module_search_path,
+                module_registry=fail_registry,
+            )
+
+        assert failed is None
+        assert fail_registry[fail_name] is existing_module
 
     def test_import_plugin_from_file__nonexistent_file__returns_none(self, tmp_path: Path) -> None:
         """Verify import_plugin_from_file returns None when target file does not exist."""

@@ -106,9 +106,16 @@ class IncompatibleSessionError(InvalidOperation):
         reasons: tuple[str, ...],
         compatible_transports: tuple[str, ...] = (),
         compatible_implants: tuple[str, ...] = (),
-        verbose: bool = False,
     ) -> None:
-        """Initialize incompatibility error with structured reasons and actionable alternatives."""
+        """Initialize incompatibility error with structured reasons and actionable alternatives.
+
+        Args:
+            implant_name: Name of the selected implant extension.
+            transport_name: Name of the selected transport extension.
+            reasons: Human-readable incompatibility reason messages.
+            compatible_transports: Names of transports compatible with the selected implant.
+            compatible_implants: Names of implants compatible with the selected transport.
+        """
 
         self.implant_name = implant_name
         self.transport_name = transport_name
@@ -118,14 +125,13 @@ class IncompatibleSessionError(InvalidOperation):
 
         parts = list(self.reasons) if self.reasons else [f"Implant {implant_name!r} is incompatible with transport {transport_name!r}."]
 
-        if verbose:
-            if self.compatible_transports:
-                transports_list = ", ".join(repr(name) for name in self.compatible_transports)
-                parts.append(f"Compatible transports for {implant_name!r}: {transports_list}.")
+        if self.compatible_transports:
+            transports_list = ", ".join(repr(name) for name in self.compatible_transports)
+            parts.append(f"Compatible transports for {implant_name!r}: {transports_list}.")
 
-            if self.compatible_implants:
-                implants_list = ", ".join(repr(name) for name in self.compatible_implants)
-                parts.append(f"Compatible implants for {transport_name!r}: {implants_list}.")
+        if self.compatible_implants:
+            implants_list = ", ".join(repr(name) for name in self.compatible_implants)
+            parts.append(f"Compatible implants for {transport_name!r}: {implants_list}.")
 
         super().__init__(" ".join(parts))
 

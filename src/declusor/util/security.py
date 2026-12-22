@@ -1,5 +1,8 @@
-"""Security validation guards, path traversal checks, and CSPRNG token utilities."""
+"""Security validation guards, network validators, HMAC helpers, and CSPRNG token utilities."""
 
+import hashlib
+import hmac
+import math
 import secrets
 from collections.abc import Iterable
 from pathlib import Path
@@ -7,7 +10,48 @@ from typing import Final
 
 from declusor import config
 
+__all__ = [
+    "compute_hmac_sha256",
+    "constant_time_equals",
+    "generate_nonce",
+    "validate_file_extension",
+    "validate_file_relative",
+    "validate_host",
+    "validate_non_empty_key",
+    "validate_non_empty_string",
+    "validate_port",
+    "validate_safe_path_string",
+    "validate_timeout",
+]
+
 _ASCII_CONTROL_CHAR_LIMIT: Final[int] = 32
+_FORBIDDEN_HOST_CHARS: Final[frozenset[str]] = frozenset("\"'$`\\;/&|<>(){}")
+
+
+def validate_non_empty_string(value: str, /, *, label: str = "Value") -> str:
+    """Validate that a value is a string containing non-whitespace characters.
+
+    Args:
+        value: Input string to validate.
+        label: Human-readable field prefix used in error messages.
+
+    Returns:
+        Stripped non-empty string.
+
+    Raises:
+        TypeError: If ``value`` is not a ``str``.
+        ValueError: If ``value`` is empty or contains only whitespace.
+    """
+
+    if not isinstance(value, str):
+        raise TypeError(f"{label} must be a string, got {type(value).__name__}.")
+
+    cleaned = value.strip()
+
+    if not cleaned:
+        raise ValueError(f"{label} cannot be empty.")
+
+    return cleaned
 
 
 def validate_safe_path_string(raw_path: str, /, *, label: str = "Path") -> str:
@@ -21,13 +65,11 @@ def validate_safe_path_string(raw_path: str, /, *, label: str = "Path") -> str:
         Stripped validated path string.
 
     Raises:
+        TypeError: If ``raw_path`` is not a ``str``.
         ValueError: If the path is empty, contains null bytes, or contains ASCII control characters.
     """
 
-    cleaned = raw_path.strip()
-
-    if not cleaned:
-        raise ValueError(f"{label} cannot be empty.")
+    cleaned = validate_non_empty_string(raw_path, label=label)
 
     if "\0" in cleaned:
         raise ValueError(f"{label} cannot contain null bytes.")
@@ -36,6 +78,163 @@ def validate_safe_path_string(raw_path: str, /, *, label: str = "Path") -> str:
         raise ValueError(f"{label} cannot contain control characters or newlines.")
 
     return cleaned
+
+
+def validate_host(host: str, /, *, label: str = "Host") -> str:
+    """Validate a hostname or IP literal against emptiness and injection metacharacters.
+
+    Args:
+        host: Hostname, IPv4, or IPv6 literal string.
+        label: Human-readable field prefix used in error messages.
+
+    Returns:
+        Stripped validated host string.
+
+    Raises:
+        TypeError: If ``host`` is not a ``str``.
+        ValueError: If ``host`` is empty, contains whitespace, control characters,
+            or shell/Python quote and command metacharacters.
+    """
+
+    cleaned = validate_non_empty_string(host, label=label)
+
+    if any(char.isspace() or ord(char) < _ASCII_CONTROL_CHAR_LIMIT for char in cleaned):
+        raise ValueError(f"{label} cannot contain whitespace or control characters.")
+
+    if any(char in _FORBIDDEN_HOST_CHARS for char in cleaned):
+        raise ValueError(f"{label} contains forbidden characters.")
+
+    return cleaned
+
+
+def validate_port(port: int, /, *, label: str = "Port") -> int:
+    """Validate a TCP/UDP port integer within ``config.MIN_PORT..config.MAX_PORT``.
+
+    Args:
+        port: Port number to validate.
+        label: Human-readable field prefix used in error messages.
+
+    Returns:
+        Validated port integer.
+
+    Raises:
+        TypeError: If ``port`` is not an ``int`` or is a ``bool``.
+        ValueError: If ``port`` falls outside ``[MIN_PORT, MAX_PORT]``.
+    """
+
+    if isinstance(port, bool) or not isinstance(port, int):
+        raise TypeError(f"{label} must be an integer, got {type(port).__name__}.")
+
+    if not (config.MIN_PORT <= port <= config.MAX_PORT):
+        raise ValueError(f"{label} must be between {config.MIN_PORT} and {config.MAX_PORT}, got {port}.")
+
+    return port
+
+
+def validate_timeout(
+    timeout: float,
+    /,
+    *,
+    allow_zero: bool = False,
+    label: str = "Timeout",
+) -> float:
+    """Validate a finite numeric timeout value.
+
+    Args:
+        timeout: Timeout duration in seconds.
+        allow_zero: Whether ``0.0`` (non-blocking) is accepted.
+        label: Human-readable field prefix used in error messages.
+
+    Returns:
+        Validated timeout as ``float``.
+
+    Raises:
+        TypeError: If ``timeout`` is a ``bool`` or not numeric.
+        ValueError: If ``timeout`` is NaN, infinite, negative, or zero when disallowed.
+    """
+
+    if isinstance(timeout, bool) or not isinstance(timeout, (int, float)):
+        raise TypeError(f"{label} must be a finite number, got {type(timeout).__name__}.")
+
+    value = float(timeout)
+
+    if not math.isfinite(value):
+        raise ValueError(f"{label} must be finite, got {timeout!r}.")
+
+    if allow_zero:
+        if value < 0:
+            raise ValueError(f"{label} must be non-negative, got {timeout}.")
+    elif value <= 0:
+        raise ValueError(f"{label} must be positive, got {timeout}.")
+
+    return value
+
+
+def validate_non_empty_key(key: str | bytes, /, *, label: str = "Key") -> bytes:
+    """Encode and validate that a cryptographic or obfuscation key is non-empty.
+
+    Args:
+        key: Key material as ``str`` (UTF-8 encoded) or ``bytes``.
+        label: Human-readable field prefix used in error messages.
+
+    Returns:
+        Non-empty key bytes.
+
+    Raises:
+        TypeError: If ``key`` is neither ``str`` nor ``bytes``.
+        ValueError: If the resulting key byte sequence is empty.
+    """
+
+    if isinstance(key, str):
+        key_bytes = key.encode("utf-8")
+    elif isinstance(key, bytes):
+        key_bytes = key
+    else:
+        raise TypeError(f"{label} must be str or bytes, got {type(key).__name__}.")
+
+    if not key_bytes:
+        raise ValueError(f"{label} cannot be empty.")
+
+    return key_bytes
+
+
+def compute_hmac_sha256(key: bytes, *parts: bytes) -> bytes:
+    """Compute an HMAC-SHA256 digest over one or more ordered byte segments.
+
+    Args:
+        key: Non-empty secret key bytes.
+        *parts: Ordered byte segments fed into the MAC.
+
+    Returns:
+        32-byte HMAC-SHA256 digest.
+
+    Raises:
+        ValueError: If ``key`` is empty.
+    """
+
+    if not key:
+        raise ValueError("HMAC key cannot be empty.")
+
+    mac = hmac.new(key, digestmod=hashlib.sha256)
+
+    for part in parts:
+        mac.update(part)
+
+    return mac.digest()
+
+
+def constant_time_equals(left: bytes, right: bytes, /) -> bool:
+    """Compare two byte sequences in constant time to prevent timing side-channels.
+
+    Args:
+        left: First byte sequence.
+        right: Second byte sequence.
+
+    Returns:
+        True when both sequences are equal, False otherwise.
+    """
+
+    return hmac.compare_digest(left, right)
 
 
 def validate_file_extension(file: str | Path, allowed_extensions: Iterable[str]) -> bool:

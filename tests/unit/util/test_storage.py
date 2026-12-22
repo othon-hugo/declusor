@@ -63,6 +63,7 @@ class TestLoadFile:
 
         assert exc_info.value.path == directory.resolve()
 
+    @pytest.mark.skipif(os.geteuid() == 0, reason="root bypasses chmod 000 permission checks")
     def test_load_file__unreadable_file__raises_storage_validation_error_with_cause(self, tmp_path: Path) -> None:
         """Verify load_file wraps unreadable file OSError into StorageValidationError with cause."""
 
@@ -235,3 +236,93 @@ class TestExtractFilenameAndResolveDestination:
         for bad in ("", ".", ".."):
             with pytest.raises(ValueError, match="Cannot derive a valid local filename"):
                 storage.resolve_destination_path(None, fallback_name=bad, base_dir=tmp_path)
+
+    def test_resolve_destination_path__whitespace_or_null_byte__raises_storage_validation_error(self, tmp_path: Path) -> None:
+        """Reject whitespace-only and null-byte destination paths."""
+
+        for bad in ("   ", "out\x00.bin"):
+            with pytest.raises(config.StorageValidationError):
+                storage.resolve_destination_path(bad, fallback_name="fallback.bin", base_dir=tmp_path)
+
+    def test_resolve_destination_path__directory_with_invalid_fallback__raises_value_error(self, tmp_path: Path) -> None:
+        """Reject directory targets when fallback_name cannot form a filename."""
+
+        sub_dir = tmp_path / "downloads"
+        sub_dir.mkdir()
+
+        with pytest.raises(ValueError, match="Cannot derive a valid local filename"):
+            storage.resolve_destination_path(sub_dir, fallback_name="..", base_dir=tmp_path)
+
+
+class TestSourceLoadingAndAtomicSave:
+    """Tests for resolve_source_path, load_text_file, create_parents, load_file bounds, and atomic rollback."""
+
+    def test_resolve_source_path__existing_file__returns_resolved_path(self, tmp_path: Path) -> None:
+        """resolve_source_path returns canonical resolved Path for an existing regular file."""
+
+        src = tmp_path / "input.txt"
+        src.write_bytes(b"hello")
+
+        assert storage.resolve_source_path(src) == src.resolve()
+
+    def test_resolve_source_path__missing_or_directory__raises_storage_validation_error(self, tmp_path: Path) -> None:
+        """resolve_source_path rejects missing paths and directories."""
+
+        with pytest.raises(config.StorageValidationError):
+            storage.resolve_source_path(tmp_path / "missing.txt")
+
+        with pytest.raises(config.StorageValidationError):
+            storage.resolve_source_path(tmp_path)
+
+    def test_load_text_file__valid_utf8__returns_decoded_text(self, tmp_path: Path) -> None:
+        """load_text_file reads and decodes UTF-8 file content."""
+
+        src = tmp_path / "note.txt"
+        src.write_text("declusor-ok", encoding="utf-8")
+
+        assert storage.load_text_file(src) == "declusor-ok"
+
+    def test_load_file__invalid_max_bytes_or_oversized__rejects(self, tmp_path: Path) -> None:
+        """load_file rejects non-positive max_bytes and files exceeding max_bytes."""
+
+        src = tmp_path / "big.bin"
+        src.write_bytes(b"123456")
+
+        with pytest.raises(ValueError, match="max_bytes must be positive"):
+            storage.load_file(src, max_bytes=0)
+
+        with pytest.raises(config.StorageValidationError):
+            storage.load_file(src, max_bytes=4)
+
+    def test_save_file__create_parents_true__creates_nested_directories(self, tmp_path: Path) -> None:
+        """save_file creates missing parent directories when create_parents=True."""
+
+        target = tmp_path / "a" / "b" / "out.bin"
+
+        saved = storage.save_file(target, b"nested", create_parents=True)
+
+        assert saved == target.resolve()
+        assert target.read_bytes() == b"nested"
+
+    def test_save_file__replace_failure__rolls_back_temp_file_and_preserves_existing(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """When atomic os.replace fails, no temporary file leaks and original file stays intact."""
+
+        import os
+
+        target = tmp_path / "existing.bin"
+        target.write_bytes(b"original")
+
+        def fail_replace(src: str | os.PathLike[str], dst: str | os.PathLike[str]) -> None:
+            raise OSError("simulated replace failure")
+
+        monkeypatch.setattr(os, "replace", fail_replace)
+
+        with pytest.raises(config.StorageValidationError, match="simulated replace failure"):
+            storage.save_file(target, b"replacement")
+
+        assert target.read_bytes() == b"original"
+        assert [p.name for p in tmp_path.iterdir()] == ["existing.bin"]

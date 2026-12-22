@@ -7,7 +7,7 @@ import types
 
 import pytest
 
-from declusor import lang
+from declusor.util import lang
 
 
 class TestCompileSource:
@@ -227,3 +227,36 @@ class TestBytecodeCompatibility:
 
         compatible = lang.python.check_bytecode_compatibility(magic, [3])
         assert compatible is False
+
+
+class TestSanitizeSourceEmptyBodies:
+    """Regression tests ensuring docstring-only and annotation-only blocks stay syntactically valid."""
+
+    def test_sanitize_source__docstring_only_def_async_def_and_class__emits_pass_body(self) -> None:
+        """Stripping docstrings from docstring-only blocks inserts pass so output compiles cleanly."""
+
+        source = (
+            "def sync_fn():\n"
+            '    """Only a docstring."""\n'
+            "\n"
+            "async def async_fn():\n"
+            '    """Only an async docstring."""\n'
+            "\n"
+            "class EmptyCls:\n"
+            '    """Only a class docstring."""\n'
+        )
+
+        sanitized = lang.python.sanitize_source(source)
+
+        assert "Only a docstring" not in sanitized
+        compile(sanitized, "<sanitized>", "exec")
+
+    def test_sanitize_source__annotation_only_class_with_docstring__emits_valid_body(self) -> None:
+        """Stripping docstrings from annotation-only definitions preserves valid syntax."""
+
+        source = 'class Annotated:\n    """Doc."""\n    value: int\n'
+
+        sanitized = lang.python.sanitize_source(source)
+
+        assert "Doc." not in sanitized
+        compile(sanitized, "<sanitized>", "exec")

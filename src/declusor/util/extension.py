@@ -3,12 +3,20 @@
 import importlib.util
 import inspect
 import sys
+import threading
 import warnings
 from collections.abc import MutableMapping, MutableSequence
 from pathlib import Path
 from types import ModuleType
 
 from declusor import config
+
+__all__ = [
+    "find_extension_entry",
+    "import_extension_from_file",
+]
+
+_IMPORT_LOCK = threading.Lock()
 
 
 def find_extension_entry(
@@ -62,6 +70,11 @@ def import_extension_from_file(
 ) -> type[object] | None:
     """Dynamically import a module or package from file and extract a subclass of ``expected_type``.
 
+    On successful extraction, the loaded module stays registered in
+    ``module_registry`` so returned classes retain valid ``__module__`` lookup
+    for ``typing.get_type_hints()`` and ``inspect``. On failure, all synthetic
+    module entries added during the import attempt are rolled back.
+
     Args:
         module_name: Unique suffix identifier for the loaded module.
         file_path: Path to the target Python file (or package ``__init__.py``).
@@ -79,51 +92,70 @@ def import_extension_from_file(
     active_search_path = module_search_path if module_search_path is not None else sys.path
     active_module_registry = module_registry if module_registry is not None else sys.modules
 
-    added_sys_path: str | None = None
+    with _IMPORT_LOCK:
+        added_sys_path: str | None = None
 
-    if file_path.parent.parent.name == "src":
-        src_path = str(file_path.parent.parent)
+        if file_path.parent.parent.name == "src":
+            src_path = str(file_path.parent.parent)
 
-        if src_path not in active_search_path:
-            active_search_path.insert(0, src_path)
-            added_sys_path = src_path
+            if src_path not in active_search_path:
+                active_search_path.insert(0, src_path)
+                added_sys_path = src_path
 
-    previous_module = active_module_registry.get(full_module_name)
+        previous_module = active_module_registry.get(full_module_name)
+        loaded_ok = False
 
-    try:
         try:
-            spec = importlib.util.spec_from_file_location(
-                full_module_name,
-                file_path,
-                submodule_search_locations=search_locations,
-            )
+            try:
+                spec = importlib.util.spec_from_file_location(
+                    full_module_name,
+                    file_path,
+                    submodule_search_locations=search_locations,
+                )
 
-            if not spec or not spec.loader:
+                if not spec or not spec.loader:
+                    return None
+
+                module = importlib.util.module_from_spec(spec)
+                active_module_registry[full_module_name] = module
+                spec.loader.exec_module(module)
+            except Exception as error:
+                warnings.warn(
+                    f"Failed to import extension candidate {file_path}: {type(error).__name__}: {error}",
+                    config.DeclusorWarning,
+                    stacklevel=2,
+                )
                 return None
 
-            module = importlib.util.module_from_spec(spec)
-            active_module_registry[full_module_name] = module
-            spec.loader.exec_module(module)
-        except Exception as error:
-            warnings.warn(
-                f"Failed to import extension candidate {file_path}: {type(error).__name__}: {error}",
-                config.DeclusorWarning,
-                stacklevel=2,
-            )
-            return None
+            for _, obj in inspect.getmembers(module, inspect.isclass):
+                is_extension_module = obj.__module__ == full_module_name or obj.__module__.startswith(f"{full_module_name}.")
 
-        for _, obj in inspect.getmembers(module, inspect.isclass):
-            is_extension_module = obj.__module__ == full_module_name or obj.__module__.startswith(f"{full_module_name}.")
+                if is_extension_module and issubclass(obj, expected_type) and obj is not expected_type:
+                    loaded_ok = True
+                    return obj
+        finally:
+            if not loaded_ok:
+                _rollback_module_entries(active_module_registry, full_module_name, previous_module)
 
-            if is_extension_module and issubclass(obj, expected_type) and obj is not expected_type:
-                return obj
-    finally:
-        if previous_module is None:
-            active_module_registry.pop(full_module_name, None)
-        else:
-            active_module_registry[full_module_name] = previous_module
-
-        if added_sys_path is not None and added_sys_path in active_search_path:
-            active_search_path.remove(added_sys_path)
+                if added_sys_path is not None and added_sys_path in active_search_path:
+                    active_search_path.remove(added_sys_path)
 
     return None
+
+
+def _rollback_module_entries(
+    registry: MutableMapping[str, ModuleType],
+    full_module_name: str,
+    previous_module: ModuleType | None,
+) -> None:
+    """Restore the target module entry and remove any submodules loaded under its prefix."""
+
+    prefix = f"{full_module_name}."
+
+    for key in [name for name in registry if name.startswith(prefix)]:
+        registry.pop(key, None)
+
+    if previous_module is None:
+        registry.pop(full_module_name, None)
+    else:
+        registry[full_module_name] = previous_module

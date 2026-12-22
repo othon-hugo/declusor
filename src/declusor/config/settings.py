@@ -95,7 +95,7 @@ DEFAULT_HMAC_KEY: Final[bytes] = b"declusor"
 """Default pre-shared authentication key for HMAC transport."""
 
 MAX_TLV_FRAME_SIZE: Final[int] = 64 * 1024 * 1024
-"""Maximum payload size in bytes for a Python implant TLV frame."""
+"""Maximum payload size in bytes for a binary framed transport or implant message."""
 
 DEFAULT_COMPLETION_BLOCKED_NAMES: Final[frozenset[str]] = frozenset(
     {

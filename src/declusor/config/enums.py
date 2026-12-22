@@ -25,22 +25,6 @@ class DeclusorTransports(StrEnum):
     HMAC = "hmac"
     """HMAC-SHA256 integrity and authentication transport."""
 
-    @classmethod
-    def from_string(cls, value: str, /) -> "DeclusorTransports":
-        """Parse transport identifier from string in a case-insensitive manner.
-
-        Args:
-            value: Transport identifier ('tcp', 'xor', or 'hmac').
-
-        Returns:
-            Matching DeclusorTransports member.
-
-        Raises:
-            ValueError: If the string does not match any built-in transport.
-        """
-
-        return _parse_str_enum(cls, value, "transport")
-
 
 class TargetRuntime(StrEnum):
     """Canonical target runtime environment identifiers for M x N composition."""
@@ -210,7 +194,7 @@ class OperationCode(StrEnum):
 
 
 class ChannelType(IntEnum):
-    """Enumeration of multiplexed stream transport buses (barramentos)."""
+    """Enumeration of multiplexed stream transport channels."""
 
     PROCESS_EXIT = 0
     """Terminal signaling frame indicating remote command execution completion."""

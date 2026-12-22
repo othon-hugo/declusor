@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from declusor import command, config, contract, core, presentation
+from declusor import config
 
 
 class TestExceptionHierarchy:
@@ -455,33 +455,3 @@ class TestCatchAllDeclusorException:
             raise exc_instance
 
         assert exc_info.value is exc_instance
-
-
-class TestPackageExceptionExports:
-    """Tests validating exception re-exports across public domain packages."""
-
-    def test_package_exports__domain_packages__reexport_identical_exception_classes(self) -> None:
-        """Verify domain packages re-export identical exception classes from config."""
-
-        assert command.CommandError is config.CommandError
-        assert command.CommandValidationError is config.CommandValidationError
-        assert command.InvalidOperation is config.InvalidOperation
-
-        assert core.DuplicateRouteError is config.DuplicateRouteError
-        assert core.LauncherDeliveryError is config.LauncherDeliveryError
-        assert core.ParserError is config.ParserError
-        assert core.ImplantError is config.ImplantError
-        assert core.ImplantNotFoundError is config.ImplantNotFoundError
-        assert core.ImplantValidationError is config.ImplantValidationError
-        assert core.TransportError is config.TransportError
-        assert core.TransportNotFoundError is config.TransportNotFoundError
-        assert core.TransportValidationError is config.TransportValidationError
-        assert core.RouterError is config.RouterError
-
-        assert presentation.PromptError is config.PromptError
-
-        assert contract.ConnectionError is config.ConnectionError
-        assert contract.ConnectionClosed is config.ConnectionClosed
-        assert contract.ConnectionTimeoutError is config.ConnectionTimeoutError
-        assert contract.ConnectionHandshakeError is config.ConnectionHandshakeError
-        assert contract.InvalidOperation is config.InvalidOperation

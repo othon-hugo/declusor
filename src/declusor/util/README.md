@@ -14,11 +14,12 @@ The **util** package provides shared utility functions, types, and abstractions 
 | `concurrency` | Thread-based cooperative concurrency for the interactive shell                   |
 | `encoding`    | Data encoding, hashing, shell quoting, and template formatting                   |
 | `extension`   | Dynamic entry discovery and module loading for autonomous extensions             |
-| `formatting`  | Pure key-value alignment, titled section rendering, duration, and socket endpoint formatters |
+| `formatting`  | Pure key-value alignment, titled section rendering, choice lists, duration, and endpoint formatters |
+| `framing`     | Pure TLV framing, 4-byte length prefixing, null-free checks, and ephemeral EOF delimiters |
 | `lang`        | Language-specific compilation, AST pruning, and runtime helpers                  |
-| `parsing`     | Custom `argparse` subclass and type-aware argument parsing                       |
-| `security`    | Path-traversal and file-extension guards                                         |
-| `storage`     | Bounded file loading, existence validation, and atomic file saving (`save_file`) |
+| `parsing`     | Custom `argparse` subclass, command-line splitting, cached schema reflection, and argument parsing |
+| `security`    | Path, host, port, timeout, key guards, HMAC-SHA256, constant-time compare, and CSPRNG nonces |
+| `storage`     | Bounded binary/text file loading, source/destination path resolution, and atomic file saving |
 
 ## Design Principles
 

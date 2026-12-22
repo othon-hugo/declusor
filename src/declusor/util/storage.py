@@ -1,4 +1,4 @@
-"""Filesystem validation and bounded binary file reading and atomic writing utilities."""
+"""Filesystem validation and bounded binary/text file reading and atomic writing utilities."""
 
 import contextlib
 import os
@@ -8,6 +8,18 @@ from typing import Final
 
 from declusor import config
 
+from .security import validate_safe_path_string
+
+__all__ = [
+    "ensure_file_exists",
+    "extract_filename",
+    "load_file",
+    "load_text_file",
+    "resolve_destination_path",
+    "resolve_source_path",
+    "save_file",
+]
+
 _ATOMIC_TEMP_PREFIX: Final[str] = ".declusor_tmp_"
 _INVALID_FILENAMES: Final[frozenset[str]] = frozenset({"", ".", ".."})
 
@@ -16,13 +28,14 @@ def load_file(filepath: str | Path, /, *, max_bytes: int = config.MAX_FILE_READ_
     """Read a validated local file from the filesystem up to ``max_bytes``.
 
     Args:
-        filepath: The path to the file to read.
+        filepath: Path to the file to read.
         max_bytes: Maximum allowed file size in bytes.
 
     Returns:
         The content of the file as bytes.
 
     Raises:
+        ValueError: If ``max_bytes`` is not positive.
         config.StorageValidationError: If the file does not exist, is not a file,
             exceeds ``max_bytes``, or cannot be read.
     """
@@ -55,6 +68,39 @@ def load_file(filepath: str | Path, /, *, max_bytes: int = config.MAX_FILE_READ_
     return data
 
 
+def load_text_file(
+    filepath: str | Path,
+    /,
+    *,
+    max_bytes: int = config.MAX_FILE_READ_BYTES,
+    encoding: str = "utf-8",
+) -> str:
+    """Read a bounded local file and decode it as text.
+
+    Args:
+        filepath: Path to the text file to read.
+        max_bytes: Maximum allowed file size in bytes.
+        encoding: Text encoding used to decode the file contents.
+
+    Returns:
+        Decoded file contents.
+
+    Raises:
+        ValueError: If ``max_bytes`` is not positive.
+        config.StorageValidationError: If reading or decoding fails.
+    """
+
+    data = load_file(filepath, max_bytes=max_bytes)
+
+    try:
+        return data.decode(encoding)
+    except UnicodeDecodeError as error:
+        raise config.StorageValidationError(
+            f"could not decode file {filepath!r} as {encoding}: {error}",
+            path=filepath,
+        ) from error
+
+
 def ensure_file_exists(filepath: str | Path, /) -> Path:
     """Ensure file existence and return its resolved canonical path.
 
@@ -65,31 +111,58 @@ def ensure_file_exists(filepath: str | Path, /) -> Path:
         The resolved file path.
 
     Raises:
-        config.StorageValidationError: If the file does not exist, is not a file,
-            is empty, or contains null bytes.
+        config.StorageValidationError: If the path is invalid, does not exist,
+            is not a regular file, or cannot be inspected.
     """
 
-    raw_path = str(filepath).strip()
+    cleaned = _sanitize_storage_path(filepath)
 
-    if not raw_path:
-        raise config.StorageValidationError("File path cannot be empty.")
+    try:
+        resolved_path = Path(cleaned).resolve()
 
-    if "\0" in raw_path:
-        raise config.StorageValidationError("File path cannot contain null bytes.", path=filepath)
+        if not resolved_path.exists():
+            raise config.StorageValidationError(f"file {resolved_path.name!r} does not exist", path=resolved_path)
 
-    resolved_path = Path(raw_path).resolve()
-
-    if not resolved_path.exists():
-        raise config.StorageValidationError(f"file {resolved_path.name!r} does not exist", path=resolved_path)
-
-    if not resolved_path.is_file():
-        raise config.StorageValidationError(f"{resolved_path.name!r} is not a file", path=resolved_path)
+        if not resolved_path.is_file():
+            raise config.StorageValidationError(f"{resolved_path.name!r} is not a file", path=resolved_path)
+    except (OSError, ValueError) as error:
+        raise config.StorageValidationError(f"invalid file path {cleaned!r}: {error}", path=cleaned) from error
 
     return resolved_path
 
 
+def resolve_source_path(source_path: str | Path, /, *, base_dir: Path | None = None) -> Path:
+    """Sanitize, anchor, and verify that a local source file exists.
+
+    Args:
+        source_path: Raw local source path string or ``Path``.
+        base_dir: Optional directory used to resolve relative paths.
+
+    Returns:
+        Canonical resolved ``Path`` to an existing file.
+
+    Raises:
+        config.StorageValidationError: If the path is invalid, missing, or not a file.
+    """
+
+    cleaned = _sanitize_storage_path(source_path)
+    candidate = Path(cleaned)
+
+    if base_dir is not None and not candidate.is_absolute():
+        candidate = base_dir / candidate
+
+    return ensure_file_exists(candidate)
+
+
 def extract_filename(path: str, /) -> str:
-    """Extract the terminal filename component from a POSIX or Windows path string."""
+    """Extract the terminal filename component from a POSIX or Windows path string.
+
+    Args:
+        path: POSIX or Windows path string.
+
+    Returns:
+        Final path component name, or empty string if none exists.
+    """
 
     normalized = path.replace("\\", "/")
 
@@ -108,9 +181,18 @@ def resolve_destination_path(
     When ``destination_path`` is ``None`` or points to an existing directory,
     ``fallback_name`` is used as the target filename.
 
+    Args:
+        destination_path: Optional target file or directory path.
+        fallback_name: Filename appended when ``destination_path`` is ``None`` or a directory.
+        base_dir: Optional anchor directory for relative paths.
+
+    Returns:
+        Canonical resolved destination file ``Path``.
+
     Raises:
         ValueError: If ``fallback_name`` is required and invalid (empty, ``.``, or ``..``).
-        config.StorageValidationError: If the resolved parent directory does not exist.
+        config.StorageValidationError: If the path is invalid, parent directory is missing,
+            or final target resolves to an existing directory.
     """
 
     if destination_path is None:
@@ -120,29 +202,48 @@ def resolve_destination_path(
         anchor = base_dir if base_dir is not None else Path.cwd()
         candidate = anchor / fallback_name
     else:
-        candidate = Path(str(destination_path).strip())
+        cleaned = _sanitize_storage_path(destination_path)
+        candidate = Path(cleaned)
 
         if base_dir is not None and not candidate.is_absolute():
             candidate = base_dir / candidate
 
-        if candidate.exists() and candidate.is_dir():
+        try:
+            is_existing_dir = candidate.exists() and candidate.is_dir()
+        except (OSError, ValueError) as error:
+            raise config.StorageValidationError(f"invalid destination path {cleaned!r}: {error}", path=cleaned) from error
+
+        if is_existing_dir:
             if fallback_name in _INVALID_FILENAMES:
                 raise ValueError("Cannot derive a valid local filename from source path.")
 
             candidate = candidate / fallback_name
 
-    resolved = candidate.resolve()
+    try:
+        resolved = candidate.resolve()
 
-    if not resolved.parent.exists() or not resolved.parent.is_dir():
-        raise config.StorageValidationError(
-            f"parent directory {str(resolved.parent)!r} does not exist",
-            path=resolved,
-        )
+        if not resolved.parent.exists() or not resolved.parent.is_dir():
+            raise config.StorageValidationError(
+                f"parent directory {str(resolved.parent)!r} does not exist",
+                path=resolved,
+            )
+
+        if resolved.exists() and resolved.is_dir():
+            raise config.StorageValidationError(f"{resolved.name!r} is a directory", path=resolved)
+    except (OSError, ValueError) as error:
+        raise config.StorageValidationError(f"invalid destination path {candidate!r}: {error}", path=candidate) from error
 
     return resolved
 
 
-def save_file(filepath: str | Path, data: bytes, /, *, max_bytes: int = config.MAX_FILE_READ_BYTES) -> Path:
+def save_file(
+    filepath: str | Path,
+    data: bytes,
+    /,
+    *,
+    max_bytes: int = config.MAX_FILE_READ_BYTES,
+    create_parents: bool = False,
+) -> Path:
     """Atomically write bounded binary data to a validated local file path.
 
     Writes payload bytes into a sibling temporary file inside the target parent
@@ -153,6 +254,7 @@ def save_file(filepath: str | Path, data: bytes, /, *, max_bytes: int = config.M
         filepath: Destination local file path.
         data: Raw bytes to write.
         max_bytes: Maximum allowed payload size in bytes.
+        create_parents: When True, create missing parent directories before writing.
 
     Returns:
         The resolved destination ``Path``.
@@ -160,39 +262,38 @@ def save_file(filepath: str | Path, data: bytes, /, *, max_bytes: int = config.M
     Raises:
         ValueError: If ``max_bytes`` is not positive.
         config.StorageValidationError: If the path is invalid, parent directory does
-            not exist, target is an existing directory, payload exceeds ``max_bytes``,
-            or an OS I/O error occurs.
+            not exist (when ``create_parents`` is False), target is an existing directory,
+            payload exceeds ``max_bytes``, or an OS I/O error occurs.
     """
 
     if max_bytes <= 0:
         raise ValueError(f"max_bytes must be positive, got {max_bytes}.")
 
-    raw_path = str(filepath).strip()
-
-    if not raw_path:
-        raise config.StorageValidationError("File path cannot be empty.")
-
-    if "\0" in raw_path:
-        raise config.StorageValidationError("File path cannot contain null bytes.", path=filepath)
+    cleaned = _sanitize_storage_path(filepath)
 
     if len(data) > max_bytes:
         raise config.StorageValidationError(
             f"payload size ({len(data)} bytes) exceeds maximum limit ({max_bytes} bytes)",
-            path=raw_path,
+            path=cleaned,
         )
 
-    resolved_path = Path(raw_path).resolve()
+    try:
+        resolved_path = Path(cleaned).resolve()
 
-    if resolved_path.exists() and resolved_path.is_dir():
-        raise config.StorageValidationError(f"{resolved_path.name!r} is a directory", path=resolved_path)
+        if resolved_path.exists() and resolved_path.is_dir():
+            raise config.StorageValidationError(f"{resolved_path.name!r} is a directory", path=resolved_path)
 
-    parent_dir = resolved_path.parent
+        parent_dir = resolved_path.parent
 
-    if not parent_dir.exists() or not parent_dir.is_dir():
-        raise config.StorageValidationError(
-            f"parent directory {str(parent_dir)!r} does not exist",
-            path=resolved_path,
-        )
+        if create_parents:
+            parent_dir.mkdir(parents=True, exist_ok=True)
+        elif not parent_dir.exists() or not parent_dir.is_dir():
+            raise config.StorageValidationError(
+                f"parent directory {str(parent_dir)!r} does not exist",
+                path=resolved_path,
+            )
+    except (OSError, ValueError) as error:
+        raise config.StorageValidationError(f"could not prepare destination {cleaned!r}: {error}", path=cleaned) from error
 
     temp_path: Path | None = None
     committed = False
@@ -218,3 +319,14 @@ def save_file(filepath: str | Path, data: bytes, /, *, max_bytes: int = config.M
                 os.unlink(temp_path)
 
     return resolved_path
+
+
+def _sanitize_storage_path(filepath: str | Path) -> str:
+    """Validate a raw path object or string and raise StorageValidationError on violation."""
+
+    raw_text = str(filepath)
+
+    try:
+        return validate_safe_path_string(raw_text, label="File path")
+    except (TypeError, ValueError) as error:
+        raise config.StorageValidationError(str(error), path=filepath if "\0" in raw_text else None) from error
