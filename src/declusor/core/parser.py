@@ -150,7 +150,7 @@ class DeclusorParser(util.Parser):
         arg_help: Final = f"wire transport protocol for the connection (default: {config.DEFAULT_DECLUSOR_TRANSPORT.value})"
         """Help description string."""
 
-        arg_flags: Final = ("-T", "--transport")
+        arg_flags: Final = ("-t", "--transport")
         """CLI flag options."""
 
         def __new__(cls, value: str) -> "DeclusorParser.Transport":
@@ -198,7 +198,7 @@ class DeclusorParser(util.Parser):
         arg_help: Final = "network socket timeout in seconds"
         """Help description string."""
 
-        arg_flags: Final = ("-t", "--timeout")
+        arg_flags: Final = ("-T", "--timeout")
         """CLI flag options."""
 
         def __new__(cls, value: float | str) -> "DeclusorParser.Timeout":
@@ -368,8 +368,8 @@ class DeclusorParser(util.Parser):
         Port,
         Implant,
         Transport,
-        Timeout,
         ExecutionMode,
+        Timeout,
         LauncherOutput,
         LauncherKind,
         LauncherWrapper,
@@ -438,18 +438,18 @@ class DeclusorParser(util.Parser):
         )
 
         self.add_argument(
-            *self.Timeout.arg_flags,
-            help=self.Timeout.arg_help,
-            default=None,
-            type=self.Timeout,
-        )
-
-        self.add_argument(
             *self.ExecutionMode.arg_flags,
             help=self.ExecutionMode.arg_help,
             choices=self.ExecutionMode.arg_choices,
             default=self.ExecutionMode.arg_default,
             type=self.ExecutionMode,
+        )
+
+        self.add_argument(
+            *self.Timeout.arg_flags,
+            help=self.Timeout.arg_help,
+            default=None,
+            type=self.Timeout,
         )
 
         self.add_argument(
@@ -669,7 +669,7 @@ class DeclusorParser(util.Parser):
             raise config.ParserError("No wire transport available.")
 
         if not isinstance(transport_name, str):
-            raise config.ParserError(f"argument -T/--transport: expected string, got {type(transport_name).__name__}")
+            raise config.ParserError(f"argument -t/--transport: expected string, got {type(transport_name).__name__}")
 
         try:
             return manager.get(transport_name)
@@ -677,7 +677,7 @@ class DeclusorParser(util.Parser):
             if allow_missing:
                 return None
             choices = ", ".join(repr(name) for name in error.available_transports)
-            raise config.ParserError(f"argument -T/--transport: invalid choice: {transport_name!r} (choose from {choices})") from error
+            raise config.ParserError(f"argument -t/--transport: invalid choice: {transport_name!r} (choose from {choices})") from error
 
     @staticmethod
     def _determine_default_implant(available_implants: Sequence[str], /) -> str | None:

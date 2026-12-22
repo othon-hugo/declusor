@@ -70,7 +70,7 @@ The asset check validates Python 3.6+ asset syntax via `py_compile` and lints `a
 ## Limitations
 
 - The target must provide a compatible Python interpreter for the selected launcher.
-- TCP sessions are not encrypted by this implant itself; select a transport extension (`-T xor`, `-T hmac`, or a custom AEAD transport) to protect traffic on the wire.
+- TCP sessions are not encrypted by this implant itself; select a transport extension (`-t xor`, `-t hmac`, or a custom AEAD transport) to protect traffic on the wire.
 - Remote command execution must only be used on systems where authorization has been obtained.
 
 ## License

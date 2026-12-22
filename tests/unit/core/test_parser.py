@@ -78,11 +78,11 @@ class TestDeclusorParserTwoPassParsing:
                 "9000",
                 "-i",
                 testing.DummyImplant.name,
-                "-T",
+                "-t",
                 _KeyedDummyTransport.name,
                 "--custom-key",
                 "secret123",
-                "-t",
+                "-T",
                 "7.5",
                 "--assets-dir",
                 str(tmp_path),
@@ -104,13 +104,13 @@ class TestDeclusorParserTwoPassParsing:
         self,
         capsys: pytest.CaptureFixture[str],
     ) -> None:
-        """Passing -T keyed_tx --help outputs --custom-key in the transport option group before exiting 0."""
+        """Passing -t keyed_tx --help outputs --custom-key in the transport option group before exiting 0."""
 
         i_mgr, t_mgr = _make_managers()
         parser = core.DeclusorParser(name="test_app")
 
         with pytest.raises(SystemExit) as exc_info:
-            parser.parse(i_mgr, t_mgr, ["-T", _KeyedDummyTransport.name, "--help"])
+            parser.parse(i_mgr, t_mgr, ["-t", _KeyedDummyTransport.name, "--help"])
 
         assert exc_info.value.code == 0
         captured = capsys.readouterr()
@@ -134,7 +134,7 @@ class TestDeclusorParserTwoPassParsing:
 
         parser = core.DeclusorParser(name="test_app")
         with pytest.raises(config.ParserError, match="Conflicting extension CLI option"):
-            parser.parse(i_mgr, t_mgr, ["127.0.0.1", "9000", "-i", "colliding_implant", "-T", "keyed_tx"])
+            parser.parse(i_mgr, t_mgr, ["127.0.0.1", "9000", "-i", "colliding_implant", "-t", "keyed_tx"])
 
     def test_parse__incompatible_implant_and_transport__raises_incompatible_session_error(self) -> None:
         """Selecting a transport that does not support the implant's target_runtime raises IncompatibleSessionError."""
@@ -150,7 +150,7 @@ class TestDeclusorParserTwoPassParsing:
 
         parser = core.DeclusorParser(name="test_app")
         with pytest.raises(config.IncompatibleSessionError, match="does not support implant"):
-            parser.parse(i_mgr, t_mgr, ["127.0.0.1", "9000", "-i", testing.DummyImplant.name, "-T", "posix_only_tx"])
+            parser.parse(i_mgr, t_mgr, ["127.0.0.1", "9000", "-i", testing.DummyImplant.name, "-t", "posix_only_tx"])
 
     def test_parse__missing_implant_or_transport__raises_parser_error(self) -> None:
         """Empty registries or unknown implant/transport names raise ParserError."""
@@ -164,8 +164,8 @@ class TestDeclusorParserTwoPassParsing:
         with pytest.raises(config.ParserError, match="argument -i/--implant: invalid choice"):
             parser.parse(i_mgr, t_mgr, ["127.0.0.1", "9000", "-i", "unknown"])
 
-        with pytest.raises(config.ParserError, match="argument -T/--transport: invalid choice"):
-            parser.parse(i_mgr, t_mgr, ["127.0.0.1", "9000", "-T", "unknown"])
+        with pytest.raises(config.ParserError, match="argument -t/--transport: invalid choice"):
+            parser.parse(i_mgr, t_mgr, ["127.0.0.1", "9000", "-t", "unknown"])
 
     def test_parse__unsupported_launcher_kind__raises_incompatible_session_error(self) -> None:
         """Requesting a launcher kind unsupported by the implant raises IncompatibleSessionError."""
@@ -213,7 +213,7 @@ class TestDeclusorParserTwoPassParsing:
                 "dropin_imp",
                 "--transport-dir",
                 str(tmp_path / "tx"),
-                "-T",
+                "-t",
                 "dropin_tx",
             ],
         )

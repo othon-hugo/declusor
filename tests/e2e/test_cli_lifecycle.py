@@ -30,9 +30,9 @@ class TestCliSubprocessE2E:
         self,
         run_cli_subprocess: CliSubprocessRunner,
     ) -> None:
-        """Running ``python -m declusor -T xor --help`` displays XOR's dynamic --transport-key option."""
+        """Running ``python -m declusor -t xor --help`` displays XOR's dynamic --transport-key option."""
 
-        result = run_cli_subprocess(["-T", "xor", "--help"])
+        result = run_cli_subprocess(["-t", "xor", "--help"])
 
         assert result.returncode == int(config.ExitCode.SUCCESS)
         assert "--transport-key" in result.stdout

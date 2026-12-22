@@ -175,7 +175,7 @@ flowchart LR
 
 - **Capability Negotiation**: Every implant exposes its `ImplantCapabilities` (`target_runtime`, `supported_launcher_kinds`, `supported_transports`, `requires_binary_stream`) and every transport exposes its `TransportCapabilities` (`supported_runtimes` derived directly from its `templates/` via `ConnectorTemplateStore`, `binary_safe`, `supports_socket_upgrade`). Before binding any socket, `core.ensure_session_compatibility()` evaluates all invariants and raises `config.IncompatibleSessionError` with actionable compatible alternatives on mismatch. For a high-level overview, see the [Compatibility Guide](guides/compatibility.md).
 - **Client Connector Injection**: The selected `ITransportExtension` renders target-side connector code via `ITransportRuntime.render_client_connector(target_runtime)` and passes it into `IImplantExtension.build_runtime(..., client_connector=...)`, keeping implants agnostic of concrete wire protocols (`tcp`, `xor`, `hmac`, or third-party transports).
-- **Two-Pass Contextual CLI (`DeclusorParser`)**: Pass 1 parses `--implant-dir`, `--transport-dir`, `-i/--implant`, and `-T/--transport` so both managers discover extensions and register extension-specific CLI options before Pass 2 evaluates full arguments or renders contextual `--help`.
+- **Two-Pass Contextual CLI (`DeclusorParser`)**: Pass 1 parses `--implant-dir`, `--transport-dir`, `-i/--implant`, and `-t/--transport` so both managers discover extensions and register extension-specific CLI options before Pass 2 evaluates full arguments or renders contextual `--help`.
 
 ### Autonomous Plugin Package Structure
 
@@ -213,7 +213,7 @@ Declusor decouples initial client payload delivery from persistent session estab
 
 ```mermaid
 flowchart TD
-    Start(["CLI Invocation: declusor &lt;host&gt; &lt;port&gt; -i &lt;implant&gt; -T &lt;transport&gt;"]) --> Discover["ImplantManager &amp; TransportManager: 4-Tier Discovery"]
+    Start(["CLI Invocation: declusor &lt;host&gt; &lt;port&gt; -i &lt;implant&gt; -t &lt;transport&gt;"]) --> Discover["ImplantManager &amp; TransportManager: 4-Tier Discovery"]
     Discover --> Barrier{"Contract Validation &amp; M x N Compatibility"}
     Barrier -- Fails --> Reject["Raise Domain Error &amp; Exit"]
     Barrier -- Passes --> InitListener["ITransportRuntime: Bind &amp; Listen (ITransportListener)"]
@@ -265,7 +265,7 @@ sequenceDiagram
     participant Controller as Controller & Command
     participant Remote as Remote Client Agent
 
-    Operator->>Main: Launch CLI arguments (-i, -T)
+    Operator->>Main: Launch CLI arguments (-i, -t)
     Main->>Core: Two-pass parse & 4-tier discovery
     Core->>Transport: Validate ITransportExtension & check M x N compatibility
     Core->>Implant: Validate IImplantExtension & inject client connector

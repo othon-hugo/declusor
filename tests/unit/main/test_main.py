@@ -131,11 +131,11 @@ class TestRunDispatch:
                 "9000",
                 "-i",
                 testing.DummyImplant.name,
-                "-T",
+                "-t",
                 testing.DummyTransportExtension.name,
                 "-m",
                 "cli",
-                "-t",
+                "-T",
                 "12.5",
                 "--launcher-output",
                 "silent",
@@ -322,7 +322,7 @@ class TestRunAgentOrchestration:
         err_stream = io.StringIO()
 
         exit_code = main.run(
-            ["127.0.0.1", "9000", "-i", testing.DummyImplant.name, "-T", testing.DummyTransportExtension.name],
+            ["127.0.0.1", "9000", "-i", testing.DummyImplant.name, "-t", testing.DummyTransportExtension.name],
             dependencies=deps,
             stderr=err_stream,
         )

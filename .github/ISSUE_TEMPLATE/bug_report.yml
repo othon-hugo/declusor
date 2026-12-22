@@ -24,7 +24,7 @@ body:
       label: Steps to Reproduce
       description: Exact commands, flags, and actions needed to reproduce the issue.
       placeholder: |
-        1. Run `declusor 127.0.0.1 4444 -i py_socket -T tcp`
+        1. Run `declusor 127.0.0.1 4444 -i py_socket -t tcp`
         2. Connect target with the generated launcher
         3. Run `...`
     validations:

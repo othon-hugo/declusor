@@ -89,10 +89,10 @@ declusor 127.0.0.1 4444 --implant py_socket
 declusor 127.0.0.1 4444 --implant-dir ~/custom_implants --implant my_agent --transport-dir ~/custom_transports --transport my_wire
 
 # Compose any compatible implant and transport (M x N)
-declusor 127.0.0.1 4444 -i py_socket -T hmac --transport-key mysecret
+declusor 127.0.0.1 4444 -i py_socket -t hmac --transport-key mysecret
 
 # Inspect contextual options for the selected implant and transport
-declusor -i py_socket -T hmac --help
+declusor -i py_socket -t hmac --help
 ```
 
 On startup, Declusor initializes the listener and **prints the exact one-liner launcher command** to run on your target.
@@ -106,13 +106,13 @@ On startup, Declusor initializes the listener and **prints the exact one-liner l
 | **Shell Socket**  | `-i shell_socket` | Linux / POSIX (Bash 3.2+) | Native `/dev/tcp` file descriptor; ~85-95 byte micro-stager that bootstraps Stage 1 over the same socket |
 | **Python Socket** | `-i py_socket`    | Linux, macOS, Windows (Python 3.6+) | In-memory `exec()` with persistent session scope & ~330-345 byte single-socket bootstrap loader |
 
-#### Transports (`-T` / `--transport`)
+#### Transports (`-t` / `--transport`)
 
 | Transport    | Flag      | Target Runtimes      | Wire Behavior                                                                          |
 | :----------- | :-------- | :------------------- | :------------------------------------------------------------------------------------- |
-| **TCP**      | `-T tcp`  | `python`, `posix_sh` | Plain bidirectional TCP byte stream (default)                                          |
-| **XOR**      | `-T xor`  | `python`             | Repeating-key symmetric XOR stream obfuscation (`--transport-key`)                     |
-| **HMAC**     | `-T hmac` | `python`             | Mutual HMAC-SHA256 authenticated and length-framed stream over TCP (`--transport-key`) |
+| **TCP**      | `-t tcp`  | `python`, `posix_sh` | Plain bidirectional TCP byte stream (default)                                          |
+| **XOR**      | `-t xor`  | `python`             | Repeating-key symmetric XOR stream obfuscation (`--transport-key`)                     |
+| **HMAC**     | `-t hmac` | `python`             | Mutual HMAC-SHA256 authenticated and length-framed stream over TCP (`--transport-key`) |
 
 ### 3. Launcher Delivery Options
 

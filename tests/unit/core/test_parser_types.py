@@ -50,12 +50,12 @@ class TestDeclusorParserExtensionSelectors:
             core.DeclusorParser.Implant("   ")
 
     def test_transport__valid_and_empty__validates_and_exposes_flags(self) -> None:
-        """Transport validates non-empty names and exposes -T/--transport."""
+        """Transport validates non-empty names and exposes -t/--transport."""
 
         tx = core.DeclusorParser.Transport("xor")
         assert tx == "xor"
         assert core.DeclusorParser.Transport.arg_name == "transport"
-        assert core.DeclusorParser.Transport.arg_flags == ("-T", "--transport")
+        assert core.DeclusorParser.Transport.arg_flags == ("-t", "--transport")
 
         with pytest.raises(ValueError, match="transport cannot be empty"):
             core.DeclusorParser.Transport("")
@@ -82,6 +82,7 @@ class TestDeclusorParserOperationalOptions:
         """Timeout accepts positive floats and rejects zero, negative, or non-numeric values."""
 
         assert core.DeclusorParser.Timeout("5.5") == 5.5
+        assert core.DeclusorParser.Timeout.arg_flags == ("-T", "--timeout")
 
         with pytest.raises(ValueError, match="must be positive"):
             core.DeclusorParser.Timeout(0)

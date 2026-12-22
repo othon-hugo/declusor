@@ -4,7 +4,7 @@ Plain bidirectional TCP byte-stream transport extension (`tcp`) supporting both 
 
 ## Capabilities
 
-- Direct unencrypted TCP byte stream (default transport when `-T` is omitted).
+- Direct unencrypted TCP byte stream (default transport when `-t` is omitted).
 - Supports both `python` and `posix_sh` implants, including `STAGED` socket-upgrade mode and `STAGELESS` mode.
 - Uses `declusor.transport.TcpListener` and `SocketTransport` on the operator host with zero external dependencies.
 

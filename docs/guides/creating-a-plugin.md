@@ -81,7 +81,7 @@ PYTHONPATH=src:~/custom_transports/my_wire/src .venv/bin/pytest ~/custom_transpo
 ### 4. Test Live with the CLI
 
 ```bash
-.venv/bin/declusor 127.0.0.1 4444 -i py_socket --transport-dir ~/custom_transports -T my_wire
+.venv/bin/declusor 127.0.0.1 4444 -i py_socket --transport-dir ~/custom_transports -t my_wire
 ```
 
 ---
@@ -157,7 +157,7 @@ PYTHONPATH=src:~/custom_implants/my_agent/src .venv/bin/pytest ~/custom_implants
 ### 4. Test Live with the CLI
 
 ```bash
-.venv/bin/declusor 127.0.0.1 4444 --implant-dir ~/custom_implants -i my_agent -T tcp
+.venv/bin/declusor 127.0.0.1 4444 --implant-dir ~/custom_implants -i my_agent -t tcp
 ```
 
 ---

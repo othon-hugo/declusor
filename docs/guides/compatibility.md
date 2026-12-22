@@ -4,7 +4,7 @@ Declusor separates **what runs on the target** (**Implants**) from **how data tr
 
 ## How Compatibility Works
 
-When you launch a session (for example `declusor 127.0.0.1 4444 -i py_socket -T hmac`), Declusor compares the requirements of the selected **Implant** against the capabilities of the selected **Transport**:
+When you launch a session (for example `declusor 127.0.0.1 4444 -i py_socket -t hmac`), Declusor compares the requirements of the selected **Implant** against the capabilities of the selected **Transport**:
 
 ```mermaid
 flowchart LR
@@ -33,7 +33,7 @@ Four questions are verified automatically before the session starts:
 
 ## Actionable Error Feedback
 
-If you combine an incompatible pair — such as `-i shell_socket -T hmac` — Declusor refuses to start the listener and immediately reports:
+If you combine an incompatible pair — such as `-i shell_socket -t hmac` — Declusor refuses to start the listener and immediately reports:
 
 - **Why** the combination cannot work together;
 - **Which transports** are compatible with the implant you selected;
