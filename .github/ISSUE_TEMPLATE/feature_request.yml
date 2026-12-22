@@ -1,0 +1,33 @@
+name: Feature Request
+description: Propose a new capability, CLI ergonomic improvement, or tooling enhancement.
+title: "[feat]: "
+labels:
+  - enhancement
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem Statement
+      description: What operational or developer problem does this feature solve?
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed Solution
+      description: Describe the behavior, CLI flags, or API surface you envision.
+    validations:
+      required: true
+
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives Considered
+      description: Any workarounds or alternative designs you considered.
+
+  - type: textarea
+    id: architecture
+    attributes:
+      label: Architectural Impact
+      description: Which layers (`config`, `contract`, `core`, `presentation`, `plugins`, `tools`) would be affected? Does it preserve zero runtime dependencies?

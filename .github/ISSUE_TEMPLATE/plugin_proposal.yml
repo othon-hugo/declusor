@@ -1,0 +1,45 @@
+name: Plugin Proposal (Implant / Transport)
+description: Propose a new built-in or community Implant or Transport plugin.
+title: "[plugin]: "
+labels:
+  - enhancement
+  - plugin
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Tip: You can scaffold and test a standalone plugin locally with `make new-implant NAME=<name>` or `make new-transport NAME=<name>`. See `docs/guides/creating-a-plugin.md` for details.
+
+  - type: dropdown
+    id: plugin_kind
+    attributes:
+      label: Plugin Kind
+      options:
+        - Implant (plugins/implants/)
+        - Transport (plugins/transports/)
+        - Implant Module (assets/modules/)
+    validations:
+      required: true
+
+  - type: input
+    id: target_runtime
+    attributes:
+      label: Target Runtime(s)
+      description: Which target runtime(s) does this plugin target or support (e.g. `python`, `posix_sh`, `powershell`)?
+      placeholder: "python"
+    validations:
+      required: true
+
+  - type: textarea
+    id: design
+    attributes:
+      label: Protocol / Capability Design
+      description: Describe the framing, wire protocol, authentication/obfuscation, or target-side execution model.
+    validations:
+      required: true
+
+  - type: textarea
+    id: compatibility
+    attributes:
+      label: M × N Compatibility & Constraints
+      description: Which existing implants or transports should this compose with? Are there any OS or dependency constraints on the target?

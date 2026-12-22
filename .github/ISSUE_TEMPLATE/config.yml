@@ -1,0 +1,11 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Report a Security Vulnerability
+    url: https://github.com/othonhugo/declusor/security/advisories/new
+    about: Privately report security vulnerabilities via GitHub Security Advisories.
+  - name: Contributing Guide & Architecture
+    url: https://github.com/othonhugo/declusor/blob/main/docs/CONTRIBUTING.md
+    about: Setup instructions, architectural invariants, and plugin authoring guidelines.
+  - name: Documentation Index
+    url: https://github.com/othonhugo/declusor/blob/main/docs/README.md
+    about: Protocol guides, compatibility matrix, and runtime concepts.
