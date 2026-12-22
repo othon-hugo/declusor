@@ -54,7 +54,7 @@ flowchart TD
 
 Launchers are the entry points to establishing a Declusor session on the target:
 
-- **Stagers (`*_stager.*`)**: Ultra-compact bootstrap loaders (~85–135 bytes). When executed on the target, the stager connects back over TCP, downloads the full client script from Declusor over the exact same socket, and executes it in memory without spawning secondary network connections.
+- **Stagers (`*_stager.*`)**: Ultra-compact bootstrap loaders (~85-95 bytes in Bash 3.2+, ~330-345 bytes in Python 3.6+). When executed on the target, the stager connects back over TCP, downloads the full client script from Declusor over the exact same socket, and executes it in memory without spawning secondary network connections.
 - **Clients (`*_client.*`)**: Complete protocol clients implementing framing (such as `chunked_tlv` in `py_socket` or `ephemeral_envelope` in `shell_socket`), heartbeat handling, and command evaluation. In staged delivery, the client is streamed automatically by Declusor upon connection; in stageless delivery, it is directly embedded in the initial launcher.
 
 ### 2. Libraries (`libraries/`)
@@ -78,12 +78,12 @@ Key ACL abstractions implemented across `libraries/` files:
 - **File Storage & Transfer**: `store_file`, `read_file` (bounded 64 MiB Base64 envelope `OK:<b64>` / `ERR:<reason>`), `remove_file`.
 - **Compression & Archiving**: `compress_gzip`, `decompress_gzip`, `archive_dir`, `extract_archive`.
 - **HTTP / Remote Retrieval**: `fetch_url`.
-- **Process & Socket Inspection**: `list_processes`, `list_sockets` .
+- **Process & Socket Inspection**: `list_processes`, `list_sockets`.
 - **Silent Error Suppression**: All library primitives route `stderr` to `/dev/null` so that internal probing failures never pollute the operator's terminal or generate telemetry noise on the target.
 
 ### 3. Modules (`modules/`)
 
-Modules are domain-specific scripts organized into capability directories (`discovery/`, `collection/`, `cred_access/`, `persistence/`, `privesc/`, `evasion/`, `lateral/`).
+Modules are domain-specific scripts organized into capability directories (`discovery/`, `collection/`, `cred_access/`, `persistence/`, `privesc/`, `evasion/`, `lateral/`). Not every implant ships every category by default; missing directories represent planned extension categories.
 
 - **Header Standardization**: Every module should begin with a standardized, generic capability header (avoiding rigid tool-specific naming):
   ```bash

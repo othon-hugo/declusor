@@ -6,10 +6,10 @@ The **testing** package provides Declusor's first-class, mock-free testing SDK: 
 
 | Module          | Responsibility                                                                                |
 | --------------- | --------------------------------------------------------------------------------------------- |
-| `conformance`   | Reusable conformance suites (`ImplantConformanceTestSuite`, `TransportConformanceTestSuite`, `InteractiveShellTestSuite`) |
-| `doubles`       | Deterministic, fully-typed in-memory doubles for all domain contracts                         |
-| `factories`     | Factory builders for `SessionContext`, `ImplantConfig`, `TransportConfig`, and `SessionConfig` |
-| `pytest_plugin` | Auto-registered pytest fixtures (`dummy_implant`, `dummy_transport_extension`, etc.)          |
+| `conformance`   | Reusable conformance suites (`ImplantConformanceTestSuite`, `TransportConformanceTestSuite`, `InteractiveShellTestSuite`) and `assert_python_connector_roundtrip` |
+| `doubles`       | Deterministic, fully-typed in-memory doubles (`DummyEntryPoint`, `DummyTransportLayer`, `MemoryTransport`, `DummySocket`, etc.) for all domain contracts |
+| `factories`     | Factory builders (`create_test_session`, `create_implant_filesystem`, `make_dummy_implant`, `make_dummy_transport`, `create_memory_transport_pair`, etc.) |
+| `pytest_plugin` | Auto-registered pytest fixtures (`dummy_implant`, `dummy_transport_extension`, `memory_transport_pair`, etc.) with automatic teardown |
 
 ## Design Principles
 

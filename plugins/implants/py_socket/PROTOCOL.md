@@ -1,6 +1,6 @@
 # Declusor `py_socket` Protocol Specification
 
-This document specifies the wire protocol, framing format, channel multiplexing, and session lifecycle for the `py_socket` transport plugin in Declusor.
+This document specifies the wire protocol, framing format, channel multiplexing, and session lifecycle for the `py_socket` implant plugin in Declusor.
 
 ## Protocol Architecture & Framing Mode
 
@@ -50,16 +50,21 @@ Although the header can represent payloads up to $2^{32}-1$ bytes, both implemen
 
 ## Client Bootstrap & Launcher Delivery
 
-To establish a zero-disk client session, `py_socket` prepares the client bootstrap script through a 4-step pipeline:
+`py_socket` supports both **Staged** (default) and **Stageless** launcher delivery and composes with any `python`-compatible transport (`tcp`, `xor`, `hmac`, or custom transports) via `$DECLUSOR_TRANSPORT_CONNECTOR` injection:
 
-1. **Template Interpolation**: Injects server host, port, and acknowledgment token into `py_socket_client.py`.
-2. **Native AST Sanitization**: Strips comments, docstrings, type annotations, and development assertions using `declusor.lang.python.sanitize_source()` without external dependencies.
+- **Staged Mode (`LauncherKind.STAGED`, default)**: Emits `py_socket_stager.py` (~330-345 bytes, strict Python 3.6+), which connects over TCP, reads a 4-byte big-endian length prefix (capped at 64 MiB), receives the Stage 1 client via `bootstrap_stage1()`, and executes it in memory with `{"_sock": s}`.
+- **Stageless Mode (`LauncherKind.STAGELESS`)**: Embeds the full Stage 1 client directly in the launcher.
+
+Stage 1 is prepared through a 4-step pipeline:
+
+1. **Template Interpolation**: Injects canonical placeholders (`$DECLUSOR_HOST`, `$DECLUSOR_PORT`, `$DECLUSOR_EXPECTED_ACK`, and `$DECLUSOR_TRANSPORT_CONNECTOR`) into `py_socket_client.py` (placeholders before connector to prevent nested expansion).
+2. **Native AST Sanitization**: Strips comments, docstrings, type annotations, and development assertions using `declusor.util.lang.python.sanitize_source()` without external dependencies (preserving valid `pass` bodies for empty blocks).
 3. **Hex Payload Encoding**: Encodes the sanitized source into a hexadecimal ASCII payload, eliminating quote escapes, multi-line formatting issues, and shell syntax clashes.
 4. **Self-Contained Wrapper Template**: Delivers the launcher in a `LauncherDelivery` envelope configured with `PySocketRuntime.DEFAULT_WRAPPER_TEMPLATE`:
    ```bash
-    python3 -c "exec(bytes.fromhex('$DECLUSOR_SCRIPT'))"
+   python3 -c 'exec(bytes.fromhex("$DECLUSOR_SCRIPT"))'
    ```
-   Executing this one-liner on the target decodes and starts the client agent entirely in memory.
+   Executing this one-liner on the target decodes and starts the client agent entirely in memory using `SESSION_SCOPE`.
 
 ## Session Lifecycle & State Machine
 

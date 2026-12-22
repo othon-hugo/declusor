@@ -18,7 +18,8 @@ tests/
 ├── integration/             # Multi-component core wiring & loopback TCP (@pytest.mark.integration)
 │   ├── conftest.py          # In-memory app harness, loopback listener & automatic integration marker
 │   ├── test_application_flow.py
-│   ├── test_extension_discovery.py
+│   ├── test_implant_discovery.py
+│   ├── test_transport_discovery.py
 │   └── test_transport_stack.py
 └── unit/                    # 1:1 mirror of src/declusor/ by package and module
     ├── app/                 # Application bootstrap and terminal application factories
@@ -84,8 +85,11 @@ The public testing SDK provides pre-registered fixtures and typed doubles:
 | `DummyTransport`                              | In-memory `ITransport` implementation recording transmitted byte frames and simulating establish/read/write errors.                          |
 | `MemoryTransport` & `MemoryTransportListener` | Connected duplex in-memory transport pair and listener for physical transport testing.                                                       |
 | `DummyApplication`                            | In-memory `core.Application` double recording `run_calls` and simulating run errors.                                                         |
+| `DummyEntryPoint`                             | Generic `IEntryPoint[T]` double returning `target` or raising `load_error` for extension discovery tests.                                    |
+| `DummyTransportLayer`                         | Composable `ITransportLayer` decorator with optional `read_transform`/`write_transform` callbacks and call tracking.                         |
 | `ImplantConformanceTestSuite`                 | Reusable conformance harness asserting implant metadata, parser configuration, config builder, validation barrier, and runtime creation.     |
 | `TransportConformanceTestSuite`               | Reusable conformance harness asserting transport metadata, target runtimes, client connector rendering, and runtime listener creation.       |
+| `assert_python_connector_roundtrip`           | Loopback verifier exercising both stageless and socket-upgrade Python transport connector snippets against the server transport runtime.     |
 
 ## Running the Tests (Memory-Isolated Sessions)
 

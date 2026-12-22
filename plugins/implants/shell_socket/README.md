@@ -7,15 +7,15 @@
 - Native Bash socket transport for Linux and compatible POSIX environments.
 - In-memory bootstrap and library delivery.
 - Ephemeral per-command delimiters for streamed output.
-- Command execution, code/module operations, uploads, downloads, session info, and interactive shells.
+- Command execution, file uploads/downloads, module loading, session info, and interactive shells (does not expose `eval`).
 
 ## Compatibility
 
 | Component           | Supported environment        |
 | ------------------- | ---------------------------- |
 | Host plugin source  | Python 3.12+                 |
-| Remote client asset | Bash with `/dev/tcp` support |
-| Transport           | TCP                          |
+| Remote client asset | Bash 3.2+ with `/dev/tcp` support |
+| Transport           | Any `posix_sh`-compatible transport (default: `tcp`) |
 
 ## Installation
 
@@ -63,7 +63,7 @@ make check TARGET=implants IMPLANT=shell_socket
 make check TARGET=implant-assets IMPLANT=shell_socket
 ```
 
-The asset check validates Python asset syntax and runs ShellCheck over shell assets. Install ShellCheck locally when it is not already available.
+The asset check runs ShellCheck over all shell scripts under `assets/`. Install ShellCheck locally when it is not already available.
 
 ## Limitations
 

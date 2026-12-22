@@ -1,6 +1,6 @@
 # Language Utilities Package
 
-The **lang** package provides language-specific compilation, code pruning, AST transformation, and runtime execution helpers consumed across transport plugins and execution pipelines.
+The **lang** package provides language-specific compilation, code pruning, AST transformation, and runtime execution helpers consumed across implant plugins and execution pipelines.
 
 > [!NOTE]
 > Depends only on Python standard library and `config` — zero circular dependencies.

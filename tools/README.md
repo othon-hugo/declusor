@@ -11,7 +11,7 @@ The root `Makefile` includes all domain-specific fragments in `tools/make/`:
 | `config.mk`  | Default goal, tooling resolution (`uv`, `pytest`, `invariants`, `mdlint`), paths, and `TARGET`/`IMPLANT`/`TRANSPORT` validation |
 | `help.mk`    | Self-documenting `make help` renderer reading `##` comments across all Make fragments                           |
 | `setup.mk`   | `install`, `install-shellcheck`, `package`, and `clean` across `declusor`, `implants`, and `transports`         |
-| `quality.mk` | `format`, `compile`, `check-invariants`, `lint-markdown`, `check-static`, and implant asset linting             |
+| `quality.mk` | `format`, `compile`, `check-invariants`, `lint-markdown`, `check-static`, and implant asset linting (ShellCheck + Ruff `ruff.toml`) |
 | `test.mk`    | Memory-isolated `test` runner for unit, integration, E2E, `plugins/implants/`, and `plugins/transports/`        |
 | `ci.mk`      | `check`, `verify-distributions`, `verify-release-tag`, `collect-release-assets`, `ci`, and `ci-fail`            |
 | `labs.mk`    | Container lab orchestration (`labs-build`, `labs-run`, `labs-stop`, `labs-clean`, `labs-status`) over `labs/`   |

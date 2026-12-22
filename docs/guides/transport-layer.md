@@ -119,9 +119,9 @@ Every wire transport in Declusor is an autonomous extension implementing `contra
 To enable open M × N composition with any compatible implant:
 
 - Each transport declares `supported_target_runtimes` (for example `frozenset({"python", "posix_sh"})` for `tcp`, or `frozenset({"python"})` for `xor` and `hmac`).
-- Before listening, `core.check_session_compatibility()` verifies that the selected implant's `target_runtime` is supported by the selected transport.
-- The transport stores its target-side connector templates under `src/<pkg>/templates/*.tmpl` (loaded via `importlib.resources`) and renders them via `render_client_connector(host, port, config, target_runtime)`.
-- In `STAGED` mode, the Stage 0 one-line stager opens a plain TCP socket and downloads the Stage 1 client (which embeds the transport connector) via `bootstrap_stage1()`; Stage 1 then invokes `_connect(globals().get("_sock"))` to upgrade the already-open socket to the active wire transport while the server runs `wrap_transport()` and `establish()`.
+- Before listening, `core.ensure_session_compatibility()` verifies that the selected implant's `target_runtime` is supported by the selected transport.
+- The transport stores its target-side connector templates under `src/<pkg>/templates/*.tmpl` (loaded via `importlib.resources`) and renders them via `ITransportRuntime.render_client_connector(target_runtime)`.
+- In `STAGED` mode, the Stage 0 one-line stager opens a plain TCP socket and downloads the Stage 1 client (which embeds the transport connector passed via `client_connector`) via `bootstrap_stage1()`; Stage 1 then invokes `_connect(globals().get("_sock"))` to upgrade the already-open socket to the active wire transport while the server runs `wrap_transport()` and `establish()`.
 - For authenticated transports such as `hmac`, the listener side (`role="responder"`) and target connector (`role="initiator"`) execute complementary mutual HMAC-SHA256 challenge-response roles over the accepted stream.
 
 ## Available Layers

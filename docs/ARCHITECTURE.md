@@ -34,7 +34,7 @@ It emphasizes modularity, separation of concerns, and strict dependency inversio
 
 ### Explicit Fail-Fast Dependency Injection
 
-- `Application` and bootstrap factories (`create_terminal_application`) require explicit, non-`None` dependencies (`transport_listener`, `launcher_renderer`, `router`, `view`, `input_source`, `session_runner`).
+- `Application` and bootstrap factories (`create_terminal_application`) require explicit, non-`None` dependencies (`implant_manager`, `transport_manager`, `launcher_renderer`, `router`, `view`, `input_source`, `session_runner`; `transport_listener` may be omitted to delegate listener creation to the selected transport runtime).
 - Concrete defaults are wired exclusively in `declusor.main.run()`, keeping lower layers deterministic and trivially testable.
 
 ### Dual-Channel Stream Isolation
@@ -81,7 +81,7 @@ transport (Reusable TCP Primitives — consumed by external transports under plu
   - **`command`**: Encapsulated discrete operations via immutable, self-validating DTOs (`ExecuteCommand`, `UploadFile`, etc.).
     - _Depends on_: `contract`, `util`, `config`
 - **Infrastructure & Transport**
-  - **`core`**: Infrastructure services (`DeclusorParser`, `Router`, `ImplantManager`, `TransportManager`, `LauncherRenderer`, `Application`).
+  - **`core`**: Infrastructure services (`DeclusorParser`, `Router`, `ExtensionManager`, `ImplantManager`, `TransportManager`, `LauncherRenderer`, `Application`).
     - _Depends on_: `contract`, `controller`, `util`, `config`
   - **`transport`**: Reusable low-level TCP primitives (`SocketTransport`, `TcpListener`) consumed by autonomous transports under `plugins/transports/`.
     - _Depends on_: `contract`, `util`, `config`
@@ -89,15 +89,15 @@ transport (Reusable TCP Primitives — consumed by external transports under plu
   - **`contract`**: Pure domain interfaces (`@abstractmethod`), protocol state machines (`IConnection`), stream contracts (`ITransport`, `ITransportListener`), and session coordinator (`SessionContext`).
     - _Depends on_: `config` (zero dependencies on `util` or implementation layers)
 - **Foundations**
-  - **`util`**: Pure, stateless helpers (encoding, concurrency, security, storage, parsing) using generic `TypeVar` signatures.
+  - **`util`**: Pure, stateless helpers (encoding, framing, concurrency, security, storage, parsing) using generic `TypeVar` signatures.
     - _Depends on_: `config`
-  - **`config`**: Foundation base centralizing domain exceptions (`DeclusorException`), operational enums (`OperationCode`, `ConnectionState`), settings, and paths.
+  - **`config`**: Foundation base centralizing domain exceptions (`DeclusorException`), operational enums (`OperationCode`, `LauncherKind`, `TargetRuntime`), settings, and paths.
     - _Depends on_: Standard library strictly (zero internal dependencies)
 - **Ecosystem & Verification**
   - **`plugins/implants`**: Autonomous target-side implant packages (`shell_socket`, `py_socket`) implementing `contract.IImplantExtension`.
     - _Depends on_: `contract`, `core` (support helpers), `config`, `util`
   - **`plugins/transports`**: Autonomous wire-protocol packages (`tcp`, `xor`, `hmac`) implementing `contract.ITransportExtension`.
-    - _Depends on_: `contract`, `transport` (TCP primitives), `config`, `util`
+    - _Depends on_: `contract`, `core` (connector template store), `transport` (TCP primitives), `config`, `util`
   - **`testing`**: Public test harness supplying typed doubles and reusable conformance suites (lazily loaded via PEP 562).
     - _Depends on_: `contract`, `command`, `controller`, `presentation`, `core`, `config`, `util`
 
@@ -105,7 +105,8 @@ transport (Reusable TCP Primitives — consumed by external transports under plu
 
 | Source Layer (From)               | Target Layer (To)                                            | Permitted? | Rule                                                                          |
 | :-------------------------------- | :----------------------------------------------------------- | :--------: | :---------------------------------------------------------------------------- |
-| `main`, `app`                     | `core`, `controller`, `presentation`, `contract`             |  **Yes**   | Composition roots wire abstractions and managers without concrete transports. |
+| `main`                            | `app`, `core`, `presentation`, `contract`, `util`, `config`  |  **Yes**   | Composition root wires abstractions and managers without controllers/transports. |
+| `app`                             | `core`, `controller`, `presentation`, `contract`, `util`, `config` | **Yes** | Application flavors compose managers, views, and controllers without transports. |
 | `main`, `app`, `core`, `testing`  | `transport`                                                  |   **No**   | Core engine stays decoupled from physical TCP primitives and wire protocols.  |
 | `controller`                      | `command`, `contract`, `util`, `config`                      |  **Yes**   | Controllers translate requests into commands and dispatch via domain session. |
 | `command`, `core`, `presentation` | `contract`, `util`, `config`                                 |  **Yes**   | Components implement or consume domain interfaces.                            |
@@ -128,7 +129,7 @@ transport (Reusable TCP Primitives — consumed by external transports under plu
 ### Domain (`contract`)
 
 - **Domain Abstractions**: Defines rigid interfaces for clients, runtimes, connections, commands, controllers, routers, consoles, and parsers.
-- **State Machine Invariants**: Enforces strict lifecycle transitions (`CREATED` $\to$ `CONNECTED` $\to$ `CLOSED`) and framed streaming rules for remote transport sessions.
+- **State Machine Invariants**: Enforces strict lifecycle transitions (`CREATED` $\to$ `INITIALIZING` $\to$ `CONNECTED` $\to$ `CLOSED`) via `contract.ConnectionState` and framed streaming rules for remote transport sessions.
 - **Session Coordinator**: Encapsulates active session dependencies (transport connection, operator console, asset file store) and coordinates command execution.
 
 ### Application (`command`, `controller`)
@@ -138,7 +139,7 @@ transport (Reusable TCP Primitives — consumed by external transports under plu
 
 ### Infrastructure & Transport Primitives (`core`, `transport`)
 
-- **Infrastructure Services (`core`)**: Publishes official route registrations, composes them with implant route maps, manages two-pass contextual CLI parsing (`DeclusorParser`), enforces M × N session compatibility (`check_session_compatibility`), and drives 4-tier discovery for both `ImplantManager` and `TransportManager`.
+- **Infrastructure Services (`core`)**: Publishes official route registrations, composes them with implant route maps, manages two-pass contextual CLI parsing (`DeclusorParser`), enforces M × N session compatibility (`evaluate_session_compatibility` / `ensure_session_compatibility`), and drives 4-tier discovery for both `ImplantManager` and `TransportManager` via `ExtensionManager`.
 - **Reusable TCP Primitives (`transport`)**: Provides low-level socket I/O (`SocketTransport`) and server listening (`TcpListener`) with deterministic exception translation. Concrete wire protocols (`tcp`, `xor`, `hmac`) live outside `src/declusor/` in autonomous packages under `plugins/transports/`.
 
 ### Presentation (`presentation`)
@@ -165,15 +166,15 @@ flowchart LR
     App --> TM["TransportManager\n(declusor.transports)"]
     IM --> Imp["IImplantExtension\ntarget_runtime = 'python' | 'posix_sh'"]
     TM --> Tx["ITransportExtension\nsupported_target_runtimes"]
-    Imp <--> Compat{"check_session_compatibility()\nFail-Fast M x N Gate"}
+    Imp <--> Compat{"evaluate_session_compatibility()\nFail-Fast M x N Gate"}
     Tx <--> Compat
-    Tx -- "render_client_connector()" --> Imp
-    Tx -- "create_runtime() -> ITransportListener" --> Wire["ITransport Channel"]
+    Tx -- "render_client_connector(target_runtime)" --> Imp
+    Tx -- "build_runtime() -> create_listener()" --> Wire["ITransport Channel"]
     Wire --> Conn["IImplantRuntime.create_connection(transport)"]
 ```
 
 - **Capability Negotiation**: Every implant exposes its `ImplantCapabilities` (`target_runtime`, `supported_launcher_kinds`, `supported_transports`, `requires_binary_stream`) and every transport exposes its `TransportCapabilities` (`supported_runtimes` derived directly from its `templates/` via `ConnectorTemplateStore`, `binary_safe`, `supports_socket_upgrade`). Before binding any socket, `core.ensure_session_compatibility()` evaluates all invariants and raises `config.IncompatibleSessionError` with actionable compatible alternatives on mismatch. For a high-level overview, see the [Compatibility Guide](guides/compatibility.md).
-- **Client Connector Injection**: The selected `ITransportExtension` renders target-side connector code via `render_client_connector(host, port, config, target_runtime)` and injects it into the implant's launcher/client template through `client_connector_injection`, keeping implants agnostic of concrete wire protocols (`tcp`, `xor`, `hmac`, or third-party transports).
+- **Client Connector Injection**: The selected `ITransportExtension` renders target-side connector code via `ITransportRuntime.render_client_connector(target_runtime)` and passes it into `IImplantExtension.build_runtime(..., client_connector=...)`, keeping implants agnostic of concrete wire protocols (`tcp`, `xor`, `hmac`, or third-party transports).
 - **Two-Pass Contextual CLI (`DeclusorParser`)**: Pass 1 parses `--implant-dir`, `--transport-dir`, `-i/--implant`, and `-T/--transport` so both managers discover extensions and register extension-specific CLI options before Pass 2 evaluates full arguments or renders contextual `--help`.
 
 ### Autonomous Plugin Package Structure

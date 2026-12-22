@@ -9,7 +9,7 @@ The **config** package sits at the base of the dependency hierarchy. It provides
 
 | Module       | Responsibility                                                                               |
 | ------------ | -------------------------------------------------------------------------------------------- |
-| `enums`      | Enumerations for execution modes, target runtimes, implants, transports, and operation codes |
+| `enums`      | Enumerations for execution modes, target runtimes, launcher kinds, routes (`CoreRoute`, `OfficialRoute`), and operation codes |
 | `exceptions` | Canonical domain exception hierarchy and custom warnings                                     |
 | `settings`   | Configuration paths, entry-point groups, runtime directories, and framework defaults         |
 
@@ -36,6 +36,7 @@ DeclusorException (Exception)
 │   └── DuplicateRouteError
 ├── PromptError
 ├── ParserError
+├── IncompatibleSessionError
 └── InvalidOperation
 
 DeclusorWarning (Warning)
@@ -48,4 +49,4 @@ DeclusorWarning (Warning)
 3. **Type Safety**: `StrEnum` members and typed exceptions prevent invalid states.
 4. **Semantic Exceptions**: each exception type conveys specific error context.
 
-Route names are open-ended strings defined by route registrations, not a closed configuration enum. The implant contract and `core.OFFICIAL_ROUTES` provide the types and reusable defaults for route declarations.
+Route names are open-ended strings defined by route registrations; `CoreRoute` and `OfficialRoute` hold the canonical protected and composable route constants consumed alongside `core.OFFICIAL_ROUTES`.

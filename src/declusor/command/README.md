@@ -10,11 +10,11 @@ The **command** package implements the Command design pattern. Each class encaps
 | `download_file`   | Request, decode, and atomically save a remote file locally      |
 | `evaluate_code`   | Encode and transmit native client runtime code                  |
 | `execute_command` | Encode and transmit a shell command                             |
-| `execute_file`    | Encode a local file and invoke a client operation               |
+| `execute_file`    | Transmit and execute a local script or binary on the remote target |
 | `get_info`        | Collect and format active local session metadata                |
 | `launch_shell`    | Manage an interactive shell session                             |
 | `load_module`     | Load an operator-selected module from client file store         |
-| `upload_file`     | Encode a local file and invoke a client operation               |
+| `upload_file`     | Base64-encode and store a local file on the remote target          |
 
 ## Design Principles
 

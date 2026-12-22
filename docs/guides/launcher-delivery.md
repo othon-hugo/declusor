@@ -22,7 +22,7 @@ sequenceDiagram
     participant Declusor as Declusor Listener
 
     Note over Target,Declusor: Staged Mode (-K staged, Default)
-    Target->>Declusor: 1. Run ~85-char micro-stager & open TCP socket
+    Target->>Declusor: 1. Run ~85-345 byte micro-stager & open TCP socket
     Declusor->>Target: 2. Stream full Stage 1 client over the SAME socket
     Target->>Target: 3. Evaluate Stage 1 in memory (no reconnect needed)
     Target<<-->>Declusor: 4. Interactive Framed Session
@@ -34,12 +34,12 @@ sequenceDiagram
 
 | Kind            | CLI Flag                |    Status     |   Footprint    | Connection Model                                   | Best Used When...                                                                                    |
 | :-------------- | :---------------------- | :-----------: | :------------: | :------------------------------------------------- | :--------------------------------------------------------------------------------------------------- |
-| **`staged`**    | `-K staged` _(Default)_ | **Available** | ~85–135 bytes  | Single-socket (pulls Stage 1 over same connection) | Web command injections with strict buffer limits or URL parameter length restrictions.               |
+| **`staged`**    | `-K staged` _(Default)_ | **Available** | ~85-345 bytes  | Single-socket (pulls Stage 1 over same connection) | Web command injections with strict buffer limits or URL parameter length restrictions.               |
 | **`stageless`** | `-K stageless`          | **Available** | Multi-kilobyte | Standalone (monolithic client payload)             | Saving payload as a standalone script file on disk or in environments prohibiting 2nd-stage staging. |
 
 ### `staged` _(Default — Single-Socket Micro-Stager)_
 
-Generates an ultra-compact Stage 0 loader (~85 characters in Bash, ~135 characters in Python). When executed, it connects back to Declusor, pulls the full client into memory over **that exact same TCP connection**, and starts the session without ever dropping the socket.
+Generates an ultra-compact Stage 0 loader (~85-95 bytes in Bash 3.2+, ~330-345 bytes in Python 3.6+). When executed, it connects back to Declusor, pulls the full client into memory over **that exact same TCP connection**, and starts the session without ever dropping the socket.
 
 - **Pros**:
   - **Tiny Footprint**: Easily fits inside size-restricted injection vectors, URLs, and tight buffers.

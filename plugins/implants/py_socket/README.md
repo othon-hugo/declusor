@@ -16,8 +16,8 @@ The host-side implementation in `src/declusor_py_socket` follows the current Dec
 | Component           | Supported environment                          |
 | ------------------- | ---------------------------------------------- |
 | Host plugin source  | Python 3.12+                                   |
-| Remote client asset | Python runtime supported by the selected asset |
-| Transport           | TCP                                            |
+| Remote client asset | Python 3.6+ runtime (enforced via recursive AST checks) |
+| Transport           | Any `python`-compatible transport (`tcp`, `xor`, `hmac`, or custom) |
 
 ## Installation
 
@@ -65,12 +65,12 @@ make check TARGET=implants IMPLANT=py_socket
 make check TARGET=implant-assets IMPLANT=py_socket
 ```
 
-The asset check validates Python asset syntax without applying the host plugin's type-checking rules.
+The asset check validates Python 3.6+ asset syntax via `py_compile` and lints `assets/` with `plugins/implants/py_socket/assets/ruff.toml` without applying the host plugin's mypy rules.
 
 ## Limitations
 
 - The target must provide a compatible Python interpreter for the selected launcher.
-- TCP sessions are not encrypted by this plugin.
+- TCP sessions are not encrypted by this implant itself; select a transport extension (`-T xor`, `-T hmac`, or a custom AEAD transport) to protect traffic on the wire.
 - Remote command execution must only be used on systems where authorization has been obtained.
 
 ## License

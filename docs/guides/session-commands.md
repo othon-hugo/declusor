@@ -23,13 +23,13 @@ Controllers are thin application handlers: they parse typed arguments via `ICont
 
 | Command    | Usage                                  | Completion Mode | Operation Code | Description                                                                     |
 | :--------- | :------------------------------------- | :-------------- | :------------- | :------------------------------------------------------------------------------ |
-| `load`     | `load <module> [args...]`              | `MODULE_PATH`   | `LOAD_MODULE`  | Loads and runs a module from the active implant's `assets/modules/` store.      |
+| `load`     | `load <module>`                        | `MODULE_PATH`   | `LOAD_MODULE`  | Loads and runs a module from the active implant's `assets/modules/` store.      |
 | `command`  | `command <command line>`               | `NONE`          | `EXEC_COMMAND` | Executes a shell command on the remote host and streams output.                 |
 | `eval`     | `eval <code>`                          | `NONE`          | `EXEC_CODE`    | Evaluates native code directly in the remote client runtime (e.g. `py_socket`). |
 | `shell`    | `shell`                                | `NONE`          | `EXEC_COMMAND` | Starts a bidirectional interactive remote shell session.                        |
 | `upload`   | `upload <filepath> [destination]`      | `HOST_PATH`     | `STORE_FILE`   | Base64-encodes a local file and stores it on the remote target.                 |
 | `download` | `download <remote_path> [destination]` | `NONE`          | `READ_FILE`    | Downloads a remote file and saves it atomically on the local host.              |
-| `execute`  | `execute <filepath> [args...]`         | `HOST_PATH`     | `EXEC_FILE`    | Transmits and executes a local script or binary remotely.                       |
+| `execute`  | `execute <filepath>`                   | `HOST_PATH`     | `EXEC_FILE`    | Transmits and executes a local script or binary remotely.                       |
 | `info`     | `info`                                 | `NONE`          | —              | Displays active local session metadata (`Implant`, `Transport`, `State`, etc.). |
 
 ## File Transfer Contracts (`upload` and `download`)

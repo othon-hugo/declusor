@@ -10,20 +10,20 @@ Declusor is architected around clean, decoupled layers with strict unidirectiona
 main (Composition Root)
   ├── app (Application Flavors & Bootstrap)
   ├── core (Infrastructure, Registries, Routing, Parser)
-  ├── transport (Physical Transports, Listeners, Decorators)
-  ├── controller (Application Layer & Handlers)
-  ├── command (Encapsulated Operations & DTOs)
   ├── presentation (Terminal REPL & Console View)
-  └── contract (Domain Interfaces & State Machines)
-        └── config (Constants, Enums, Settings, Exceptions)
-util (Stateless Primitives & Helpers) -> config
+  ├── contract (Domain Interfaces & State Machines)
+  │     └── config (Constants, Enums, Settings, Exceptions)
+  └── util (Stateless Primitives & Helpers) -> config
+
+controller -> command, contract, util, config
+transport (Reusable TCP Primitives) -> contract, util, config
 ```
 
 ### Foundations
 
 1. **`config` (Foundation Base)**:
    - Zero dependencies on any other package in `declusor`.
-   - Centralizes domain exceptions (`DeclusorException`), operational enums (`OperationCode`, `ConnectionState`, `ControllerAction`), paths, and settings.
+   - Centralizes domain exceptions (`DeclusorException`), operational enums (`OperationCode`, `LauncherKind`, `TargetRuntime`), paths, and settings.
 2. **`util` (Stateless Primitives & Helpers)**:
    - Depends only on `config` and standard library primitives.
    - Pure, stateless helpers (encoding, concurrency, security, storage, parsing) with zero domain knowledge.
@@ -33,7 +33,7 @@ util (Stateless Primitives & Helpers) -> config
 
 3. **`contract` (Domain Interfaces & State Machines)**:
    - Depends strictly on `config` and standard library primitives (zero dependency on `util` or higher layers).
-   - Pure interfaces (`@abstractmethod`), state machines (`IConnection`), stream contracts (`ITransport`, `ITransportListener`), and session coordinators (`SessionContext`).
+   - Pure interfaces (`@abstractmethod`), state machines (`IConnection`, `ConnectionState`), controller signals (`ControllerAction`), stream contracts (`ITransport`, `ITransportListener`), and session coordinators (`SessionContext`).
    - Zero dependencies on implementation packages (`core`, `transport`, `command`, `controller`, `presentation`, `app`, `main`, or `plugins`).
 
 ### Physical Transport Primitives
@@ -67,8 +67,8 @@ util (Stateless Primitives & Helpers) -> config
 ### Bootstrap & Composition Root
 
 9. **`app` (Application Flavors & Bootstrap)**:
-   - Assembles application targets (e.g. `terminal`) by composing `core`, `transport`, `presentation`, and `controller`.
-   - Exposes clean bootstrap factories (`create_terminal_application`) with explicit, fail-fast dependency injection (`transport_listener`, `launcher_renderer`, `router`, `view`, `input_source`, `session_runner`, `plugin_manager`). Production defaults are constructed exclusively in `declusor.main`.
+   - Assembles application targets (e.g. `terminal`) by composing `core`, `presentation`, and `controller`.
+   - Exposes clean bootstrap factories (`create_terminal_application`) with explicit, fail-fast dependency injection (`implant_manager`, `transport_manager`, `launcher_renderer`, `router`, `view`, `input_source`, `session_runner`; `transport_listener` is optional). Production defaults are constructed exclusively in `declusor.main`.
 10. **`main` (Composition Root)**:
     - The sole layer aware of all system components.
     - Discovers plugins, wires routers, injects dependencies, and bootstraps application lifecycles.
@@ -135,7 +135,7 @@ session = contract.SessionContext(...)
 cmd = command.ExecuteCommand(dto)
 
 # CORRECT: Deconstruct when inside the same package (e.g. inside declusor/contract/)
-from .state import ConnectionState
+from .connection import ConnectionState
 from .session import SessionContext
 ```
 
@@ -151,7 +151,7 @@ class MyPlugin(contract.IImplantExtension[contract.ParsedArguments]): ...
 # FORBIDDEN: Destructuring separated symbols across external layers
 from declusor.testing import DummyView, DummyConnection
 from declusor.presentation import PromptLoop
-from declusor.main.application import Application
+from declusor.core.application import Application
 ```
 
 #### Type Hints & `TYPE_CHECKING`
@@ -167,11 +167,9 @@ if TYPE_CHECKING:
     from .abstract import AbstractExample
 ```
 
-### Exception Re-exports
+### Canonical Domain Exceptions
 
-Each subpackage re-exports its respective domain exceptions from `declusor.config` within its `__init__.py` and in `__all__`.
-
-When handling or raising layer-specific errors, consumers can import them directly from the relevant package namespace (e.g. `core.ParserError`, `command.CommandError`).
+All domain exceptions live in `declusor.config` and are imported via the `config` namespace (e.g. `config.ParserError`, `config.CommandError`, `config.IncompatibleSessionError`). Subpackages do not maintain redundant exception re-exports.
 
 ### Module & Public Docstrings (`D100`–`D107`)
 
@@ -306,6 +304,10 @@ Do **not** use unconstrained `unittest.mock.MagicMock` or fragile monkeypatching
 - `testing.DummyTransport`: In-memory `ITransport` implementation recording frames and handling closed state.
 - `testing.MemoryTransport` & `testing.MemoryTransportListener`: Complete in-memory transport pair and listener for physical transport testing.
 - `testing.DummyApplication`: In-memory CLI execution double tracking `parse` and `run` calls.
+- `testing.DummyEntryPoint`: Generic `IEntryPoint[T]` double supporting `target` or `load_error`.
+- `testing.DummyTransportLayer`: Composable `ITransportLayer` double with optional `read_transform`/`write_transform`.
+- `testing.make_dummy_implant` / `testing.make_dummy_transport` / `testing.create_implant_filesystem`: Declarative test factories with subclass isolation.
+- `testing.assert_python_connector_roundtrip`: Shared loopback round-trip verifier for both stageless and socket-upgrade Python transport connectors.
 
 Standard pytest fixtures are pre-registered via `pytest_plugins = ["declusor.testing.pytest_plugin"]`.
 
@@ -339,11 +341,13 @@ All plugins must follow the autonomous package layout:
 plugins/implants/<implant_name>/
 ├── pyproject.toml               # Standalone package metadata & entry point
 ├── README.md                    # Plugin documentation
+├── PROTOCOL.md                  # Wire protocol and framing specification
 ├── src/
 │   └── declusor_<plugin_name>/
 │       ├── __init__.py          # Exports: __all__ = ["<PluginClass>"]
-│       ├── implant.py            # Implements IImplantExtension, IImplantRuntime, and IImplantProcessor
-│       └── connection.py        # Implements IConnection and IOperationRenderer
+│       ├── implant.py           # Implements IImplantExtension, IImplantRuntime, and IImplantProcessor
+│       ├── connection.py        # Implements IConnection
+│       └── renderer.py          # Implements IOperationRenderer
 ├── assets/                      # Bundled stagers and libraries
 │   ├── launchers/               # Bootstrap stagers
 │   ├── libraries/               # Standard library files sent during session handshake
@@ -371,7 +375,7 @@ dependencies = ["declusor>=0.3.1"]
 
 Every plugin supporting client execution must provide two launcher assets in `assets/launchers/`:
 
-1. **Stage 0 Micro-Stager (`<plugin_name>_stager.<ext>`)**: A compact one-liner (~85 characters for shell, ~135 characters for Python) that establishes a connection back to the listener and reads Stage 1 payload directly from the open socket into memory.
+1. **Stage 0 Micro-Stager (`<plugin_name>_stager.<ext>`)**: A compact one-liner (~85-95 bytes for shell, ~330-345 bytes for Python 3.6+) that establishes a connection back to the listener and reads Stage 1 payload directly from the open socket into memory.
 2. **Stage 1 Client (`<plugin_name>_client.<ext>`)**: Monolithic client script pushed over the open socket in staged mode, or delivered directly in stageless mode (`-K stageless`).
 
 ### Contract Conformance Testing
@@ -447,12 +451,12 @@ class TestMyTransportConformance(testing.TransportConformanceTestSuite[MyTranspo
 
 The root `Makefile` is strictly a pure **includer** (`include tools/make/*.mk`) — never add target recipes or variables directly to it. All build, quality, test, and lab targets are organized by domain under `tools/make/`:
 
-- `tools/make/config.mk` — `.DEFAULT_GOAL`, tooling resolution (`UV`, `EXEC`, `PYTEST_EXEC`, `INVARIANTS_EXEC`), paths, and `TARGET`/`IMPLANT`/`TRANSPORT` validation (must always be included first for parse-time `ifeq` evaluation).
+- `tools/make/config.mk` — `.DEFAULT_GOAL`, tooling resolution (`UV`, `EXEC`, `PYTEST_EXEC`, `INVARIANTS_EXEC`, `MDLINT_EXEC`), paths, and `TARGET`/`IMPLANT`/`TRANSPORT` validation (must always be included first for parse-time `ifeq` evaluation).
 - `tools/make/help.mk` — self-documenting `make help` parser reading `$(MAKEFILE_LIST)`.
 - `tools/make/setup.mk` — `install`, `install-shellcheck`, `package`, `clean`.
 - `tools/make/quality.mk` — `format`, `compile`, `check-invariants`, `lint-markdown`, `check-static`.
 - `tools/make/test.mk` — `test` (`unit` → `integration` → `e2e` and plugin suites).
-- `tools/make/ci.mk` — `check`, `verify-distributions`, `ci`, `ci-fail`.
+- `tools/make/ci.mk` — `check`, `verify-distributions`, `verify-release-tag`, `collect-release-assets`, `ci`, `ci-fail`.
 - `tools/make/labs.mk` — container lab orchestration (delegates to the standalone `labs/Makefile`).
 
 Each `.mk` file declares its own `.PHONY:` targets locally and documents public targets with `##` comments so `make help` stays up to date automatically.
@@ -465,12 +469,12 @@ It checks eight invariants automatically:
 
 1. 1:1 prefix-based unit-test parity (`src/declusor/` ↔ `tests/unit/`).
 2. Zero concrete plugin imports inside core `tests/`.
-3. Unidirectional layer import boundaries across all 10 non-root layers (`config`, `util`, `contract`, `transport`, `command`, `presentation`, `controller`, `core`, `app`, `testing`).
+3. Unidirectional layer import boundaries across all 11 layers (`config`, `util`, `contract`, `transport`, `command`, `presentation`, `controller`, `core`, `app`, `main`, `testing`), flagging any unregistered subpackage.
 4. Zero self-package namespace imports (`from declusor import <own_pkg>`).
 5. Zero external runtime dependencies in `pyproject.toml` and `src/declusor/` (outside `testing/`).
 6. Class-based test grouping (no loose top-level `def test_*` functions).
 7. Package `README.md` structure and `## Modules` table coverage.
-8. CI `make`-only rule across all `run:` steps in `.github/workflows/ci.yml`.
+8. CI `make`-only rule across all `run:` steps in `.github/workflows/*.yml`.
 
 ### Zero-Dependency Markdown Linter (`tools/scripts/mdlint/`)
 
@@ -576,7 +580,7 @@ Every pull request submitted to Declusor must adhere to the following principles
 3. **Rigorous Test Coverage & Quality Gates**:
    - Accompany new features, bug fixes, and plugin additions with dedicated tests.
    - Use reusable test doubles from `testing` rather than uncontrolled `MagicMock` patches.
-   - For transport plugins, implement and pass the `ImplantConformanceTestSuite`.
+   - For transport plugins, implement and pass the `TransportConformanceTestSuite` (and `ImplantConformanceTestSuite` for implant plugins).
    - Ensure the entire verification gate (`make check`) passes with zero warnings or errors.
 
 4. **Self-Documenting Context & Clarity**:
@@ -591,6 +595,6 @@ Before opening or requesting review on a pull request:
 - [ ] New components strictly conform to their layer's dependency invariants and explicit fail-fast DI (defaults only in `declusor.main`).
 - [ ] Static test data and synthetic plugins live in `tests/data/` with zero concrete plugin imports in core `tests/`.
 - [ ] Any CI workflow change in `.github/workflows/ci.yml` invokes exclusively `make` targets, and new Make targets live in `tools/make/*.mk`.
-- [ ] Any added or modified plugin passes `ImplantConformanceTestSuite`.
+- [ ] Any added or modified implant or transport plugin passes `ImplantConformanceTestSuite` / `TransportConformanceTestSuite`.
 - [ ] Commit history is cleanly rebased against `main` and strictly follows Conventional Commits.
 - [ ] Documentation, package `README.md` module tables, and inline docstrings (with proper blank line rhythm) are updated.

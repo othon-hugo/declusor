@@ -18,7 +18,7 @@
     <a href="#see-it-in-action">Demo</a> •
     <a href="#key-capabilities">Capabilities</a> •
     <a href="#getting-started">Quickstart</a> •
-    <a href="#real-world-workflow--usage">Usage</a> •
+    <a href="#real-world-workflow-examples">Usage</a> •
     <a href="#extensible-plugin-ecosystem">Plugins</a> •
     <a href="#architectural-highlights">Architecture</a> •
     <a href="#contributing--quality-gates">Contributing</a>
@@ -37,7 +37,7 @@ Catching a reverse shell during a penetration test, CTF, or security assessment 
 - **Many C2 frameworks are a bit much**: Sometimes you just want to catch a shell and run `id`. You don't need twelve containers, a database, and a team server for that.
 - **Raw sockets don't handle drama well**: A few lines of socket code work great — until the connection drops, binary data shows up, or the shell does something you didn't expect.
 
-### Declusor solves this with quiet elegances
+### Declusor solves this with quiet elegance
 
 It keeps the zero-infrastructure, instant startup of a standard netcat listener while wrapping the session in a structured, framed transport protocol.
 
@@ -102,8 +102,8 @@ On startup, Declusor initializes the listener and **prints the exact one-liner l
 
 | Implant           | Flag              | Target OS             | Execution Mechanism                                                                                   |
 | :---------------- | :---------------- | :-------------------- | :---------------------------------------------------------------------------------------------------- |
-| **Shell Socket**  | `-i shell_socket` | Linux / POSIX         | Native `/dev/tcp` file descriptor; ~85-char micro-stager that bootstraps Stage 1 over the same socket |
-| **Python Socket** | `-i py_socket`    | Linux, macOS, Windows | In-memory `exec()` with persistent session scope & compact ~135-char single-socket bootstrap loader   |
+| **Shell Socket**  | `-i shell_socket` | Linux / POSIX (Bash 3.2+) | Native `/dev/tcp` file descriptor; ~85-95 byte micro-stager that bootstraps Stage 1 over the same socket |
+| **Python Socket** | `-i py_socket`    | Linux, macOS, Windows (Python 3.6+) | In-memory `exec()` with persistent session scope & ~330-345 byte single-socket bootstrap loader |
 
 #### Transports (`-T` / `--transport`)
 
@@ -137,6 +137,8 @@ declusor 127.0.0.1 4444 -i py_socket -O file:/tmp/stager.py
 ### 4. Interact with the Session
 
 Once your target connects back, Declusor drops you into an interactive session:
+
+`py_socket` exposes all official routes listed below; `shell_socket` exposes the same set except `eval`:
 
 ```text
 [declusor] help
@@ -279,16 +281,18 @@ declusor 127.0.0.1 4444
 
 ## Extensible Plugin Ecosystem
 
-Declusor was architected from day one as an extensible engine. Transport plugins are fully autonomous packages with their own manifests, assets, and tests:
+Declusor was architected from day one as an extensible engine. Implant plugins are fully autonomous packages with their own manifests, assets, and tests:
 
 ```text
 plugins/implants/<implant_name>/
 ├── pyproject.toml                # Standalone package metadata & entry-point declaration
 ├── README.md                     # Documentation (## Modules and ## Design Principles)
-├── src/declusor_<plugin_name>/   # Core transport and runtime implementation
+├── PROTOCOL.md                   # Wire protocol and framing specification
+├── src/declusor_<plugin_name>/   # Core implant, runtime, renderer, and connection implementation
 │   ├── __init__.py               # Public exports (__all__ = ["<PluginClass>"])
-│   ├── implant.py                 # Implements IImplantExtension, IImplantRuntime, and IImplantProcessor
-│   └── connection.py             # Implements IConnection and IOperationRenderer
+│   ├── implant.py                # Implements IImplantExtension, IImplantRuntime, and IImplantProcessor
+│   ├── connection.py             # Implements IConnection
+│   └── renderer.py               # Implements IOperationRenderer
 ├── assets/                       # Bundled stagers and operational payloads
 │   ├── launchers/                # Client bootstrap templates (e.g. client.sh, client.py)
 │   ├── libraries/                # In-memory initialization libraries (sent during handshake)
@@ -299,11 +303,12 @@ plugins/implants/<implant_name>/
 
 ### Multi-Tier Dynamic Discovery
 
-Declusor discovers plugins at runtime across three distinct source tiers with zero hardcoded coupling:
+Declusor discovers plugins at runtime across four distinct source tiers in increasing precedence with zero hardcoded coupling:
 
 1. **Built-in Extensions**: Shipped repository packages located in `plugins/implants/` and `plugins/transports/`.
 2. **Python Entry Points**: Standard distribution packages registered via PEP 621 entry points (`[project.entry-points."declusor.implants"]` and `[project.entry-points."declusor.transports"]`).
-3. **Operator Drop-in Folders**: Custom implant and transport directories loaded dynamically on the fly via `--implant-dir <path>` and `--transport-dir <path>`.
+3. **User Drop-in Directories**: Operator-local packages placed under `~/.declusor/implants/` and `~/.declusor/transports/`.
+4. **Explicit CLI Directories**: Custom implant and transport directories loaded dynamically on the fly via `--implant-dir <path>` and `--transport-dir <path>`.
 
 For complete packaging tutorials, asset overlay mechanics, and step-by-step guides, check out the [Plugins Overview](plugins/README.md), [Implants Guide](plugins/implants/README.md), and [Transports Guide](plugins/transports/README.md).
 
@@ -315,7 +320,7 @@ Declusor adheres to strict **Clean Architecture** and **Dependency Inversion** p
 - **Deterministic Contract-First Design**: Pure domain contracts with zero reflection probing (`hasattr`/`getattr`) or duck-typing. Dynamic plugin and route registries validate interface satisfaction through rigid validation barriers before registration.
 - **Single-Socket Stager Bootstrap**: Transport-agnostic Stage 0 one-line micro-stagers open a plain TCP connection, receive the Stage 1 client (which embeds the active transport connector), and hand over the already-open socket/FD before wire wrapping and handshakes begin.
 - **Embedded Transport Connector Templates**: All transport extensions (`plugins/transports/{tcp,xor,hmac}/`) externalize target-side connector templates into dedicated `templates/*.tmpl` files loaded via `importlib.resources`, eliminating hardcoded multi-line strings from Python source modules and embedding templates cleanly in built wheels.
-- **Explicit Fail-Fast Dependency Injection**: `Application` and `create_terminal_application` require explicit dependencies (`transport_listener`, `launcher_renderer`, `router`, `view`, `input_source`, `session_runner`), with defaults composed solely at the `main` composition root.
+- **Explicit Fail-Fast Dependency Injection**: `Application` and `create_terminal_application` require explicit dependencies (`implant_manager`, `transport_manager`, `launcher_renderer`, `router`, `view`, `input_source`, `session_runner`; `transport_listener` is optional), with defaults composed solely at the `main` composition root.
 - **Dual-Channel Stream Isolation**: Physical separation of raw binary payloads (`sys.stdout.buffer`) from formatted console output (`sys.stdout`) guarantees zero stream corruption or terminal bleeding.
 - **Open M × N Wire Transports**: Concrete wire protocols (`tcp`, `xor`, `hmac`, or third-party packages) implement `ITransportExtension` outside `src/declusor/`, keeping core, app, and main completely decoupled from concrete transports while injecting target-side connectors into compatible implants.
 - **Fail-Fast Invariants**: Immutable Command DTOs validate parameters at the boundary, preventing invalid operations from propagating into transports.
