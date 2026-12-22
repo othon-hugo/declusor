@@ -16,14 +16,14 @@ help: ## Show available lab targets
 
 build-base: ## Build shared base image (Alpine + OpenSSH + player + seed runner)
 	@echo "[*] Building base image $(BASE_IMAGE)..."
-	$(CONTAINER_ENGINE) build -t $(BASE_IMAGE) base
+	$(CONTAINER_ENGINE) build -f base/Containerfile -t $(BASE_IMAGE) base
 
 define LAB_RULES
 .PHONY: build-$(1) run-$(1) stop-$(1) clean-$(1) ssh-$(1)
 
 build-$(1): build-base ## Build Lab $(1) ($(2)) image
 	@echo "[*] Building image declusor-$(1)-$(2)..."
-	$$(CONTAINER_ENGINE) build -t declusor-$(1)-$(2) $(1)-$(2)
+	$$(CONTAINER_ENGINE) build -f $(1)-$(2)/Containerfile -t declusor-$(1)-$(2) $(1)-$(2)
 
 run-$(1): ## Start Lab $(1) ($(2)) container (SSH: $(3))
 	@echo "[*] Starting declusor-$(1)-$(2) (SSH: $(3))..."

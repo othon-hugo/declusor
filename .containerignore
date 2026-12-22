@@ -10,7 +10,10 @@ LICENSE
 # Build and orchestration files
 Makefile
 *.mk
+compose*.yml
+compose*.yaml
 docker-compose*.yml
+docker-compose*.yaml
 
 # Environment variables and temporary files
 .env*

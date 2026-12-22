@@ -34,7 +34,7 @@ labs/
 ├── Makefile                  # Standalone orchestration (independent of root Makefile)
 ├── base/                     # Shared Alpine + OpenSSH + player + apply-seeds.sh runner
 └── 0N-<name>/
-    ├── Dockerfile            # Declarative image recipe (FROM declusor-lab-base)
+    ├── Containerfile         # Declarative OCI image recipe (FROM declusor-lab-base)
     ├── README.md             # Lab overview and attack vectors
     ├── scripts/entrypoint.sh # Container runtime startup
     ├── src/                  # Optional compilable source code (e.g. healthcheck.c)
