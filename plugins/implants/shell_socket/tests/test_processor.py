@@ -52,7 +52,7 @@ class TestShellSocketProcessor:
 
         assert processor.load_library("default.sh") == b"echo default"
 
-    def test_load_library__relative_path_traversal__raises_invalid_operation(self, tmp_path: Path) -> None:
+    def test_load_library__relative_path_traversal__raises_storage_validation_error(self, tmp_path: Path) -> None:
         """Verify load_library rejects relative dot-dot path traversal attempts."""
 
         libraries = tmp_path / "libraries"
@@ -65,7 +65,7 @@ class TestShellSocketProcessor:
         with pytest.raises(config.StorageValidationError, match="escapes library directory"):
             processor.load_library("../secret.sh")
 
-    def test_load_library__absolute_path_traversal__raises_invalid_operation(self, tmp_path: Path) -> None:
+    def test_load_library__absolute_path_traversal__raises_storage_validation_error(self, tmp_path: Path) -> None:
         """Verify load_library rejects absolute path outside the permitted libraries directory."""
 
         libraries = tmp_path / "libraries"
@@ -104,7 +104,7 @@ class TestShellSocketProcessor:
 
         assert processor.load_module("info.sh") == b"echo info"
 
-    def test_load_module__relative_and_absolute_traversal__raises_invalid_operation(self, tmp_path: Path) -> None:
+    def test_load_module__relative_and_absolute_traversal__raises_storage_validation_error(self, tmp_path: Path) -> None:
         """Verify load_module rejects relative and absolute path traversal escapes."""
 
         modules = tmp_path / "modules"
@@ -121,7 +121,7 @@ class TestShellSocketProcessor:
         with pytest.raises(config.StorageValidationError, match="escapes module directory"):
             processor.load_module(str(outside_file))
 
-    def test_load_module__unauthorized_extension__raises_invalid_operation(self, tmp_path: Path) -> None:
+    def test_load_module__unauthorized_extension__raises_storage_validation_error(self, tmp_path: Path) -> None:
         """Verify load_module rejects unauthorized file extensions."""
 
         modules = tmp_path / "modules"

@@ -1,16 +1,20 @@
 """Python client implant extension, runtime adapter, and asset processor."""
 
-import struct
+import json
 from collections.abc import Mapping
 from pathlib import Path
+from types import MappingProxyType
 from typing import Final
 
-from declusor import config, contract, core, lang, util
+from declusor import config, contract, core, util
 
 from .connection import PySocketConnection
 from .renderer import PySocketRenderer
 
 _DEFAULT_ROOT = Path(__file__).resolve().parents[2]
+_CLIENT_FILENAME: Final[str] = "py_socket_client.py"
+_STAGER_FILENAME: Final[str] = "py_socket_stager.py"
+_CONNECTOR_PLACEHOLDER: Final[str] = '"$DECLUSOR_TRANSPORT_CONNECTOR"'
 
 
 class PySocketConfig(contract.ParsedArguments, total=False):
@@ -43,17 +47,19 @@ class PySocketImplant(contract.IImplantExtension[PySocketConfig]):
     options_type = PySocketConfig
     """Parsed options schema type."""
 
-    routes = {
-        config.OfficialRoute.LOAD.value: core.OFFICIAL_ROUTES[config.OfficialRoute.LOAD.value],
-        config.OfficialRoute.COMMAND.value: core.OFFICIAL_ROUTES[config.OfficialRoute.COMMAND.value],
-        config.OfficialRoute.EVAL.value: core.OFFICIAL_ROUTES[config.OfficialRoute.EVAL.value],
-        config.OfficialRoute.SHELL.value: core.OFFICIAL_ROUTES[config.OfficialRoute.SHELL.value],
-        config.OfficialRoute.UPLOAD.value: core.OFFICIAL_ROUTES[config.OfficialRoute.UPLOAD.value],
-        config.OfficialRoute.DOWNLOAD.value: core.OFFICIAL_ROUTES[config.OfficialRoute.DOWNLOAD.value],
-        config.OfficialRoute.EXECUTE.value: core.OFFICIAL_ROUTES[config.OfficialRoute.EXECUTE.value],
-        config.OfficialRoute.INFO.value: core.OFFICIAL_ROUTES[config.OfficialRoute.INFO.value],
-    }
-    """Supported route table mappings."""
+    routes = MappingProxyType(
+        {
+            config.OfficialRoute.LOAD.value: core.OFFICIAL_ROUTES[config.OfficialRoute.LOAD.value],
+            config.OfficialRoute.COMMAND.value: core.OFFICIAL_ROUTES[config.OfficialRoute.COMMAND.value],
+            config.OfficialRoute.EVAL.value: core.OFFICIAL_ROUTES[config.OfficialRoute.EVAL.value],
+            config.OfficialRoute.SHELL.value: core.OFFICIAL_ROUTES[config.OfficialRoute.SHELL.value],
+            config.OfficialRoute.UPLOAD.value: core.OFFICIAL_ROUTES[config.OfficialRoute.UPLOAD.value],
+            config.OfficialRoute.DOWNLOAD.value: core.OFFICIAL_ROUTES[config.OfficialRoute.DOWNLOAD.value],
+            config.OfficialRoute.EXECUTE.value: core.OFFICIAL_ROUTES[config.OfficialRoute.EXECUTE.value],
+            config.OfficialRoute.INFO.value: core.OFFICIAL_ROUTES[config.OfficialRoute.INFO.value],
+        }
+    )
+    """Immutable supported route table mappings."""
 
     supported_launcher_kinds: frozenset[config.LauncherKind] = frozenset(
         {
@@ -108,8 +114,8 @@ class PySocketImplant(contract.IImplantExtension[PySocketConfig]):
 
         core.validate_implant_launchers(
             implant_config,
-            client_filename="py_socket_client.py",
-            stager_filename="py_socket_stager.py",
+            client_filename=_CLIENT_FILENAME,
+            stager_filename=_STAGER_FILENAME,
         )
 
     @classmethod
@@ -141,7 +147,14 @@ class PySocketRuntime(contract.IImplantRuntime):
         *,
         client_connector: str = "",
     ) -> None:
-        """Initialize Python implant runtime with active configuration, renderer, and processor."""
+        """Initialize Python implant runtime with active configuration, renderer, and processor.
+
+        Raises:
+            TypeError: If ``implant_config`` is ``None``.
+        """
+
+        if implant_config is None:
+            raise TypeError("PySocketRuntime: 'implant_config' cannot be None.")
 
         self._implant_config = implant_config
         self._client_connector = client_connector
@@ -189,26 +202,26 @@ class PySocketRuntime(contract.IImplantRuntime):
             kind=config.LauncherKind.STAGELESS,
             client_connector=self._client_connector,
         )
-        stage1_payload = core.decode_staged_payload(stageless_bytes)
+        stage1_payload = util.decode_hex_bytes(stageless_bytes)
 
-        if len(stage1_payload) > config.MAX_TLV_FRAME_SIZE:
-            raise config.ConnectionHandshakeError(
-                f"Stage-1 payload exceeds maximum size of {config.MAX_TLV_FRAME_SIZE} bytes.",
-                expected_ack=self._expected_ack,
-            )
+        try:
+            framed = util.pack_length_prefixed(stage1_payload, max_size=config.MAX_TLV_FRAME_SIZE)
+        except ValueError as error:
+            raise config.ConnectionHandshakeError(str(error), expected_ack=self._expected_ack) from error
 
-        raw_transport.write(struct.pack(">I", len(stage1_payload)) + stage1_payload)
+        raw_transport.write(framed)
 
     def create_connection(self, transport: contract.ITransport, /) -> contract.IConnection:
         """Create a py_socket connection for an accepted transport channel."""
+
+        timeout = self._implant_config.timeout if self._implant_config.timeout is not None else config.DEFAULT_CONNECTION_TIMEOUT
 
         return PySocketConnection(
             transport,
             self._renderer,
             self._processor,
             expected_ack=self._expected_ack,
-            timeout=self._implant_config.timeout or config.DEFAULT_CONNECTION_TIMEOUT,
-            stage1_payload=None,
+            timeout=timeout,
         )
 
 
@@ -242,50 +255,69 @@ class PySocketProcessor(core.AssetProcessor):
     ) -> bytes:
         """Read, interpolate, sanitize, and return client launcher script."""
 
-        connector_code = client_connector.strip() if client_connector else ""
+        validated_host = util.validate_host(host, label="Host")
+        validated_port = util.validate_port(port, label="Port")
 
         if kind is config.LauncherKind.STAGED:
-            stager_path = self._filesystem.launchers / "py_socket_stager.py"
+            return self._render_staged_launcher(validated_host, validated_port)
 
-            try:
-                stager_template = stager_path.read_text(encoding="utf-8")
-            except OSError as error:
-                raise config.ConnectionError(f"Failed to read stager script: {error}") from error
+        return self._render_stageless_launcher(
+            validated_host,
+            validated_port,
+            acknowledge=acknowledge,
+            connector_code=client_connector.strip() if client_connector else "",
+        )
 
-            rendered = util.format_template(
-                stager_template,
-                HOST=host,
-                PORT=str(port),
-                DECLUSOR_HOST=host,
-                DECLUSOR_PORT=str(port),
-            )
+    def _render_staged_launcher(self, host: str, port: int) -> bytes:
+        """Render the lightweight Stage-0 Python stager script."""
 
-            return rendered.strip().encode("utf-8")
-
-        launcher_path = self._filesystem.launchers / "py_socket_client.py"
+        stager_path = self._filesystem.launchers / _STAGER_FILENAME
 
         try:
-            client_script_template = launcher_path.read_text(encoding="utf-8")
-        except OSError as error:
-            raise config.ConnectionError(f"Failed to read client script: {error}") from error
+            stager_template = util.load_text_file(stager_path)
+        except config.StorageValidationError as error:
+            raise config.LauncherDeliveryError(f"Failed to read stager script: {error}", output_path=stager_path) from error
 
-        with_connector = client_script_template.replace('"$DECLUSOR_TRANSPORT_CONNECTOR"', connector_code)
-        hex_ack = acknowledge.hex()
+        # Substitute inner Python string literal safely without introducing single quotes.
+        escaped_host = json.dumps(host)[1:-1]
         rendered = util.format_template(
-            with_connector,
-            HOST=host,
-            PORT=str(port),
-            ACKNOWLEDGE=hex_ack,
+            stager_template,
+            DECLUSOR_HOST=escaped_host,
+            DECLUSOR_PORT=str(port),
+        )
+
+        return rendered.strip().encode("utf-8")
+
+    def _render_stageless_launcher(
+        self,
+        host: str,
+        port: int,
+        *,
+        acknowledge: bytes,
+        connector_code: str,
+    ) -> bytes:
+        """Render, sanitize, and hex-encode the monolithic Python client script."""
+
+        launcher_path = self._filesystem.launchers / _CLIENT_FILENAME
+
+        try:
+            client_script_template = util.load_text_file(launcher_path)
+        except config.StorageValidationError as error:
+            raise config.LauncherDeliveryError(f"Failed to read client script: {error}", output_path=launcher_path) from error
+
+        # Interpolate launcher placeholders first so '$' tokens inside connector_code stay untouched.
+        rendered = util.format_template(
+            client_script_template,
             DECLUSOR_HOST=host,
             DECLUSOR_PORT=str(port),
-            DECLUSOR_ACK=hex_ack,
+            DECLUSOR_ACK=acknowledge.hex(),
             DECLUSOR_CH_EXIT=str(int(config.ChannelType.PROCESS_EXIT)),
             DECLUSOR_CH_STDOUT=str(int(config.ChannelType.STDOUT)),
             DECLUSOR_CH_HEARTBEAT=str(int(config.ChannelType.HEARTBEAT)),
             DECLUSOR_MAX_TLV_FRAME_SIZE=str(config.MAX_TLV_FRAME_SIZE),
         )
+        with_connector = rendered.replace(_CONNECTOR_PLACEHOLDER, connector_code)
 
-        sanitized = lang.python.sanitize_source(rendered)
-        encoded = sanitized.encode("utf-8").hex()
+        sanitized = util.lang.python.sanitize_source(with_connector)
 
-        return encoded.encode("ascii")
+        return sanitized.encode("utf-8").hex().encode("ascii")

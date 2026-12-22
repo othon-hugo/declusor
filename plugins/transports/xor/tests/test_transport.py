@@ -1,13 +1,9 @@
 """Unit and loopback interop tests for XorTransportExtension and its Python connector."""
 
-import threading
-from collections.abc import Callable
-from typing import cast
-
 import pytest
-from declusor import config, transport
+from declusor import config, testing
 
-from declusor_transport_xor import XorTransport, XorTransportExtension
+from declusor_transport_xor import XorTransportExtension
 
 
 class TestXorTransportExtension:
@@ -22,56 +18,20 @@ class TestXorTransportExtension:
         with pytest.raises(config.ParserError, match="cannot be empty"):
             XorTransportExtension.validate(cfg)
 
-    def test_python_connector__loopback_roundtrip__interoperates_with_server_xor_transport(self) -> None:
-        """Verify generated Python _XorChannel interoperates with server XorTransport over loopback."""
+    def test_validate__shell_injection_host__raises_parser_error(self) -> None:
+        """Reject hosts containing injection metacharacters."""
 
-        listener = transport.TcpListener("127.0.0.1", 0)
-        options = XorTransportExtension.extract_options({"transport_key": "custom-xor-secret"})
-        cfg = XorTransportExtension.build_config("127.0.0.1", listener.port, options)
-        runtime = XorTransportExtension.build_runtime(cfg)
-        connector_source = runtime.render_client_connector(config.TargetRuntime.PYTHON.value)
+        cfg = XorTransportExtension.build_config("127.0.0.1$(id)", 4444, XorTransportExtension.extract_options({}))
 
-        assert "'" not in connector_source
+        with pytest.raises(config.ParserError, match="forbidden characters"):
+            XorTransportExtension.validate(cfg)
 
-        ns: dict[str, object] = {}
-        exec(compile(connector_source, "<xor-connector>", "exec"), ns)
-        connect_fn = cast(Callable[[], object], ns["_connect"])
+    def test_python_connector__single_quote_free_and_roundtrip__succeeds(self) -> None:
+        """Verify generated Python connector avoids single quotes and passes stageless + staged round-trips."""
 
-        client_received = bytearray()
-        errors: list[BaseException] = []
+        options = {"transport_key": "custom-xor-secret"}
+        cfg = XorTransportExtension.build_config("127.0.0.1", 4444, XorTransportExtension.extract_options(options))
+        connector = XorTransportExtension.build_runtime(cfg).render_client_connector(config.TargetRuntime.PYTHON.value)
 
-        def run_client() -> None:
-            chan: object | None = None
-            try:
-                chan = connect_fn()
-                chan.write(b"hello-xor-1")  # type: ignore[attr-defined]
-                chan.write(b"hello-xor-2")  # type: ignore[attr-defined]
-                reply = chan.read_exact(9)  # type: ignore[attr-defined]
-                if reply is not None:
-                    client_received.extend(reply)
-            except BaseException as exc:
-                errors.append(exc)
-            finally:
-                if chan is not None:
-                    chan.close()  # type: ignore[attr-defined]
-
-        thread = threading.Thread(target=run_client, daemon=True)
-        thread.start()
-
-        try:
-            accepted = listener.accept(timeout=5.0)
-            active = runtime.wrap_transport(accepted)
-            assert isinstance(active, XorTransport)
-            try:
-                active.establish()
-                assert active.read_exact(11) == b"hello-xor-1"
-                assert active.read_exact(11) == b"hello-xor-2"
-                active.write(b"reply-xor")
-            finally:
-                active.close()
-        finally:
-            listener.close()
-            thread.join(timeout=5.0)
-
-        assert not errors
-        assert bytes(client_received) == b"reply-xor"
+        assert "'" not in connector
+        testing.assert_python_connector_roundtrip(XorTransportExtension, options=options)

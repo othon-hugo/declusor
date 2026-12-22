@@ -1,1 +1,1 @@
-import socket;s=socket.create_connection(("$DECLUSOR_HOST",int("$DECLUSOR_PORT")));exec("def r(n):\n b=b\"\"\n while len(b)<n and(c:=s.recv(n-len(b))):b+=c\n return b\nexec(r(int.from_bytes(r(4),\"big\")),{\"_sock\":s})")
+import socket;s=socket.create_connection(("$DECLUSOR_HOST",int("$DECLUSOR_PORT")));exec("def r(n):\n b=b\"\"\n while len(b)<n:\n  c=s.recv(n-len(b))\n  if not c:raise EOFError()\n  b+=c\n return b\ntry:\n ln=int.from_bytes(r(4),\"big\")\n if ln>67108864:raise ValueError()\n p=r(ln)\nexcept Exception:\n s.close()\n raise\nexec(p,{\"_sock\":s})")

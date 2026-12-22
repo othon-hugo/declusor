@@ -4,30 +4,19 @@
 # -----------------------------------------------------------------------------
 
 import os
-import stat
 from contextlib import suppress
 from typing import TYPE_CHECKING, List
 
 if TYPE_CHECKING:
-    from default import format_perms_table, label, run_safe_find
+    from default import format_perms_table, is_writable_file, label, run_safe_find
 
 _SYSTEMD_ROOTS = ("/etc/systemd/system", "/lib/systemd/system", "/usr/lib/systemd/system")
-
-
-def _is_writable_unit(path: str) -> bool:
-    try:
-        st = os.lstat(path)
-    except OSError:
-        return False
-    if not stat.S_ISREG(st.st_mode):
-        return False
-    return os.access(path, os.W_OK) or bool(st.st_mode & stat.S_IWOTH)
 
 
 unit_hits: List[str] = []
 for root in _SYSTEMD_ROOTS:
     if os.path.isdir(root):
-        unit_hits.extend(run_safe_find(root, predicate=_is_writable_unit))
+        unit_hits.extend(run_safe_find(root, predicate=is_writable_file))
 
 if unit_hits:
     formatted = format_perms_table(sorted(set(unit_hits)))

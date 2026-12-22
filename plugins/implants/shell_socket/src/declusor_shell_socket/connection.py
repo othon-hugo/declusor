@@ -7,6 +7,10 @@ from typing import Final
 
 from declusor import config, contract, util
 
+_FRAMING_LABEL: Final[str] = "ephemeral_envelope"
+_NONCE_WAIT_TIMEOUT_SECONDS: Final[float] = 0.1
+_NULL_DELIMITER: Final[bytes] = b"\x00"
+
 
 class ShellSocketConnection(contract.IConnection):
     """``IConnection`` implementation for a Bash-over-TCP reverse-shell client."""
@@ -26,27 +30,41 @@ class ShellSocketConnection(contract.IConnection):
         fixed_nonce: str | None = None,
         nonce_factory: Callable[[], str] = util.generate_nonce,
         initial_state: contract.ConnectionState = contract.ConnectionState.CREATED,
-        stage1_payload: bytes | None = None,
     ) -> None:
         """Initialize a new POSIX shell-socket client connection.
 
         Args:
             transport: Underlying byte-stream transport connected to the remote client.
             renderer: Operation renderer for command syntax formatting.
-            files: Plugin processor for resolving and loading client libraries and modules.
+            files: Implant processor for resolving and loading client libraries and modules.
             timeout: Optional transport I/O timeout in seconds.
-            buffer_size: Internal read chunk buffer size in bytes.
+            buffer_size: Positive internal read chunk buffer size in bytes.
             fixed_nonce: Optional fixed transaction delimiter nonce.
             nonce_factory: Factory callable generating unique transaction nonces.
             initial_state: Initial lifecycle state of the connection.
-            stage1_payload: Optional raw Stage-1 client bootstrap script transmitted during handshake for staged execution.
+
+        Raises:
+            TypeError: If any required collaborator is ``None`` or ``nonce_factory`` is not callable.
+            ValueError: If ``buffer_size`` is not positive.
         """
 
-        if buffer_size <= 0:
-            raise config.ConnectionError("buffer_size must be > 0")
+        if transport is None:
+            raise TypeError("ShellSocketConnection: 'transport' cannot be None.")
+
+        if renderer is None:
+            raise TypeError("ShellSocketConnection: 'renderer' cannot be None.")
+
+        if files is None:
+            raise TypeError("ShellSocketConnection: 'files' cannot be None.")
+
+        if not callable(nonce_factory):
+            raise TypeError("ShellSocketConnection: 'nonce_factory' must be callable.")
+
+        if isinstance(buffer_size, bool) or buffer_size <= 0:
+            raise ValueError(f"buffer_size must be positive, got {buffer_size}.")
 
         self._transport = transport
-        self._transport.timeout = timeout
+        self._transport.timeout = util.validate_timeout(timeout, allow_zero=True, label="Timeout") if timeout is not None else None
 
         self._renderer = renderer
         self._files = files
@@ -60,8 +78,8 @@ class ShellSocketConnection(contract.IConnection):
         self._lock = util.TaskLock()
 
         self._state = initial_state
-        self._stage1_payload = stage1_payload
         self._read_buffer = bytearray()
+        self._pending_strip_newline = False
 
     @property
     def state(self) -> contract.ConnectionState:
@@ -93,7 +111,7 @@ class ShellSocketConnection(contract.IConnection):
 
         return MappingProxyType(
             {
-                "Framing": "ephemeral_envelope",
+                "Framing": _FRAMING_LABEL,
                 "Buffer Size": f"{self._buffer_size} B",
             }
         )
@@ -127,13 +145,17 @@ class ShellSocketConnection(contract.IConnection):
         if not nonce:
             raise config.ConnectionError("No active command nonce.")
 
-        return f"__DECLUSOR_EOF_{nonce}__".encode("ascii")
+        return util.format_ephemeral_delimiter(nonce)
 
     def handshake(self) -> None:
-        """Perform the client initialization handshake."""
+        """Perform the client initialization handshake.
+
+        Raises:
+            config.ConnectionError: If connection state disallows handshake.
+            config.ConnectionHandshakeError: If transport setup or library sync fails.
+        """
 
         self.ensure_can_handshake()
-
         self._state = contract.ConnectionState.INITIALIZING
 
         try:
@@ -141,13 +163,6 @@ class ShellSocketConnection(contract.IConnection):
         except config.ConnectionError as error:
             self.close()
             raise config.ConnectionHandshakeError("Failed establishing transport session.") from error
-
-        if self._stage1_payload is not None:
-            try:
-                self._transport.write(self._stage1_payload + b"\x00")
-            except (config.ConnectionClosed, config.ConnectionTimeoutError, config.ConnectionError) as error:
-                self.close()
-                raise config.ConnectionHandshakeError("Failed transmitting Stage 1 launcher payload.") from error
 
         libraries_payload = b"\n".join(self._files.load_all_libraries().values())
 
@@ -163,21 +178,36 @@ class ShellSocketConnection(contract.IConnection):
         self._state = contract.ConnectionState.CONNECTED
 
     def write(self, data: bytes, /, *, nonce: str | None = None) -> None:
-        """Send data to the remote client enclosed in an ephemeral transaction envelope."""
+        """Send null-free data to the remote client enclosed in an ephemeral transaction envelope.
+
+        Raises:
+            ValueError: If ``data`` or the active nonce contains forbidden bytes.
+            config.ConnectionClosed: If the underlying transport is closed or disconnects.
+            config.ConnectionTimeoutError: If writing times out.
+            config.ConnectionError: On general transport write failure.
+        """
 
         self.ensure_can_perform_io()
+        util.validate_null_free(data, label="Shell command payload")
 
         active_nonce = nonce or self._fixed_nonce or self._nonce_factory()
-        payload = active_nonce.encode("ascii") + b"\x00" + data + b"\x00"
+        util.format_ephemeral_delimiter(active_nonce)
+        payload = active_nonce.encode("ascii") + _NULL_DELIMITER + data + _NULL_DELIMITER
 
         try:
             self._transport.write(payload)
-        except (config.ConnectionClosed, config.ConnectionTimeoutError, config.ConnectionError) as error:
+        except config.ConnectionClosed:
+            self.close()
+            raise
+        except config.ConnectionTimeoutError:
+            raise
+        except config.ConnectionError as error:
             raise config.ConnectionError(f"Failed to write to connection: {error}") from error
 
         with self._lock:
             self._nonce_queue.append(active_nonce)
-            self._current_nonce = active_nonce
+            if self._current_nonce is None:
+                self._current_nonce = active_nonce
             self._nonce_ready.set()
 
     def read(self) -> Generator[bytes, None, None]:
@@ -189,7 +219,7 @@ class ShellSocketConnection(contract.IConnection):
             has_nonce = bool(self._nonce_queue)
 
         if not has_nonce:
-            self._nonce_ready.wait(timeout=0.1)
+            self._nonce_ready.wait(timeout=_NONCE_WAIT_TIMEOUT_SECONDS)
             self.ensure_can_perform_io()
 
         with self._lock:
@@ -203,71 +233,83 @@ class ShellSocketConnection(contract.IConnection):
 
             self._current_nonce = nonce
 
-        delim = self.delim
+        # Compute delimiter directly from the popped local nonce to avoid write/read races.
+        delim = util.format_ephemeral_delimiter(nonce)
         delim_len = len(delim)
-
         buffer = self._read_buffer
 
         while True:
-            pos = buffer.find(delim)
+            if self._pending_strip_newline:
+                if buffer:
+                    if buffer.startswith(b"\r\n"):
+                        del buffer[:2]
+                        self._pending_strip_newline = False
+                    elif buffer.startswith(b"\n"):
+                        del buffer[:1]
+                        self._pending_strip_newline = False
+                    elif buffer == b"\r":
+                        # Wait for the next byte to distinguish "\r\n" from bare "\r".
+                        pass
+                    else:
+                        self._pending_strip_newline = False
 
-            if pos != -1:
-                if pos > 0:
-                    yield bytes(buffer[:pos])
+            if not self._pending_strip_newline or len(buffer) > 1:
+                pos = buffer.find(delim)
 
-                del buffer[: pos + delim_len]
+                if pos != -1:
+                    if pos > 0:
+                        yield bytes(buffer[:pos])
 
-                if buffer.startswith(b"\r\n"):
-                    del buffer[:2]
-                elif buffer.startswith(b"\n"):
-                    del buffer[:1]
+                    del buffer[: pos + delim_len]
 
-                with self._lock:
-                    self._current_nonce = self._nonce_queue[0] if self._nonce_queue else None
-                return
+                    if buffer.startswith(b"\r\n"):
+                        del buffer[:2]
+                    elif buffer.startswith(b"\n"):
+                        del buffer[:1]
+                    else:
+                        self._pending_strip_newline = True
 
-            keep_len = delim_len - 1
+                    with self._lock:
+                        self._current_nonce = self._nonce_queue[0] if self._nonce_queue else None
+                    return
 
-            if len(buffer) > keep_len:
-                safe_cutoff = len(buffer) - keep_len
+                keep_len = delim_len - 1
 
-                yield bytes(buffer[:safe_cutoff])
-                del buffer[:safe_cutoff]
+                if len(buffer) > keep_len:
+                    safe_cutoff = len(buffer) - keep_len
+                    yield bytes(buffer[:safe_cutoff])
+                    del buffer[:safe_cutoff]
 
             try:
                 chunk = self._transport.read(self._buffer_size)
-            except (config.ConnectionClosed, config.ConnectionTimeoutError):
+            except config.ConnectionTimeoutError:
+                raise
+            except config.ConnectionClosed:
+                self.close()
                 raise
             except config.ConnectionError as error:
+                self.close()
                 raise config.ConnectionClosed(f"Connection interrupted during read: {error}") from error
 
             if not chunk:
+                self.close()
                 raise config.ConnectionClosed("Connection closed by client during response stream.")
 
             buffer.extend(chunk)
 
-    def __enter__(self) -> "ShellSocketConnection":
-        """Enter context manager, returning self."""
-
-        return self
-
-    def __exit__(
-        self,
-        exc_type: object,
-        exc_val: object,
-        exc_tb: object,
-    ) -> None:
-        """Exit context manager, closing connection transport."""
-
-        self.close()
-
     def close(self) -> None:
-        """Close the underlying transport idempotently."""
+        """Close the underlying transport and clear buffered state idempotently."""
 
         if self.is_closed:
             return
 
         self._state = contract.ConnectionState.CLOSED
+
         with self._lock:
+            self._nonce_queue.clear()
+            self._current_nonce = None
             self._nonce_ready.set()
+
+        self._read_buffer.clear()
+        self._pending_strip_newline = False
         self._transport.close()

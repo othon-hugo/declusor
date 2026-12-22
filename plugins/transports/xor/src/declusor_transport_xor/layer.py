@@ -23,14 +23,15 @@ class XorTransport(contract.ITransportLayer):
             ValueError: If key is empty.
         """
 
-        if not key:
-            raise ValueError("XOR key cannot be empty.")
-
         super().__init__(transport)
-
-        self._key = bytes(key)
+        self._key = util.validate_non_empty_key(key, label="XOR key")
         self._write_offset = 0
         self._read_offset = 0
+
+    def __repr__(self) -> str:
+        """Return a safe representation with the obfuscation key redacted."""
+
+        return f"{type(self).__name__}(key=<redacted>, write_offset={self._write_offset}, read_offset={self._read_offset})"
 
     def read(self, max_bytes: int = config.DEFAULT_BUFFER_SIZE, /) -> bytes:
         """Read and decrypt bytes from the underlying transport.
@@ -39,7 +40,7 @@ class XorTransport(contract.ITransportLayer):
             Decrypted bytes chunk, or empty bytes on EOF.
         """
 
-        if max_bytes <= 0:
+        if isinstance(max_bytes, bool) or max_bytes <= 0:
             raise ValueError(f"max_bytes must be positive, got {max_bytes}.")
 
         chunk = self._transport.read(max_bytes)

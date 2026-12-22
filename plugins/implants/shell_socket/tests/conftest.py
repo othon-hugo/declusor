@@ -15,12 +15,10 @@ class ShellConnectionFactory(Protocol):
     def __call__(
         self,
         transport_connection: testing.DummyTransport | None = None,
-        ack: bytes = b"ack",
         default_nonce: str | None = "test_nonce",
         buffer_size: int = shell_socket.ShellSocketConnection.DEFAULT_BUFFER_SIZE,
         timeout: float | None = config.DEFAULT_CONNECTION_TIMEOUT,
         connected: bool = False,
-        stage1_payload: bytes | None = None,
     ) -> tuple[shell_socket.ShellSocketConnection, testing.DummyTransport]: ...
 
 
@@ -30,26 +28,17 @@ def make_shell_connection(tmp_path: Path) -> ShellConnectionFactory:
 
     def _create_connection(
         transport_connection: testing.DummyTransport | None = None,
-        ack: bytes = b"ack",
         default_nonce: str | None = "test_nonce",
         buffer_size: int = shell_socket.ShellSocketConnection.DEFAULT_BUFFER_SIZE,
         timeout: float | None = config.DEFAULT_CONNECTION_TIMEOUT,
         connected: bool = False,
-        stage1_payload: bytes | None = None,
     ) -> tuple[shell_socket.ShellSocketConnection, testing.DummyTransport]:
-        launchers = tmp_path / "launchers"
-        launchers.mkdir(exist_ok=True)
-        launcher = launchers / "shell_socket_client.sh"
-        launcher.write_text("$HOST:$PORT", encoding="utf-8")
-
-        libraries = tmp_path / "libraries"
-        libraries.mkdir(exist_ok=True)
-        modules = tmp_path / "modules"
-        modules.mkdir(exist_ok=True)
-
+        fs = testing.create_implant_filesystem(
+            tmp_path,
+            launchers={"shell_socket_client.sh": "$DECLUSOR_HOST:$DECLUSOR_PORT"},
+        )
         trans = transport_connection or testing.DummyTransport(peer_address="127.0.0.1:9000")
         renderer = shell_socket.ShellSocketRenderer()
-        fs = contract.ImplantFilesystem.from_root(tmp_path)
         files = shell_socket.ShellSocketProcessor(fs)
 
         conn = shell_socket.ShellSocketConnection(
@@ -60,7 +49,6 @@ def make_shell_connection(tmp_path: Path) -> ShellConnectionFactory:
             fixed_nonce=default_nonce,
             timeout=timeout,
             initial_state=contract.ConnectionState.CONNECTED if connected else contract.ConnectionState.CREATED,
-            stage1_payload=stage1_payload,
         )
 
         return (conn, trans)

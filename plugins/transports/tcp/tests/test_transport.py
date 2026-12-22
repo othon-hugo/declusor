@@ -1,17 +1,13 @@
 """Unit and loopback tests for TcpTransportExtension and its client connectors."""
 
-import threading
-from collections.abc import Callable
-from typing import cast
-
 import pytest
-from declusor import config, transport
+from declusor import config, testing
 
 from declusor_transport_tcp import TcpTransportExtension
 
 
 class TestTcpTransportExtension:
-    """Verify plain TCP transport runtime, listener creation, and client connectors."""
+    """Verify plain TCP transport runtime, validation, and client connectors."""
 
     def test_render_client_connector__python_and_posix__produces_expected_connectors(self) -> None:
         """Render Python and POSIX connectors and reject unsupported runtimes."""
@@ -31,50 +27,15 @@ class TestTcpTransportExtension:
         with pytest.raises(config.TransportError):
             runtime.render_client_connector("unsupported_runtime")
 
-    def test_python_connector__loopback_roundtrip__exchanges_bytes_with_tcp_listener(self) -> None:
-        """Verify generated Python TCP connector interoperates with TcpTransportRuntime listener."""
+    def test_validate__shell_injection_host__raises_parser_error(self) -> None:
+        """Reject hosts containing shell or Python injection metacharacters."""
 
-        listener = transport.TcpListener("127.0.0.1", 0)
-        cfg = TcpTransportExtension.build_config("127.0.0.1", listener.port, TcpTransportExtension.extract_options({}))
-        runtime = TcpTransportExtension.build_runtime(cfg)
-        connector_source = runtime.render_client_connector(config.TargetRuntime.PYTHON.value)
+        cfg = TcpTransportExtension.build_config('127.0.0.1";id;#', 4444, TcpTransportExtension.extract_options({}))
 
-        ns: dict[str, object] = {}
-        exec(compile(connector_source, "<tcp-connector>", "exec"), ns)
-        connect_fn = cast(Callable[[], object], ns["_connect"])
+        with pytest.raises(config.ParserError, match="forbidden characters"):
+            TcpTransportExtension.validate(cfg)
 
-        client_received = bytearray()
-        errors: list[BaseException] = []
+    def test_python_connector__stageless_and_staged_roundtrip__succeeds(self) -> None:
+        """Verify both _connect() and _connect(sock) interoperate with TcpTransportRuntime."""
 
-        def run_client() -> None:
-            chan: object | None = None
-            try:
-                chan = connect_fn()
-                chan.write(b"hello-tcp")  # type: ignore[attr-defined]
-                reply = chan.read_exact(8)  # type: ignore[attr-defined]
-                if reply is not None:
-                    client_received.extend(reply)
-            except BaseException as exc:
-                errors.append(exc)
-            finally:
-                if chan is not None:
-                    chan.close()  # type: ignore[attr-defined]
-
-        thread = threading.Thread(target=run_client, daemon=True)
-        thread.start()
-
-        try:
-            accepted = listener.accept(timeout=5.0)
-            active = runtime.wrap_transport(accepted)
-            try:
-                active.establish()
-                assert active.read_exact(9) == b"hello-tcp"
-                active.write(b"pong-tcp")
-            finally:
-                active.close()
-        finally:
-            listener.close()
-            thread.join(timeout=5.0)
-
-        assert not errors
-        assert bytes(client_received) == b"pong-tcp"
+        testing.assert_python_connector_roundtrip(TcpTransportExtension)

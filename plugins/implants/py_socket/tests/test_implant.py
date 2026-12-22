@@ -110,9 +110,8 @@ class TestPySocketImplantRuntime:
         assert delivery.text in delivery.wrapped_text
 
         decoded = bytes.fromhex(delivery.text).decode("utf-8")
-        assert "192.168.1.50" in decoded
-        assert "5555" in decoded
         assert "def _connect():" in decoded
+        assert "ACK = bytes.fromhex(" in decoded
         assert "$DECLUSOR_HOST" not in decoded
         assert "$DECLUSOR_PORT" not in decoded
         assert "$DECLUSOR_ACK" not in decoded

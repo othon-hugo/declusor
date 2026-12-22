@@ -8,8 +8,8 @@ select = ["E", "F", "W", "B"]
 
 [lint.per-file-ignores]
 "**/*.py" = ["F821"]
-"launchers/py_socket_stager.py" = ["E401", "E702", "E501"]
-"launchers/py_socket_client.py" = ["E702", "E501"]
+"**/launchers/py_socket_stager.py" = ["E401", "E702", "E501"]
+"**/launchers/py_socket_client.py" = ["E702", "E501"]
 
 [format]
 exclude = ["**"]

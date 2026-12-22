@@ -155,7 +155,14 @@ class TestPySocketStdHelpersStorage:
 
     def test_fetch_url_silent_failure(self) -> None:
         """Verify fetch_url returns empty bytes on unreachable connection without raising."""
-        assert std_helpers.fetch_url("http://127.0.0.1:65534/nonexistent", timeout=0.1) == b""
+
+        import socket
+
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
+            probe.bind(("127.0.0.1", 0))
+            closed_port = probe.getsockname()[1]
+
+        assert std_helpers.fetch_url(f"http://127.0.0.1:{closed_port}/nonexistent", timeout=0.1) == b""
 
     def test_run_command_fallback_execution(self) -> None:
         """Verify run_command executes argv directly and run_command_fallbacks tries candidates."""

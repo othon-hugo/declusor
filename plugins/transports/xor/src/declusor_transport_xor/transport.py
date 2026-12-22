@@ -4,7 +4,7 @@ import json
 from collections.abc import Mapping
 from pathlib import Path
 
-from declusor import config, contract, core, transport
+from declusor import config, contract, core, transport, util
 
 from .layer import XorTransport
 
@@ -26,11 +26,19 @@ class XorTransportRuntime(contract.ITransportRuntime):
     """Runtime for repeating-key XOR stream obfuscation over TCP."""
 
     def __init__(self, transport_config: contract.TransportConfig[XorTransportConfig], /) -> None:
-        """Initialize the XOR transport runtime with validated configuration."""
+        """Initialize the XOR transport runtime with validated configuration.
+
+        Raises:
+            TypeError: If ``transport_config`` is ``None``.
+            ValueError: If an explicit ``transport_key`` is empty.
+        """
+
+        if transport_config is None:
+            raise TypeError("XorTransportRuntime: 'transport_config' cannot be None.")
 
         self._config = transport_config
         raw_key = transport_config.options.get("transport_key")
-        self._key = raw_key.encode("utf-8") if raw_key is not None else config.DEFAULT_XOR_KEY
+        self._key = util.validate_non_empty_key(raw_key, label="XOR transport key") if raw_key is not None else config.DEFAULT_XOR_KEY
 
     @property
     def key(self) -> bytes:
@@ -54,10 +62,13 @@ class XorTransportRuntime(contract.ITransportRuntime):
     def render_client_connector(self, target_runtime: contract.TargetRuntimeId, /) -> str:
         """Render the target-side XOR client connector for ``target_runtime``."""
 
+        validated_host = util.validate_host(self._config.host, label="XOR transport host")
+        validated_port = util.validate_port(self._config.port, label="XOR transport port")
+
         return _TEMPLATES.render(
             target_runtime,
-            host=json.dumps(self._config.host),
-            port=int(self._config.port),
+            host=json.dumps(validated_host),
+            port=validated_port,
             key_hex=self._key.hex(),
         )
 
@@ -131,15 +142,15 @@ class XorTransportExtension(contract.ITransportExtension[XorTransportConfig]):
     def validate(cls, transport_config: contract.TransportConfig[XorTransportConfig], /) -> None:
         """Validate XOR transport configuration invariants."""
 
-        if not transport_config.host or not transport_config.host.strip():
-            raise config.ParserError("XOR transport host cannot be empty.")
+        try:
+            util.validate_host(transport_config.host, label="XOR transport host")
+            util.validate_port(transport_config.port, label="XOR transport port")
 
-        if not config.MIN_PORT <= transport_config.port <= config.MAX_PORT:
-            raise config.ParserError(f"XOR transport port must be between {config.MIN_PORT} and {config.MAX_PORT}.")
-
-        key = transport_config.options.get("transport_key")
-        if key is not None and not key:
-            raise config.ParserError("XOR transport key cannot be empty.")
+            key = transport_config.options.get("transport_key")
+            if key is not None:
+                util.validate_non_empty_key(key, label="XOR transport key")
+        except (TypeError, ValueError) as error:
+            raise config.ParserError(str(error)) from error
 
     @classmethod
     def build_runtime(cls, transport_config: contract.TransportConfig[XorTransportConfig], /) -> contract.ITransportRuntime:

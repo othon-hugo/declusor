@@ -1,13 +1,9 @@
 """Unit and loopback interop tests for HmacTransportExtension and its Python initiator connector."""
 
-import threading
-from collections.abc import Callable
-from typing import cast
-
 import pytest
-from declusor import config, transport
+from declusor import config, testing
 
-from declusor_transport_hmac import HmacTransport, HmacTransportExtension
+from declusor_transport_hmac import HmacTransportExtension
 
 
 class TestHmacTransportExtension:
@@ -22,54 +18,20 @@ class TestHmacTransportExtension:
         with pytest.raises(config.ParserError, match="cannot be empty"):
             HmacTransportExtension.validate(cfg)
 
-    def test_python_connector__loopback_mutual_handshake__interoperates_with_server_responder(self) -> None:
-        """Verify generated Python initiator _HmacChannel completes handshake with server responder."""
+    def test_validate__shell_injection_host__raises_parser_error(self) -> None:
+        """Reject hosts containing injection metacharacters."""
 
-        listener = transport.TcpListener("127.0.0.1", 0)
-        options = HmacTransportExtension.extract_options({"transport_key": "custom-hmac-secret"})
-        cfg = HmacTransportExtension.build_config("127.0.0.1", listener.port, options)
-        runtime = HmacTransportExtension.build_runtime(cfg)
-        connector_source = runtime.render_client_connector(config.TargetRuntime.PYTHON.value)
+        cfg = HmacTransportExtension.build_config("127.0.0.1`id`", 4444, HmacTransportExtension.extract_options({}))
 
-        assert "'" not in connector_source
+        with pytest.raises(config.ParserError, match="forbidden characters"):
+            HmacTransportExtension.validate(cfg)
 
-        ns: dict[str, object] = {}
-        exec(compile(connector_source, "<hmac-connector>", "exec"), ns)
-        connect_fn = cast(Callable[[], object], ns["_connect"])
+    def test_python_connector__single_quote_free_and_roundtrip__succeeds(self) -> None:
+        """Verify generated Python initiator connector avoids single quotes and passes stageless + staged round-trips."""
 
-        client_received = bytearray()
-        errors: list[BaseException] = []
+        options = {"transport_key": "custom-hmac-secret"}
+        cfg = HmacTransportExtension.build_config("127.0.0.1", 4444, HmacTransportExtension.extract_options(options))
+        connector = HmacTransportExtension.build_runtime(cfg).render_client_connector(config.TargetRuntime.PYTHON.value)
 
-        def run_client() -> None:
-            chan: object | None = None
-            try:
-                chan = connect_fn()
-                chan.write(b"hello-hmac")  # type: ignore[attr-defined]
-                reply = chan.read_exact(10)  # type: ignore[attr-defined]
-                if reply is not None:
-                    client_received.extend(reply)
-            except BaseException as exc:
-                errors.append(exc)
-            finally:
-                if chan is not None:
-                    chan.close()  # type: ignore[attr-defined]
-
-        thread = threading.Thread(target=run_client, daemon=True)
-        thread.start()
-
-        try:
-            accepted = listener.accept(timeout=5.0)
-            active = runtime.wrap_transport(accepted)
-            assert isinstance(active, HmacTransport)
-            try:
-                active.establish()
-                assert active.read_exact(10) == b"hello-hmac"
-                active.write(b"reply-hmac")
-            finally:
-                active.close()
-        finally:
-            listener.close()
-            thread.join(timeout=5.0)
-
-        assert not errors
-        assert bytes(client_received) == b"reply-hmac"
+        assert "'" not in connector
+        testing.assert_python_connector_roundtrip(HmacTransportExtension, options=options)

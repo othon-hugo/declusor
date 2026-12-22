@@ -406,7 +406,9 @@ probe_tcp() {
         nc -z -w "$timeout" "$host" "$port" >/dev/null 2>&1 && return 0
     fi
     if have timeout; then
-        timeout "$timeout" bash -c "</dev/tcp/$host/$port" >/dev/null 2>&1 && return 0
+        # Single quotes keep $1/$2 expansion inside the child bash shell to avoid injection.
+        # shellcheck disable=SC2016
+        timeout "$timeout" bash -c 'exec 3<>"/dev/tcp/$1/$2"' _ "$host" "$port" >/dev/null 2>&1 && return 0
     fi
     if have python3; then
         python3 -c "import socket, sys; s = socket.create_connection((sys.argv[1], int(sys.argv[2])), timeout=float(sys.argv[3])); s.close()" "$host" "$port" "$timeout" >/dev/null 2>&1 && return 0

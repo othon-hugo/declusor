@@ -37,7 +37,8 @@ except ImportError:  # Windows / minimal builds
 # --- Communication & Stream Channels ---
 
 CH_STDOUT: int = 1
-CH_STDERR: int = 2
+STREAM_CHUNK_SIZE: int = 4096
+PRIVATE_EXEC_MODE: int = 0o700
 
 _PRUNE_PATHS = frozenset({"/proc", "/sys", "/dev", "/run", "/snap", "/var/run"})
 
@@ -225,12 +226,35 @@ def archive_dir(source_dir: str, target_path: str = "") -> Union[bytes, str]:
 
 
 def _extract_tar_safely(tar: tarfile.TarFile, dest_dir: str) -> None:
-    """Extract tarfile using data filter when supported (Python 3.12+)."""
+    """Extract tarfile safely using data filter on Python 3.12+ or manual validation on 3.6-3.11."""
 
     if "filter" in inspect.signature(tar.extractall).parameters:
         tar.extractall(dest_dir, filter="data")  # type: ignore[call-arg]
-    else:
-        tar.extractall(dest_dir)
+        return
+
+    real_root = os.path.realpath(dest_dir)
+    root_prefix = real_root + os.sep
+    safe_members: List[tarfile.TarInfo] = []
+
+    for member in tar.getmembers():
+        if member.isdev() or member.isfifo():
+            raise ValueError("Unsafe device or FIFO archive member: {}".format(member.name))
+
+        target_path = os.path.realpath(os.path.join(real_root, member.name))
+
+        if target_path != real_root and not target_path.startswith(root_prefix):
+            raise ValueError("Archive member escapes destination directory: {}".format(member.name))
+
+        if member.issym() or member.islnk():
+            link_base = os.path.dirname(target_path) if member.issym() else real_root
+            link_target = os.path.realpath(os.path.join(link_base, member.linkname))
+
+            if link_target != real_root and not link_target.startswith(root_prefix):
+                raise ValueError("Archive link escapes destination directory: {}".format(member.name))
+
+        safe_members.append(member)
+
+    tar.extractall(real_root, members=safe_members)
 
 
 def extract_archive(source: Union[bytes, str], dest_dir: str = ".") -> str:
@@ -368,7 +392,7 @@ def _stream_process_output(proc: "subprocess.Popen[bytes]", output_buffer: Optio
 
     try:
         while proc.stdout is not None:
-            chunk = proc.stdout.read(4096)
+            chunk = proc.stdout.read(STREAM_CHUNK_SIZE)
             if not chunk:
                 break
 
@@ -390,12 +414,12 @@ def execute_binary(filepath: str, *args: str, cleanup: bool = False) -> None:
 
     try:
         with suppress(OSError):
-            os.chmod(filepath, 0o700)
+            os.chmod(filepath, PRIVATE_EXEC_MODE)
 
         proc = subprocess.Popen([filepath, *args], stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
         _stream_process_output(proc)
-    except OSError:
-        pass
+    except OSError as exc:
+        print("[py_socket error] {}: {}".format(type(exc).__name__, exc), file=sys.stderr)
     finally:
         if cleanup:
             remove_file(filepath)
@@ -443,6 +467,20 @@ def format_table(headers: List[str], rows: List[List[str]]) -> str:
 
 
 # --- System, Process, Socket & Filesystem Inspection ---
+
+
+def is_writable_file(path: str) -> bool:
+    """Return whether ``path`` is a regular file writable by the current user or world."""
+
+    try:
+        st = os.lstat(path)
+    except OSError:
+        return False
+
+    if not stat.S_ISREG(st.st_mode):
+        return False
+
+    return os.access(path, os.W_OK) or bool(st.st_mode & stat.S_IWOTH)
 
 
 def get_current_user() -> str:

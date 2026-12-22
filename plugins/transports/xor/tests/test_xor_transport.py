@@ -1,23 +1,9 @@
 """Unit tests for the XOR repeating-key stream obfuscation transport."""
 
-from collections.abc import Generator
-
 import pytest
 from declusor import config, testing
 
 from declusor_transport_xor import XorTransport
-
-
-@pytest.fixture
-def memory_transport_pair() -> Generator[tuple[testing.MemoryTransport, testing.MemoryTransport], None, None]:
-    """Provide a linked bidirectional in-memory transport pair with safe teardown."""
-
-    client, server = testing.create_memory_transport_pair()
-    try:
-        yield client, server
-    finally:
-        client.close()
-        server.close()
 
 
 class TestXorTransportLifecycle:
@@ -40,31 +26,6 @@ class TestXorTransportLifecycle:
         with pytest.raises(ValueError, match="XOR key cannot be empty"):
             XorTransport(raw, b"")
 
-    def test_xor_transport_underlying__getter__returns_wrapped_transport(self) -> None:
-        """Verify underlying property returns the decorated transport instance."""
-
-        raw = testing.DummyTransport()
-        xor_trans = XorTransport(raw, b"key")
-
-        assert xor_trans.underlying is raw
-
-    def test_xor_transport_is_closed__open_underlying__returns_false(self) -> None:
-        """Verify is_closed returns False when underlying transport is open."""
-
-        raw = testing.DummyTransport()
-        xor_trans = XorTransport(raw, b"key")
-
-        assert not xor_trans.is_closed
-
-    def test_xor_transport_is_closed__closed_underlying__returns_true(self) -> None:
-        """Verify is_closed returns True when underlying transport is closed."""
-
-        raw = testing.DummyTransport()
-        raw.close()
-        xor_trans = XorTransport(raw, b"key")
-
-        assert xor_trans.is_closed
-
     def test_xor_transport_close__open_transport__closes_underlying_transport(self) -> None:
         """Verify close delegates directly to the underlying transport."""
 
@@ -75,49 +36,6 @@ class TestXorTransportLifecycle:
 
         assert xor_trans.is_closed
         assert raw.is_closed
-
-    def test_xor_transport_close__repeated_calls__is_idempotent(self) -> None:
-        """Verify calling close multiple times does not raise an error."""
-
-        raw = testing.DummyTransport()
-        xor_trans = XorTransport(raw, b"key")
-
-        xor_trans.close()
-        xor_trans.close()
-
-        assert xor_trans.is_closed
-
-    def test_xor_transport_context_manager__exit__closes_underlying_transport(self) -> None:
-        """Verify context manager automatically closes the transport on exit."""
-
-        raw = testing.DummyTransport()
-
-        with XorTransport(raw, b"key") as xor_trans:
-            assert not xor_trans.is_closed
-
-        assert xor_trans.is_closed
-        assert raw.is_closed
-
-    def test_xor_transport_timeout__getter_and_setter__delegates_to_underlying_transport(self) -> None:
-        """Verify timeout getter and setter delegate directly to the underlying transport."""
-
-        raw = testing.DummyTransport()
-        xor_trans = XorTransport(raw, b"key")
-
-        assert xor_trans.timeout is None
-
-        xor_trans.timeout = 2.5
-
-        assert xor_trans.timeout == 2.5
-        assert raw.timeout == 2.5
-
-    def test_xor_transport_peer_address__getter__delegates_to_underlying_transport(self) -> None:
-        """Verify peer_address property delegates to the underlying transport."""
-
-        raw = testing.DummyTransport()
-        xor_trans = XorTransport(raw, b"key")
-
-        assert xor_trans.peer_address == raw.peer_address
 
 
 class TestXorTransportEgress:

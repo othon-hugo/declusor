@@ -1,5 +1,6 @@
 """Unit tests verifying ShellSocketRenderer opcode translation into Bash syntax."""
 
+import pytest
 from declusor import config, util
 
 import declusor_shell_socket as shell_socket
@@ -91,13 +92,16 @@ class TestShellSocketRenderer:
         renderer = shell_socket.ShellSocketRenderer()
         assert renderer.render_operation_command(config.OperationCode.EXEC_FILE) is None
 
-    def test_renderer__render_payload_execution__invalid_base64__falls_back_to_execute_binary(self) -> None:
-        """Verify payload execution with invalid base64 string safely falls back to execute_binary."""
+    def test_renderer__render_payload_execution__invalid_base64__raises_binascii_error(self) -> None:
+        """Verify payload execution rejects malformed base64 instead of silently treating it as binary."""
+
+        import binascii
 
         renderer = shell_socket.ShellSocketRenderer()
         invalid_b64 = "!!!not_valid_b64!!!"
-        rendered = renderer.render_operation_command(config.OperationCode.EXEC_FILE, invalid_b64)
-        assert rendered == f'execute_binary --cleanup "$(decode_b64 {util.quote(invalid_b64)} | store_file)"'
+
+        with pytest.raises(binascii.Error):
+            renderer.render_operation_command(config.OperationCode.EXEC_FILE, invalid_b64)
 
     def test_renderer__render_store_file__without_arguments__returns_none(self) -> None:
         """Verify STORE_FILE without arguments returns None."""

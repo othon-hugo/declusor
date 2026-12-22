@@ -7,7 +7,7 @@ import subprocess
 import sys
 
 import pytest
-from declusor import config, contract, core, lang, transport, util
+from declusor import config, contract, core, transport, util
 
 import declusor_py_socket as py_socket
 
@@ -230,7 +230,7 @@ class TestPySocketIntegration:
             assert connection.is_bytecode_compatible is True
 
             # Compile and serialize Python code object
-            payload = lang.python.compile_and_serialize("print('in_memory_bytecode_success')\n")
+            payload = util.lang.python.compile_and_serialize("print('in_memory_bytecode_success')\n")
             connection.write(payload)
 
             response = b"".join(connection.read())
@@ -262,7 +262,7 @@ class TestPySocketIntegration:
             connection.handshake()
 
             # Base64 encode marshaled code object
-            raw_bytecode = lang.python.compile_and_serialize("print('base64_marshaled_ok')\n")
+            raw_bytecode = util.lang.python.compile_and_serialize("print('base64_marshaled_ok')\n")
             b64_str = base64.b64encode(raw_bytecode).decode("ascii")
 
             cmd = f"execute_bytecode(decode_base64('{b64_str}'))"
@@ -332,38 +332,6 @@ class TestPySocketIntegration:
 
             response = b"".join(connection.read())
             assert b"exec_code_result: 42" in response
-
-            connection.close()
-        finally:
-            if raw_transport is not None:
-                raw_transport.close()
-            listener.close()
-            proc.kill()
-            proc.wait(timeout=5.0)
-
-    def test_py_socket__executes_marshaled_bytecode(self) -> None:
-        """Verify precompiled bytecode executes directly in memory over STDIN bus."""
-
-        listener = transport.TcpListener("127.0.0.1", 0)
-        port = listener.port
-
-        runtime, _ = _build_tcp_runtime(port)
-
-        proc = self._spawn_launcher(runtime.launcher)
-        raw_transport: contract.ITransport | None = None
-
-        try:
-            raw_transport = listener.accept(timeout=5.0)
-            runtime.bootstrap_stage1(raw_transport)
-            connection = runtime.create_connection(raw_transport)
-            assert isinstance(connection, py_socket.PySocketConnection)
-            connection.handshake()
-
-            bytecode = lang.python.compile_and_serialize("print('exec_bytecode_ok')\n")
-            connection.write(bytecode)
-
-            response = b"".join(connection.read())
-            assert b"exec_bytecode_ok" in response
 
             connection.close()
         finally:

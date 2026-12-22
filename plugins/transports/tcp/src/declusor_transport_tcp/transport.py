@@ -4,7 +4,7 @@ import json
 from collections.abc import Mapping
 from pathlib import Path
 
-from declusor import config, contract, core, transport
+from declusor import config, contract, core, transport, util
 
 _TEMPLATES = core.ConnectorTemplateStore(
     "declusor_transport_tcp",
@@ -21,7 +21,14 @@ class TcpTransportRuntime(contract.ITransportRuntime):
     """Runtime for plain TCP connections."""
 
     def __init__(self, transport_config: contract.TransportConfig[TcpTransportConfig], /) -> None:
-        """Initialize the TCP transport runtime with validated configuration."""
+        """Initialize the TCP transport runtime with validated configuration.
+
+        Raises:
+            TypeError: If ``transport_config`` is ``None``.
+        """
+
+        if transport_config is None:
+            raise TypeError("TcpTransportRuntime: 'transport_config' cannot be None.")
 
         self._config = transport_config
 
@@ -41,17 +48,20 @@ class TcpTransportRuntime(contract.ITransportRuntime):
     def render_client_connector(self, target_runtime: contract.TargetRuntimeId, /) -> str:
         """Render the target-side plain TCP client connector for ``target_runtime``."""
 
+        validated_host = util.validate_host(self._config.host, label="TCP transport host")
+        validated_port = util.validate_port(self._config.port, label="TCP transport port")
+
         if target_runtime == config.TargetRuntime.PYTHON.value:
             return _TEMPLATES.render(
                 target_runtime,
-                host=json.dumps(self._config.host),
-                port=int(self._config.port),
+                host=json.dumps(validated_host),
+                port=validated_port,
             )
 
         return _TEMPLATES.render(
             target_runtime,
-            host=self._config.host,
-            port=int(self._config.port),
+            host=validated_host,
+            port=validated_port,
         )
 
 
@@ -113,11 +123,11 @@ class TcpTransportExtension(contract.ITransportExtension[TcpTransportConfig]):
     def validate(cls, transport_config: contract.TransportConfig[TcpTransportConfig], /) -> None:
         """Validate TCP transport configuration invariants."""
 
-        if not transport_config.host or not transport_config.host.strip():
-            raise config.ParserError("TCP transport host cannot be empty.")
-
-        if not config.MIN_PORT <= transport_config.port <= config.MAX_PORT:
-            raise config.ParserError(f"TCP transport port must be between {config.MIN_PORT} and {config.MAX_PORT}.")
+        try:
+            util.validate_host(transport_config.host, label="TCP transport host")
+            util.validate_port(transport_config.port, label="TCP transport port")
+        except (TypeError, ValueError) as error:
+            raise config.ParserError(str(error)) from error
 
     @classmethod
     def build_runtime(cls, transport_config: contract.TransportConfig[TcpTransportConfig], /) -> contract.ITransportRuntime:

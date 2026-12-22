@@ -4,11 +4,10 @@
 # -----------------------------------------------------------------------------
 
 import os
-import stat
 from typing import TYPE_CHECKING, List
 
 if TYPE_CHECKING:
-    from default import format_perms_table, label, run_safe_find
+    from default import format_perms_table, is_writable_file, label, run_safe_find
 
 _CONFIG_ROOTS = (
     "/etc/profile",
@@ -20,22 +19,12 @@ _CONFIG_ROOTS = (
 )
 
 
-def _is_writable_file(path: str) -> bool:
-    try:
-        st = os.lstat(path)
-    except OSError:
-        return False
-    if not stat.S_ISREG(st.st_mode):
-        return False
-    return os.access(path, os.W_OK) or bool(st.st_mode & stat.S_IWOTH)
-
-
 cfg_hits: List[str] = []
 for root in _CONFIG_ROOTS:
-    if os.path.isfile(root) and _is_writable_file(root):
+    if os.path.isfile(root) and is_writable_file(root):
         cfg_hits.append(root)
     elif os.path.isdir(root):
-        cfg_hits.extend(run_safe_find(root, predicate=_is_writable_file))
+        cfg_hits.extend(run_safe_find(root, predicate=is_writable_file))
 
 if cfg_hits:
     formatted_cfg = format_perms_table(sorted(set(cfg_hits)))

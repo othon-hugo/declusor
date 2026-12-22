@@ -85,11 +85,7 @@ class TestShellSocketConnectionLifecycle:
         """Close the connection when a transport layer cannot establish its session."""
 
         conn, trans = make_shell_connection()
-
-        def establish() -> None:
-            raise config.ConnectionError("transport negotiation failed")
-
-        trans.establish = establish  # type: ignore[method-assign]
+        trans.simulate_error_on_establish(config.ConnectionError("transport negotiation failed"))
 
         with pytest.raises(config.ConnectionHandshakeError, match="Failed establishing transport session"):
             conn.handshake()
@@ -112,23 +108,6 @@ class TestShellSocketConnectionLifecycle:
         assert conn.state == contract.ConnectionState.CONNECTED
         assert trans.written_bytes.startswith(b"fixed_handshake_nonce\x00")
 
-    def test_handshake__staged_payload_present__transmits_nul_terminated_stage1_before_handshake(
-        self,
-        make_shell_connection: ShellConnectionFactory,
-    ) -> None:
-        """Verify ShellSocketConnection transmits NUL-terminated Stage 1 payload when staged."""
-
-        stage1 = b"echo 'staged payload'"
-        conn, trans = make_shell_connection(
-            default_nonce="fixed_handshake_nonce",
-            stage1_payload=stage1,
-        )
-        trans.push_incoming(b"__DECLUSOR_EOF_fixed_handshake_nonce__\n")
-        conn.handshake()
-
-        assert conn.state == contract.ConnectionState.CONNECTED
-        assert trans.written_bytes.startswith(stage1 + b"\x00")
-
     def test_handshake__with_segmented_envelope__accumulates_chunks_properly(
         self,
         make_shell_connection: ShellConnectionFactory,
@@ -147,17 +126,28 @@ class TestShellSocketConnectionLifecycle:
 
         assert conn.state == contract.ConnectionState.CONNECTED
 
-    def test_init__with_invalid_buffer_size__raises_connection_error(
+    def test_init__with_invalid_buffer_size__raises_value_error(
         self,
         make_shell_connection: ShellConnectionFactory,
     ) -> None:
-        """Verify ShellSocketConnection raises ConnectionError when buffer_size <= 0."""
+        """Verify ShellSocketConnection raises ValueError when buffer_size <= 0."""
 
-        with pytest.raises(config.ConnectionError, match="buffer_size must be > 0"):
+        with pytest.raises(ValueError, match="buffer_size must be positive"):
             make_shell_connection(buffer_size=0)
 
-        with pytest.raises(config.ConnectionError, match="buffer_size must be > 0"):
+        with pytest.raises(ValueError, match="buffer_size must be positive"):
             make_shell_connection(buffer_size=-1)
+
+    def test_write__null_byte_in_payload__raises_value_error(
+        self,
+        make_shell_connection: ShellConnectionFactory,
+    ) -> None:
+        """Reject embedded null bytes before corrupting the NUL-delimited wire stream."""
+
+        conn, _ = make_shell_connection(connected=True)
+
+        with pytest.raises(ValueError, match="null bytes"):
+            conn.write(b"echo bad\x00cmd")
 
     def test_properties__renderer_and_timeout__delegate_correctly(
         self,
@@ -214,7 +204,8 @@ class TestShellSocketConnectionLifecycle:
 
         conn.write(b"data2")
         assert trans.written_bytes == b"generated_nonce_1\x00data1\x00generated_nonce_2\x00data2\x00"
-        assert conn.current_nonce == "generated_nonce_2"
+        # Current nonce remains pinned to the head of the FIFO queue until read().
+        assert conn.current_nonce == "generated_nonce_1"
 
 
 class TestShellSocketConnectionIO:
@@ -326,7 +317,7 @@ class TestShellSocketConnectionIO:
     ) -> None:
         """Verify write transmits ephemeral nonce prefix and read terminates at dynamic envelope."""
 
-        conn, trans = make_shell_connection(connected=True)
+        conn, trans = make_shell_connection(default_nonce=None, connected=True)
         conn.write(b"ls -la", nonce="abcdef0123456789")
 
         assert trans.written_bytes == b"abcdef0123456789\x00ls -la\x00"
@@ -358,6 +349,21 @@ class TestShellSocketConnectionIO:
         chunks = list(conn.read())
         assert b"".join(chunks) == b"uid=0(root) gid=0(root)\n"
 
+    def test_read__delimiter_split_before_newline__strips_leading_newline_from_next_command(
+        self,
+        make_shell_connection: ShellConnectionFactory,
+    ) -> None:
+        """Ensure a TCP split immediately after the EOF delimiter does not leak '\\n' into the next read."""
+
+        conn, trans = make_shell_connection(connected=True)
+        conn.write(b"cmd1", nonce="n1")
+        trans.push_incoming(b"out1\n__DECLUSOR_EOF_n1__")
+        assert b"".join(conn.read()) == b"out1\n"
+
+        conn.write(b"cmd2", nonce="n2")
+        trans.push_incoming(b"\nout2\n__DECLUSOR_EOF_n2__\n")
+        assert b"".join(conn.read()) == b"out2\n"
+
     def test_read__when_write_occurs_while_waiting__unblocks_and_yields_output(
         self,
         make_shell_connection: ShellConnectionFactory,
@@ -371,12 +377,13 @@ class TestShellSocketConnectionIO:
             trans.push_incoming(b"async_output\n__DECLUSOR_EOF_delayed_nonce__\n")
             conn.write(b"delayed_cmd", nonce="delayed_nonce")
 
-        writer_thread = threading.Thread(target=delayed_write)
+        writer_thread = threading.Thread(target=delayed_write, daemon=True)
         writer_thread.start()
 
         chunks = list(conn.read())
-        writer_thread.join()
+        writer_thread.join(timeout=2.0)
 
+        assert not writer_thread.is_alive()
         assert chunks == [b"async_output\n"]
 
     def test_read__when_closed_while_waiting__raises_connection_closed(
@@ -391,13 +398,14 @@ class TestShellSocketConnectionIO:
             time.sleep(0.02)
             conn.close()
 
-        closer_thread = threading.Thread(target=delayed_close)
+        closer_thread = threading.Thread(target=delayed_close, daemon=True)
         closer_thread.start()
 
         with pytest.raises(config.ConnectionClosed, match="Connection is closed"):
             list(conn.read())
 
-        closer_thread.join()
+        closer_thread.join(timeout=2.0)
+        assert not closer_thread.is_alive()
 
     def test_read__when_multiple_commands_pipelined__processes_sequential_envelopes(
         self,

@@ -54,7 +54,7 @@ class TestPySocketProcessor:
 
         assert processor.load_library("default.py") == b"# library default"
 
-    def test_load_library__relative_path_traversal__raises_invalid_operation(self, tmp_path: Path) -> None:
+    def test_load_library__relative_path_traversal__raises_storage_validation_error(self, tmp_path: Path) -> None:
         """Verify load_library rejects relative dot-dot path traversal attempts."""
 
         libraries = tmp_path / "libraries"
@@ -67,7 +67,7 @@ class TestPySocketProcessor:
         with pytest.raises(config.StorageValidationError, match="escapes library directory"):
             processor.load_library("../secret.py")
 
-    def test_load_library__absolute_path_traversal__raises_invalid_operation(self, tmp_path: Path) -> None:
+    def test_load_library__absolute_path_traversal__raises_storage_validation_error(self, tmp_path: Path) -> None:
         """Verify load_library rejects absolute path outside the permitted libraries directory."""
 
         libraries = tmp_path / "libraries"
@@ -106,7 +106,7 @@ class TestPySocketProcessor:
 
         assert processor.load_module("info.py") == b"# info module"
 
-    def test_load_module__relative_and_absolute_traversal__raises_invalid_operation(self, tmp_path: Path) -> None:
+    def test_load_module__relative_and_absolute_traversal__raises_storage_validation_error(self, tmp_path: Path) -> None:
         """Verify load_module rejects relative and absolute path traversal escapes."""
 
         modules = tmp_path / "modules"
@@ -123,7 +123,7 @@ class TestPySocketProcessor:
         with pytest.raises(config.StorageValidationError, match="escapes module directory"):
             processor.load_module(str(outside_file))
 
-    def test_load_module__unauthorized_extension__raises_invalid_operation(self, tmp_path: Path) -> None:
+    def test_load_module__unauthorized_extension__raises_storage_validation_error(self, tmp_path: Path) -> None:
         """Verify load_module rejects unauthorized file extensions."""
 
         modules = tmp_path / "modules"
@@ -137,12 +137,12 @@ class TestPySocketProcessor:
             processor.load_module("bad.sh")
 
     def test_render_launcher__valid_parameters__substitutes_template_variables(self, tmp_path: Path) -> None:
-        """Verify render_launcher formats launcher script template with host, port, and hex ACK."""
+        """Verify render_launcher formats launcher script template with canonical DECLUSOR_* placeholders."""
 
         launchers = tmp_path / "launchers"
         launchers.mkdir(parents=True)
         launcher = launchers / "py_socket_client.py"
-        launcher.write_text("HOST = '$HOST'\nPORT = int('$PORT')\nACK = bytes.fromhex('$ACKNOWLEDGE')", encoding="utf-8")
+        launcher.write_text("HOST = '$DECLUSOR_HOST'\nPORT = int('$DECLUSOR_PORT')\nACK = bytes.fromhex('$DECLUSOR_ACK')", encoding="utf-8")
 
         fs = contract.ImplantFilesystem.from_root(tmp_path)
         processor = py_socket.PySocketProcessor(fs)
@@ -244,7 +244,7 @@ class TestPySocketProcessor:
         launcher.write_text(
             '# Development comment\n"""Module docstring."""\n'
             'def ping(val: int) -> bool:\n    """Function docstring."""\n    assert val > 0\n    return True\n'
-            "HOST = '$HOST'\n",
+            "HOST = '$DECLUSOR_HOST'\n",
             encoding="utf-8",
         )
 
@@ -343,18 +343,31 @@ class TestPySocketProcessor:
                 if isinstance(sub, ast.Subscript) and isinstance(sub.value, ast.Name) and sub.value.id in pep585_builtins:
                     raise AssertionError(f"PEP 585 builtin generic '{sub.value.id}[...]' in {file_path}")
 
+        def _check_ast_tree(tree: ast.AST, file_path: Path) -> None:
+            for node in ast.walk(tree):
+                assert not isinstance(node, ast.Match), f"match/case found in {file_path}"
+                assert not isinstance(node, ast.NamedExpr), f"walrus ':=' found in {file_path}"
+                if isinstance(node, ast.AnnAssign):
+                    _check_annotation(node.annotation, file_path)
+                elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                    _check_annotation(node.returns, file_path)
+                    for arg in node.args.posonlyargs + node.args.args + node.args.kwonlyargs:
+                        _check_annotation(arg.annotation, file_path)
+                    if node.args.vararg:
+                        _check_annotation(node.args.vararg.annotation, file_path)
+                    if node.args.kwarg:
+                        _check_annotation(node.args.kwarg.annotation, file_path)
+                elif (
+                    isinstance(node, ast.Call)
+                    and isinstance(node.func, ast.Name)
+                    and node.func.id == "exec"
+                    and node.args
+                    and isinstance(node.args[0], ast.Constant)
+                    and isinstance(node.args[0].value, str)
+                ):
+                    inner_tree = ast.parse(node.args[0].value, filename=f"{file_path}<exec>", feature_version=(3, 6))
+                    _check_ast_tree(inner_tree, file_path)
+
         for asset_file in sorted(py_root.rglob("*.py")):
             tree = ast.parse(asset_file.read_text(encoding="utf-8"), filename=str(asset_file), feature_version=(3, 6))
-            for node in ast.walk(tree):
-                assert not isinstance(node, ast.Match), f"match/case found in {asset_file}"
-                assert not isinstance(node, ast.NamedExpr), f"walrus ':=' found in {asset_file}"
-                if isinstance(node, ast.AnnAssign):
-                    _check_annotation(node.annotation, asset_file)
-                elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
-                    _check_annotation(node.returns, asset_file)
-                    for arg in node.args.posonlyargs + node.args.args + node.args.kwonlyargs:
-                        _check_annotation(arg.annotation, asset_file)
-                    if node.args.vararg:
-                        _check_annotation(node.args.vararg.annotation, asset_file)
-                    if node.args.kwarg:
-                        _check_annotation(node.args.kwarg.annotation, asset_file)
+            _check_ast_tree(tree, asset_file)

@@ -6,6 +6,7 @@
 import fnmatch
 import glob
 import os
+from contextlib import suppress
 from typing import TYPE_CHECKING, List
 
 if TYPE_CHECKING:
@@ -38,10 +39,11 @@ for candidate in _ID_CANDIDATES:
     if os.path.isfile(candidate):
         id_hits.append(candidate)
     elif os.path.isdir(candidate):
-        for entry in sorted(os.listdir(candidate)):
-            full = os.path.join(candidate, entry)
-            if os.path.isfile(full):
-                id_hits.append(full)
+        with suppress(OSError):
+            for entry in sorted(os.listdir(candidate)):
+                full = os.path.join(candidate, entry)
+                if os.path.isfile(full):
+                    id_hits.append(full)
 
 if id_hits:
     formatted = format_perms_table(sorted(set(id_hits)))

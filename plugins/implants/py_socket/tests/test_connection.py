@@ -6,7 +6,7 @@ import struct
 import sys
 
 import pytest
-from declusor import config, contract, lang, testing
+from declusor import config, contract, testing, util
 
 import declusor_py_socket as py_socket
 
@@ -37,25 +37,33 @@ class TestPySocketConnectionLifecycle:
         dummy_trans.push_incoming(struct.pack(">BI", config.ChannelType.STDOUT, 5) + b"12345")
         conn = py_socket.PySocketConnection(dummy_trans, py_socket.PySocketRenderer(), dummy_file_store, max_tlv_frame_size=4)
 
-        with pytest.raises(config.ConnectionHandshakeError, match="Failed reading client runtime metadata"):
+        with pytest.raises(config.ConnectionHandshakeError, match="Invalid client runtime metadata"):
             conn.handshake()
 
         assert dummy_trans.write_history == []
         assert list(dummy_trans._incoming) == [b"12345"]
 
-    def test_handshake__oversized_stage1_payload__closes_connection(self, dummy_file_store: testing.DummyImplantFileStore) -> None:
-        """Reject oversized staged payloads and release the transport immediately."""
+    def test_handshake__non_stdout_metadata_channel__closes_connection(self, dummy_file_store: testing.DummyImplantFileStore) -> None:
+        """Reject metadata frames sent on a channel other than STDOUT."""
 
         dummy_trans = testing.DummyTransport()
-        conn = py_socket.PySocketConnection(
-            dummy_trans,
-            py_socket.PySocketRenderer(),
-            dummy_file_store,
-            stage1_payload=b"12345",
-            max_tlv_frame_size=4,
-        )
+        dummy_trans.push_incoming(struct.pack(">BI", config.ChannelType.STDERR, 2) + b"{}")
+        conn = py_socket.PySocketConnection(dummy_trans, py_socket.PySocketRenderer(), dummy_file_store)
 
-        with pytest.raises(config.ConnectionHandshakeError, match="Stage 1 payload exceeds maximum"):
+        with pytest.raises(config.ConnectionHandshakeError, match="Invalid client runtime metadata"):
+            conn.handshake()
+
+        assert conn.state == contract.ConnectionState.CLOSED
+        assert dummy_trans.is_closed
+
+    def test_handshake__malformed_json_metadata__closes_connection(self, dummy_file_store: testing.DummyImplantFileStore) -> None:
+        """Reject malformed JSON metadata cleanly and close transport."""
+
+        dummy_trans = testing.DummyTransport()
+        dummy_trans.push_incoming(struct.pack(">BI", config.ChannelType.STDOUT, 7) + b"{broken")
+        conn = py_socket.PySocketConnection(dummy_trans, py_socket.PySocketRenderer(), dummy_file_store)
+
+        with pytest.raises(config.ConnectionHandshakeError, match="Invalid client runtime metadata"):
             conn.handshake()
 
         assert conn.state == contract.ConnectionState.CLOSED
@@ -81,63 +89,27 @@ class TestPySocketConnectionLifecycle:
         assert conn.client_runtime is not None
 
         raw_libraries = b"\n\n".join(dummy_file_store.load_all_libraries().values())
-        expected_libraries = lang.python.compile_and_serialize(raw_libraries.decode("utf-8"), "<libraries>")
+        expected_libraries = util.lang.python.compile_and_serialize(raw_libraries.decode("utf-8"), "<libraries>")
         expected_libraries_frame = struct.pack(">BI", config.ChannelType.STDIN, len(expected_libraries)) + expected_libraries
         assert dummy_trans.write_history == [expected_libraries_frame]
-
-    def test_handshake__staged_payload_present__transmits_length_prefixed_stage1_before_handshake(
-        self,
-        dummy_file_store: testing.DummyImplantFileStore,
-    ) -> None:
-        """Verify PySocketConnection transmits length-prefixed Stage 1 payload when staged."""
-
-        dummy_trans = testing.DummyTransport()
-        ack = b"\xab" * 32
-        renderer = py_socket.PySocketRenderer()
-        stage1 = b"print('staged payload')"
-        conn = py_socket.PySocketConnection(
-            dummy_trans,
-            renderer,
-            dummy_file_store,
-            expected_ack=ack,
-            stage1_payload=stage1,
-        )
-
-        meta = _make_metadata_frame()
-        dummy_trans.push_incoming(meta + ack)
-        conn.handshake()
-
-        assert conn.state == contract.ConnectionState.CONNECTED
-        expected_staged_frame = struct.pack(">I", len(stage1)) + stage1
-        assert dummy_trans.write_history[0] == expected_staged_frame
 
     def test_handshake__establishes_transport_before_plugin_protocol(self, dummy_file_store: testing.DummyImplantFileStore) -> None:
         """Establish the transport before sending or reading plugin handshake frames."""
 
         dummy_trans = testing.DummyTransport()
-        events: list[str] = []
-
-        def establish() -> None:
-            events.append("transport")
-
-        dummy_trans.establish = establish  # type: ignore[method-assign]
         ack = b"\xab" * 32
         conn = py_socket.PySocketConnection(dummy_trans, py_socket.PySocketRenderer(), dummy_file_store, expected_ack=ack)
         dummy_trans.push_incoming(_make_metadata_frame() + ack)
 
         conn.handshake()
 
-        assert events == ["transport"]
+        assert dummy_trans.establish_called is True
 
     def test_handshake__transport_establishment_failure__closes_connection(self, dummy_file_store: testing.DummyImplantFileStore) -> None:
         """Close the connection when a transport layer cannot establish its session."""
 
         dummy_trans = testing.DummyTransport()
-
-        def establish() -> None:
-            raise config.ConnectionError("transport negotiation failed")
-
-        dummy_trans.establish = establish  # type: ignore[method-assign]
+        dummy_trans.simulate_error_on_establish(config.ConnectionError("transport negotiation failed"))
         conn = py_socket.PySocketConnection(dummy_trans, py_socket.PySocketRenderer(), dummy_file_store)
 
         with pytest.raises(config.ConnectionHandshakeError, match="Failed establishing transport session"):
@@ -293,7 +265,7 @@ class TestPySocketConnectionLifecycle:
         payload = written[5 : 5 + length]
 
         assert channel == config.ChannelType.STDIN
-        expected_payload = lang.python.compile_and_serialize("answer = 42\n", "<remote>")
+        expected_payload = util.lang.python.compile_and_serialize("answer = 42\n", "<remote>")
         assert payload == expected_payload
 
     def test_send_python_payload__when_incompatible__transmits_utf8_source(
@@ -382,7 +354,7 @@ class TestPySocketConnectionIO:
         conn = py_socket.PySocketConnection(dummy_trans, py_socket.PySocketRenderer(), dummy_file_store, max_tlv_frame_size=4)
         conn._state = contract.ConnectionState.CONNECTED
 
-        with pytest.raises(ValueError, match="TLV frame payload exceeds maximum size"):
+        with pytest.raises(ValueError, match="exceeds maximum limit"):
             conn.write(b"12345")
 
         assert dummy_trans.write_history == []
@@ -399,7 +371,7 @@ class TestPySocketConnectionIO:
         conn._state = contract.ConnectionState.CONNECTED
         conn.write(b"cmd")
 
-        with pytest.raises(config.ConnectionClosed, match="TLV frame payload size 5 exceeds maximum 4"):
+        with pytest.raises(config.ConnectionClosed, match="exceeds maximum limit"):
             list(conn.read())
 
         assert conn.is_closed
@@ -481,6 +453,30 @@ class TestPySocketConnectionIO:
 
         with pytest.raises(config.ConnectionError, match="Failed to write to connection"):
             conn.write(b"data")
+
+    def test_write__when_transport_closes_or_times_out__preserves_specific_exception(
+        self,
+        dummy_file_store: testing.DummyImplantFileStore,
+    ) -> None:
+        """Preserve ConnectionClosed and ConnectionTimeoutError semantics on write."""
+
+        closed_trans = testing.DummyTransport()
+        closed_trans.simulate_error_on_next_write(config.ConnectionClosed("peer gone"))
+        closed_conn = py_socket.PySocketConnection(closed_trans, py_socket.PySocketRenderer(), dummy_file_store)
+        closed_conn._state = contract.ConnectionState.CONNECTED
+
+        with pytest.raises(config.ConnectionClosed):
+            closed_conn.write(b"data")
+
+        assert closed_conn.is_closed
+
+        timeout_trans = testing.DummyTransport()
+        timeout_trans.simulate_error_on_next_write(config.ConnectionTimeoutError("write timeout"))
+        timeout_conn = py_socket.PySocketConnection(timeout_trans, py_socket.PySocketRenderer(), dummy_file_store)
+        timeout_conn._state = contract.ConnectionState.CONNECTED
+
+        with pytest.raises(config.ConnectionTimeoutError):
+            timeout_conn.write(b"data")
 
     def test_read__when_connection_is_created__raises_connection_error(
         self,

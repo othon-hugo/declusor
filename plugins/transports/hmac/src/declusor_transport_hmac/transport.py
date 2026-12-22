@@ -4,7 +4,7 @@ import json
 from collections.abc import Mapping
 from pathlib import Path
 
-from declusor import config, contract, core, transport
+from declusor import config, contract, core, transport, util
 
 from .layer import HmacRole, HmacTransport
 
@@ -32,12 +32,23 @@ class HmacTransportRuntime(contract.ITransportRuntime):
         *,
         role: HmacRole = "responder",
     ) -> None:
-        """Initialize the HMAC transport runtime with validated configuration."""
+        """Initialize the HMAC transport runtime with validated configuration.
+
+        Raises:
+            TypeError: If ``transport_config`` is ``None``.
+            ValueError: If ``role`` is unsupported or an explicit ``transport_key`` is empty.
+        """
+
+        if transport_config is None:
+            raise TypeError("HmacTransportRuntime: 'transport_config' cannot be None.")
+
+        if role not in ("initiator", "responder"):
+            raise ValueError(f"Unsupported HMAC role: {role!r}.")
 
         self._config = transport_config
         self._role: HmacRole = role
         raw_key = transport_config.options.get("transport_key")
-        self._key = raw_key.encode("utf-8") if raw_key is not None else config.DEFAULT_HMAC_KEY
+        self._key = util.validate_non_empty_key(raw_key, label="HMAC transport key") if raw_key is not None else config.DEFAULT_HMAC_KEY
 
     @property
     def key(self) -> bytes:
@@ -61,10 +72,13 @@ class HmacTransportRuntime(contract.ITransportRuntime):
     def render_client_connector(self, target_runtime: contract.TargetRuntimeId, /) -> str:
         """Render the target-side HMAC initiator client connector for ``target_runtime``."""
 
+        validated_host = util.validate_host(self._config.host, label="HMAC transport host")
+        validated_port = util.validate_port(self._config.port, label="HMAC transport port")
+
         return _TEMPLATES.render(
             target_runtime,
-            host=json.dumps(self._config.host),
-            port=int(self._config.port),
+            host=json.dumps(validated_host),
+            port=validated_port,
             key_hex=self._key.hex(),
             max_frame_size=config.MAX_TLV_FRAME_SIZE,
         )
@@ -139,15 +153,15 @@ class HmacTransportExtension(contract.ITransportExtension[HmacTransportConfig]):
     def validate(cls, transport_config: contract.TransportConfig[HmacTransportConfig], /) -> None:
         """Validate HMAC transport configuration invariants."""
 
-        if not transport_config.host or not transport_config.host.strip():
-            raise config.ParserError("HMAC transport host cannot be empty.")
+        try:
+            util.validate_host(transport_config.host, label="HMAC transport host")
+            util.validate_port(transport_config.port, label="HMAC transport port")
 
-        if not config.MIN_PORT <= transport_config.port <= config.MAX_PORT:
-            raise config.ParserError(f"HMAC transport port must be between {config.MIN_PORT} and {config.MAX_PORT}.")
-
-        key = transport_config.options.get("transport_key")
-        if key is not None and not key:
-            raise config.ParserError("HMAC transport key cannot be empty.")
+            key = transport_config.options.get("transport_key")
+            if key is not None:
+                util.validate_non_empty_key(key, label="HMAC transport key")
+        except (TypeError, ValueError) as error:
+            raise config.ParserError(str(error)) from error
 
     @classmethod
     def build_runtime(cls, transport_config: contract.TransportConfig[HmacTransportConfig], /) -> contract.ITransportRuntime:
