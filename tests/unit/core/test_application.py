@@ -577,3 +577,52 @@ class TestApplicationTransportComposition:
             client.close()
             testing.DummyImplant.reset()
             testing.DummyTransportExtension.reset()
+
+    def test_application_run__after_accept__closes_listener_before_bootstrap_and_handshake(self, tmp_path: Path) -> None:
+        """Listener is closed immediately after accepting the first connection, before stage-1 bootstrap."""
+
+        listener = testing.MemoryTransportListener()
+        client = listener.create_client()
+        listener_closed_at_bootstrap: list[bool] = []
+        listener_closed_at_runner: list[bool] = []
+
+        class _CheckingImplantRuntime(testing.DummyImplantRuntime):
+            def bootstrap_stage1(self, transport: contract.ITransport, /) -> None:
+                listener_closed_at_bootstrap.append(listener.is_closed)
+                super().bootstrap_stage1(transport)
+
+        class _CheckingSessionRunner(testing.DummySessionRunner):
+            def run(self, session: contract.SessionContext, router: contract.IRouter) -> None:
+                listener_closed_at_runner.append(listener.is_closed)
+                super().run(session, router)
+
+        testing.DummyImplant.reset()
+        testing.DummyTransportExtension.reset()
+        testing.DummyImplant.runtime_instance = _CheckingImplantRuntime()
+
+        try:
+            i_mgr, t_mgr = _make_managers(testing.DummyImplant)
+            view = testing.DummyView()
+            app = core.Application(
+                core.Router(),
+                view,
+                implant_manager=i_mgr,
+                transport_manager=t_mgr,
+                session_runner=_CheckingSessionRunner(),
+                launcher_renderer=core.LauncherRenderer(view),
+                input_source=testing.DummyInputSource(),
+                transport_listener=listener,
+            )
+            session_cfg = testing.create_dummy_session_config(
+                filesystem=contract.ImplantFilesystem.from_root(tmp_path),
+            )
+
+            app.run(session_cfg)
+
+            assert listener_closed_at_bootstrap == [True]
+            assert listener_closed_at_runner == [True]
+            assert listener.is_closed is True
+        finally:
+            client.close()
+            testing.DummyImplant.reset()
+            testing.DummyTransportExtension.reset()
