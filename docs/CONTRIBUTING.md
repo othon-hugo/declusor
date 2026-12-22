@@ -47,53 +47,53 @@ transport (Reusable TCP Primitives) -> contract, util, config
 ### Foundations
 
 1. **`config` (Foundation Base)**:
-   - Zero dependencies on any other package in `declusor`.
-   - Centralizes domain exceptions (`DeclusorException`), operational enums (`OperationCode`, `LauncherKind`, `TargetRuntime`), paths, and settings.
+    - Zero dependencies on any other package in `declusor`.
+    - Centralizes domain exceptions (`DeclusorException`), operational enums (`OperationCode`, `LauncherKind`, `TargetRuntime`), paths, and settings.
 2. **`util` (Stateless Primitives & Helpers)**:
-   - Depends only on `config` and standard library primitives.
-   - Pure, stateless helpers (encoding, concurrency, security, storage, parsing) with zero domain knowledge.
-   - Uses generic `TypeVar` annotations instead of importing contracts from higher layers.
+    - Depends only on `config` and standard library primitives.
+    - Pure, stateless helpers (encoding, concurrency, security, storage, parsing) with zero domain knowledge.
+    - Uses generic `TypeVar` annotations instead of importing contracts from higher layers.
 
 ### Domain
 
 3. **`contract` (Domain Interfaces & State Machines)**:
-   - Depends strictly on `config` and standard library primitives (zero dependency on `util` or higher layers).
-   - Pure interfaces (`@abstractmethod`), state machines (`IConnection`, `ConnectionState`), controller signals (`ControllerAction`), stream contracts (`ITransport`, `ITransportListener`), and session coordinators (`SessionContext`).
-   - Zero dependencies on implementation packages (`core`, `transport`, `command`, `controller`, `presentation`, `app`, `main`, or `plugins`).
+    - Depends strictly on `config` and standard library primitives (zero dependency on `util` or higher layers).
+    - Pure interfaces (`@abstractmethod`), state machines (`IConnection`, `ConnectionState`), controller signals (`ControllerAction`), stream contracts (`ITransport`, `ITransportListener`), and session coordinators (`SessionContext`).
+    - Zero dependencies on implementation packages (`core`, `transport`, `command`, `controller`, `presentation`, `app`, `main`, or `plugins`).
 
 ### Physical Transport Primitives
 
 4. **`transport` (Reusable TCP Primitives)**:
-   - Depends only on `contract`, `util`, and `config`.
-   - Encapsulates reusable physical TCP byte-stream primitives (`SocketTransport`, `TcpListener`) consumed by autonomous transport packages under `plugins/transports/`.
-   - Never imported directly by `core`, `app`, `main`, `controller`, `command`, or `testing`.
+    - Depends only on `contract`, `util`, and `config`.
+    - Encapsulates reusable physical TCP byte-stream primitives (`SocketTransport`, `TcpListener`) consumed by autonomous transport packages under `plugins/transports/`.
+    - Never imported directly by `core`, `app`, `main`, `controller`, `command`, or `testing`.
 
 ### Application
 
 5. **`command` (Command Operations & Immutable DTOs)**:
-   - Depends on `contract`, `util`, and `config`.
-   - Encapsulates discrete executable operations via immutable, self-validating DTOs (`ExecuteCommandDTO`, `ExecuteFileDTO`, etc.).
-   - Decoupled from runtime transport mechanics and operator terminal I/O.
+    - Depends on `contract`, `util`, and `config`.
+    - Encapsulates discrete executable operations via immutable, self-validating DTOs (`ExecuteCommandDTO`, `ExecuteFileDTO`, etc.).
+    - Decoupled from runtime transport mechanics and operator terminal I/O.
 6. **`controller` (Application Handlers & Lifecycle Signals)**:
-   - Depends on `command`, `contract`, `util`, and `config`.
-   - Thin application handlers that parse requests, construct command DTOs, and coordinate dispatching via `SessionContext.execute()`.
-   - Emits structured `ControllerResult(action=ControllerAction.CONTINUE | TERMINATE)` lifecycle signals instead of control-flow exceptions.
+    - Depends on `command`, `contract`, `util`, and `config`.
+    - Thin application handlers that parse requests, construct command DTOs, and coordinate dispatching via `SessionContext.execute()`.
+    - Emits structured `ControllerResult(action=ControllerAction.CONTINUE | TERMINATE)` lifecycle signals instead of control-flow exceptions.
 
 ### Infrastructure & Presentation
 
 7. **`core` (Infrastructure Services, Routing & Parser)**:
-   - Implements infrastructure contracts defined in `contract` (`Router`, `DeclusorParser`, `ImplantManager`, `Application`).
-   - Manages dynamic multi-tier plugin discovery and enforces contract validation barriers.
+    - Implements infrastructure contracts defined in `contract` (`Router`, `DeclusorParser`, `ImplantManager`, `Application`).
+    - Manages dynamic multi-tier plugin discovery and enforces contract validation barriers.
 8. **`presentation` (User Interface & Terminal REPL)**:
-   - Depends on `contract`, `util`, and `config`.
-   - Manages interactive terminal REPL loops (`PromptLoop`), readline input (`TerminalInputSource`), autocompletion, and stream formatting (`TerminalView`).
-   - Communicates with controllers exclusively through route dispatching and lifecycle signals.
+    - Depends on `contract`, `util`, and `config`.
+    - Manages interactive terminal REPL loops (`PromptLoop`), readline input (`TerminalInputSource`), autocompletion, and stream formatting (`TerminalView`).
+    - Communicates with controllers exclusively through route dispatching and lifecycle signals.
 
 ### Bootstrap & Composition Root
 
 9. **`app` (Application Flavors & Bootstrap)**:
-   - Assembles application targets (e.g. `terminal`) by composing `core`, `presentation`, and `controller`.
-   - Exposes clean bootstrap factories (`create_terminal_application`) with explicit, fail-fast dependency injection (`implant_manager`, `transport_manager`, `launcher_renderer`, `router`, `view`, `input_source`, `session_runner`; `transport_listener` is optional). Production defaults are constructed exclusively in `declusor.main`.
+    - Assembles application targets (e.g. `terminal`) by composing `core`, `presentation`, and `controller`.
+    - Exposes clean bootstrap factories (`create_terminal_application`) with explicit, fail-fast dependency injection (`implant_manager`, `transport_manager`, `launcher_renderer`, `router`, `view`, `input_source`, `session_runner`; `transport_listener` is optional). Production defaults are constructed exclusively in `declusor.main`.
 10. **`main` (Composition Root)**:
     - The sole layer aware of all system components.
     - Discovers plugins, wires routers, injects dependencies, and bootstraps application lifecycles.
@@ -552,7 +552,7 @@ make test TARGET=transports                                 # Run tests across a
 
 ### Branching Strategy
 
-Create dedicated topic branches from `main` using descriptive prefix naming:
+Create dedicated topic branches from `unstable` using descriptive prefix naming, and open all pull requests targeting the **`unstable`** branch (do not open PRs directly against `main`):
 
 - `feat/<feature-name>`: New capabilities or functional additions
 - `fix/<bug-name>`: Defect repairs or bug resolutions
@@ -586,25 +586,25 @@ Commit messages must follow the [Conventional Commits](https://www.conventionalc
 
 ### Pull Request Expectations
 
-Every pull request submitted to Declusor must adhere to the following principles:
+Every pull request submitted to Declusor must target the **`unstable`** branch and adhere to the following principles:
 
 1. **Focused Scope & Atomic Changes**:
-   - Keep pull requests small and focused on a single concern, feature, or bug fix.
-   - Avoid bundling unrelated refactorings or cosmetic cleanups into feature branches.
+    - Keep pull requests small and focused on a single concern, feature, or bug fix.
+    - Avoid bundling unrelated refactorings or cosmetic cleanups into feature branches.
 
 2. **Architectural & Invariant Compliance**:
-   - Respect strict unidirectional dependency flow across all architectural boundaries (`Foundations`, `Domain`, `Application`, `Infrastructure`, `Presentation`, `Composition Root`).
-   - Honor namespace import rules: never import the package's own namespace internally, and guard hint-only dependencies with `if TYPE_CHECKING:`.
+    - Respect strict unidirectional dependency flow across all architectural boundaries (`Foundations`, `Domain`, `Application`, `Infrastructure`, `Presentation`, `Composition Root`).
+    - Honor namespace import rules: never import the package's own namespace internally, and guard hint-only dependencies with `if TYPE_CHECKING:`.
 
 3. **Rigorous Test Coverage & Quality Gates**:
-   - Accompany new features, bug fixes, and plugin additions with dedicated tests.
-   - Use reusable test doubles from `testing` rather than uncontrolled `MagicMock` patches.
-   - For transport plugins, implement and pass the `TransportConformanceTestSuite` (and `ImplantConformanceTestSuite` for implant plugins).
-   - Ensure the entire verification gate (`make check`) passes with zero warnings or errors.
+    - Accompany new features, bug fixes, and plugin additions with dedicated tests.
+    - Use reusable test doubles from `testing` rather than uncontrolled `MagicMock` patches.
+    - For transport plugins, implement and pass the `TransportConformanceTestSuite` (and `ImplantConformanceTestSuite` for implant plugins).
+    - Ensure the entire verification gate (`make check`) passes with zero warnings or errors.
 
 4. **Self-Documenting Context & Clarity**:
-   - Provide a clear PR description explaining the **why** behind changes, architectural trade-offs, and verification commands executed.
-   - Update relevant documentation (`README.md`, layer guides, or API docstrings) in lockstep with code modifications.
+    - Provide a clear PR description explaining the **why** behind changes, architectural trade-offs, and verification commands executed.
+    - Update relevant documentation (`README.md`, layer guides, or API docstrings) in lockstep with code modifications.
 
 ### Pre-Submission Checklist
 
@@ -615,5 +615,5 @@ Before opening or requesting review on a pull request:
 - [ ] Static test data and synthetic plugins live in `tests/data/` with zero concrete plugin imports in core `tests/`.
 - [ ] Any CI workflow change in `.github/workflows/ci.yml` invokes exclusively `make` targets, and new Make targets live in `tools/make/*.mk`.
 - [ ] Any added or modified implant or transport plugin passes `ImplantConformanceTestSuite` / `TransportConformanceTestSuite`.
-- [ ] Commit history is cleanly rebased against `main` and strictly follows Conventional Commits.
+- [ ] Commit history is cleanly rebased against `unstable`, the pull request targets `unstable`, and commits strictly follow Conventional Commits.
 - [ ] Documentation, package `README.md` module tables, and inline docstrings (with proper blank line rhythm) are updated.
