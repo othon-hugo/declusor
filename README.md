@@ -7,6 +7,7 @@
   </p>
 
   <p>
+    <a href="https://github.com/othonhugo/declusor/actions/workflows/ci.yml"><img src="https://github.com/othonhugo/declusor/actions/workflows/ci.yml/badge.svg" alt="CI Pipeline"></a>
     <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="License: MIT"></a>
     <a href="https://www.python.org/"><img src="https://img.shields.io/badge/python-3.12%2B-blue.svg" alt="Python 3.12+"></a>
     <a href="https://mypy.readthedocs.io/"><img src="https://img.shields.io/badge/typing-strict-brightgreen.svg" alt="Typing: Strict"></a>
@@ -332,12 +333,18 @@ For hands-on container training targets, see [Declusor Labs](labs/README.md). To
 
 ## Contributing & Quality Gates
 
-Contributions from both humans and autonomous agents are warmly welcomed! Please read our [CONTRIBUTING.md](docs/CONTRIBUTING.md) guide before opening a pull request.
+Contributions from both humans and autonomous agents are warmly welcomed!
+
+- **Getting Started**: Read [docs/CONTRIBUTING.md](docs/CONTRIBUTING.md) for the 5-minute quickstart, good first contribution ideas, and architectural invariants.
+- **Building a Plugin**: Follow the [Creating a Plugin Guide](docs/guides/creating-a-plugin.md) or scaffold one immediately with `make new-implant NAME=<name>` / `make new-transport NAME=<name>`.
+- **Documentation**: Browse the [Documentation Index](docs/README.md) and [Architecture Specification](docs/ARCHITECTURE.md).
 
 All contributions must pass the verification gate with zero warnings or errors:
 
 ```bash
-make check  # Runs formatting, lint, configured Mypy strict analysis, compilation, and tests
+make install TARGET=all  # Install core, dev tools, and built-in plugins
+make install-hooks       # Optional: enable local pre-commit checks
+make check               # Runs formatting, lint, Mypy strict, invariants, mdlint, and tests
 ```
 
 ## License

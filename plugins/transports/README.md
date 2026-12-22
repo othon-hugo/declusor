@@ -31,3 +31,13 @@ Python connectors must define `def _connect(sock=None):` so Stage 1 clients can 
 2. Installed Python Entry Points (`declusor.transports`).
 3. User drop-in directory (`~/.declusor/transports/`).
 4. Explicit CLI directories (`--transport-dir`).
+
+## Creating a New Transport
+
+Scaffold a contract-compliant transport skeleton with:
+
+```bash
+make new-transport NAME=my_wire
+```
+
+See the [Creating a Plugin Guide](../../docs/guides/creating-a-plugin.md) for a complete walkthrough.

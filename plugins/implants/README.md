@@ -24,3 +24,13 @@ my_implant = "declusor_my_implant:MyImplant"
 2. Installed Python Entry Points (`declusor.implants`).
 3. User drop-in directory (`~/.declusor/implants/`).
 4. Explicit CLI directories (`--implant-dir`).
+
+## Creating a New Implant
+
+Scaffold a contract-compliant implant skeleton with:
+
+```bash
+make new-implant NAME=my_agent
+```
+
+See the [Creating a Plugin Guide](../../docs/guides/creating-a-plugin.md) for a complete walkthrough.

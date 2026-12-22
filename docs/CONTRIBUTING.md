@@ -1,6 +1,31 @@
 # Contributing to Declusor
 
-Thank you for your interest in contributing to **Declusor**! This document provides the architectural principles, quality standards, coding invariants, and workflows required to contribute effectively to this repository.
+Thank you for your interest in contributing to **Declusor**! Whether you are fixing a typo, adding a post-exploitation module, building a new transport/implant plugin, or improving the core engine, this guide helps you get started quickly and safely.
+
+## Quickstart (5 Minutes)
+
+Get a working local environment and run the verification suite in four commands:
+
+```bash
+git clone https://github.com/othonhugo/declusor.git
+cd declusor
+make install TARGET=all   # Installs Declusor, dev tools, and all built-in plugins
+make install-hooks        # Optional: runs fast static checks automatically before commits
+make check                # Runs Ruff, Mypy strict, invariants, mdlint, and core tests
+```
+
+> [!TIP]
+> Prefer a zero-setup browser or container environment? Open this repository in **GitHub Codespaces** or **VS Code Dev Containers** — `.devcontainer/devcontainer.json` pre-installs Python 3.12, `uv`, `shellcheck`, GNU Make, and all workspace plugins automatically.
+
+## Where to Start (Good First Contributions)
+
+If you are new to the codebase, these areas have clear boundaries and fast feedback loops:
+
+1. **Documentation & Guides (`docs/`, `README.md`)**: Clarify operational workflows, add examples, or improve protocol docs. Verified with `make lint-markdown`.
+2. **Post-Exploitation Modules (`plugins/implants/*/assets/modules/`)**: Add self-contained discovery or utility modules for `shell_socket` or `py_socket`. Verified with `make check TARGET=implant-assets`.
+3. **New Transports & Implants (`plugins/transports/`, `plugins/implants/`)**: Scaffold a contract-compliant plugin with `make new-transport NAME=<name>` or `make new-implant NAME=<name>` — see the step-by-step [Creating a Plugin Guide](guides/creating-a-plugin.md).
+4. **Unit & Integration Tests (`tests/`, `declusor.testing`)**: Expand edge-case coverage using deterministic typed doubles instead of mocks.
+5. **Training Labs (`labs/`)**: Improve or add containerized target scenarios under `labs/`.
 
 ## Architectural Overview & Boundaries
 
@@ -104,19 +129,13 @@ git clone https://github.com/othonhugo/declusor.git
 cd declusor
 
 # Option A: Fast setup using uv (Recommended)
-make install
+make install TARGET=all
+make install-hooks
 
 # Option B: Manual setup using python3 venv + pip
 python3 -m venv .venv
-
 source .venv/bin/activate
-
-pip install -e ".[dev,testing]"
-pip install -e plugins/implants/shell_socket
-pip install -e plugins/implants/py_socket
-pip install -e plugins/transports/tcp
-pip install -e plugins/transports/xor
-pip install -e plugins/transports/hmac
+make install TARGET=all
 ```
 
 ## Coding Standards & Invariants
