@@ -1,0 +1,15 @@
+#!/bin/sh
+# Declusor pre-commit hook — runs fast static quality checks before committing.
+# Installed via `make install-hooks` (sets git core.hooksPath to .githooks).
+# Bypass temporarily with: git commit --no-verify
+
+set -eu
+
+echo "Running Declusor pre-commit checks (make check-static TARGET=declusor)..."
+
+if ! make check-static TARGET=declusor; then
+    echo ""
+    echo "Pre-commit checks failed."
+    echo "Tip: Run 'make format' to fix formatting/lint issues, or bypass once with 'git commit --no-verify'."
+    exit 1
+fi
