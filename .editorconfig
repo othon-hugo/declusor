@@ -8,13 +8,13 @@ trim_trailing_whitespace = true
 indent_style = space
 indent_size = 4
 
-[*.py]
+[*.{py,py.tmpl}]
 max_line_length = 150
 
 [*.{yml,yaml,json,toml}]
 indent_size = 2
 
-[*.sh]
+[*.{sh,sh.tmpl}]
 indent_size = 4
 
 [{Makefile,*.mk}]

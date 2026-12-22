@@ -25,6 +25,10 @@
           "tests"
         ],
         "editor.formatOnSave": true,
+        "files.associations": {
+          "*.py.tmpl": "python",
+          "*.sh.tmpl": "shellscript"
+        },
         "[python]": {
           "editor.defaultFormatter": "charliermarsh.ruff"
         }
