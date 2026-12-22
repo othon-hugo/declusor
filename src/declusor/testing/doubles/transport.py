@@ -373,6 +373,51 @@ class MemoryTransportListener(contract.ITransportListener):
         self._queue.put(None)
 
 
+class DummyTransportLayer(contract.ITransportLayer):
+    """Composable ``ITransportLayer`` double with optional read/write byte transforms."""
+
+    def __init__(
+        self,
+        transport: contract.ITransport,
+        /,
+        *,
+        read_transform: Callable[[bytes], bytes] | None = None,
+        write_transform: Callable[[bytes], bytes] | None = None,
+    ) -> None:
+        """Initialize the transport layer double wrapping ``transport``."""
+
+        super().__init__(transport)
+        self._read_transform = read_transform
+        self._write_transform = write_transform
+        self.establish_calls: int = 0
+        self.read_calls: list[int] = []
+        self.write_calls: list[bytes] = []
+
+    def establish(self) -> None:
+        """Record establishment and delegate to the underlying transport."""
+
+        self.establish_calls += 1
+        super().establish()
+
+    def read(self, max_bytes: int = config.DEFAULT_BUFFER_SIZE, /) -> bytes:
+        """Read from underlying transport and apply optional ``read_transform``."""
+
+        self.read_calls.append(max_bytes)
+        data = self._transport.read(max_bytes)
+
+        if self._read_transform is not None and data:
+            return self._read_transform(data)
+
+        return data
+
+    def write(self, data: bytes, /) -> None:
+        """Apply optional ``write_transform`` and forward bytes to underlying transport."""
+
+        self.write_calls.append(data)
+        payload = self._write_transform(data) if self._write_transform is not None else data
+        self._transport.write(payload)
+
+
 class DummyTransportConfig(contract.ParsedArguments, total=False):
     """Configuration options for DummyTransportExtension."""
 
@@ -470,6 +515,14 @@ class DummyTransportExtension(contract.ITransportExtension[DummyTransportConfig]
 
     validation_error: BaseException | None = None
     """Configured exception raised by validate."""
+
+    def __init_subclass__(cls, **kwargs: object) -> None:
+        """Isolate mutable class-level tracking state for every subclass."""
+
+        super().__init_subclass__(**kwargs)
+        cls.configured_parsers = []
+        cls.runtime_instance = None
+        cls.validation_error = None
 
     @classmethod
     def reset(cls) -> None:

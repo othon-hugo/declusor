@@ -29,6 +29,7 @@ class DummyImplantFileStore(contract.IImplantProcessor):
         self.load_library_calls: list[str] = []
         self.load_all_libraries_calls: int = 0
         self.render_calls: list[tuple[str, int, bytes, config.LauncherKind]] = []
+        self.received_client_connectors: list[str] = []
         self.load_library_error: BaseException | None = None
         self.load_module_error: BaseException | None = None
         self.find_module_error: BaseException | None = None
@@ -69,11 +70,10 @@ class DummyImplantFileStore(contract.IImplantProcessor):
     ) -> bytes:
         """Render client script from configured template as bytes."""
 
-        del client_connector
-
         if self.render_error is not None:
             raise self.render_error
 
+        self.received_client_connectors.append(client_connector)
         self.render_calls.append((host, port, acknowledge, kind))
         rendered_str = self.script_template.format(host=host, port=port, acknowledge=acknowledge.hex())
 

@@ -186,3 +186,68 @@ class TestMemoryTransportListener:
         listener.close()
 
         assert listener.is_closed
+
+
+class TestDummyEntryPointAndTransportLayer:
+    """Verify DummyEntryPoint and DummyTransportLayer test doubles."""
+
+    def test_dummy_entry_point__returns_target_or_raises_configured_error(self) -> None:
+        """DummyEntryPoint returns its target, raises load_error, or fails without a target."""
+
+        ep = testing.DummyEntryPoint(name="ok", target=123)
+        assert ep.name == "ok"
+        assert ep.load() == 123
+
+        failing = testing.DummyEntryPoint[int](name="bad", load_error=ImportError("boom"))
+        with pytest.raises(ImportError, match="boom"):
+            failing.load()
+
+        empty = testing.DummyEntryPoint[int](name="empty")
+        with pytest.raises(RuntimeError, match="no target configured"):
+            empty.load()
+
+    def test_dummy_transport_layer__records_calls_and_applies_transforms(self) -> None:
+        """DummyTransportLayer records establish/read/write calls and transforms bytes."""
+
+        raw = testing.DummyTransport(incoming_data=b"abc")
+        layer = testing.DummyTransportLayer(
+            raw,
+            read_transform=lambda b: b.upper(),
+            write_transform=lambda b: b[::-1],
+        )
+
+        layer.establish()
+        assert layer.establish_calls == 1
+        assert raw.establish_called is True
+
+        assert layer.read(3) == b"ABC"
+        assert layer.read_calls == [3]
+
+        layer.write(b"xyz")
+        assert layer.write_calls == [b"xyz"]
+        assert raw.written_bytes == b"zyx"
+
+
+class TestSubclassStateIsolation:
+    """Verify __init_subclass__ isolates mutable class-level tracking state across subclasses."""
+
+    def test_dummy_implant_and_transport__subclass_state_is_isolated(self) -> None:
+        """Mutating one subclass tracking list never leaks into sibling or parent classes."""
+
+        class _ImplantA(testing.DummyImplant):
+            name = "iso_implant_a"
+
+        class _ImplantB(testing.DummyImplant):
+            name = "iso_implant_b"
+
+        _ImplantA.received_client_connectors.append("def _connect(): pass")
+        assert _ImplantB.received_client_connectors == []
+
+        class _TxA(testing.DummyTransportExtension):
+            name = "iso_tx_a"
+
+        class _TxB(testing.DummyTransportExtension):
+            name = "iso_tx_b"
+
+        _TxA.validation_error = ValueError("bad")
+        assert _TxB.validation_error is None

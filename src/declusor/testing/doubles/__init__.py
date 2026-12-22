@@ -9,6 +9,9 @@ from declusor.testing.doubles.command import (
 from declusor.testing.doubles.connection import (
     DummyConnection,
 )
+from declusor.testing.doubles.entry_point import (
+    DummyEntryPoint,
+)
 from declusor.testing.doubles.filestore import (
     DummyImplantFileStore,
 )
@@ -41,6 +44,7 @@ from declusor.testing.doubles.transport import (
     DummyTransport,
     DummyTransportConfig,
     DummyTransportExtension,
+    DummyTransportLayer,
     DummyTransportRuntime,
     MemoryTransport,
     MemoryTransportListener,
@@ -55,6 +59,7 @@ __all__ = [
     "DummyApplication",
     "DummyCommand",
     "DummyConnection",
+    "DummyEntryPoint",
     "DummyImplant",
     "DummyImplantConfig",
     "DummyImplantFileStore",
@@ -68,6 +73,7 @@ __all__ = [
     "DummyTransport",
     "DummyTransportConfig",
     "DummyTransportExtension",
+    "DummyTransportLayer",
     "DummyTransportRuntime",
     "DummyView",
     "MemoryTransport",

@@ -99,6 +99,15 @@ class DummyImplant(contract.IImplantExtension[DummyImplantConfig]):
     validation_error: BaseException | None = None
     """Configured exception raised by validate."""
 
+    def __init_subclass__(cls, **kwargs: object) -> None:
+        """Isolate mutable class-level tracking state for every subclass."""
+
+        super().__init_subclass__(**kwargs)
+        cls.configured_parsers = []
+        cls.received_client_connectors = []
+        cls.runtime_instance = None
+        cls.validation_error = None
+
     @classmethod
     def reset(cls) -> None:
         """Reset static test tracking state."""

@@ -1,7 +1,5 @@
 """Unit tests verifying Pytest fixtures provided by declusor_testing."""
 
-from collections.abc import Generator
-
 from declusor import contract, testing
 
 
@@ -41,14 +39,14 @@ class TestPytestPluginFixtures:
     def test_runtime_and_implant_fixtures(
         self,
         dummy_runtime: testing.DummyImplantRuntime,
-        dummy_implant: Generator[type[testing.DummyImplant], None, None],
-        dummy_transport_extension: Generator[type[testing.DummyTransportExtension], None, None],
+        dummy_implant: type[testing.DummyImplant],
+        dummy_transport_extension: type[testing.DummyTransportExtension],
     ) -> None:
         """Ensure runtime, implant, and transport class fixtures inject clean doubles."""
 
         assert isinstance(dummy_runtime, testing.DummyImplantRuntime)
-        assert issubclass(testing.DummyImplant, contract.IImplantExtension)
-        assert issubclass(testing.DummyTransportExtension, contract.ITransportExtension)
+        assert issubclass(dummy_implant, contract.IImplantExtension)
+        assert issubclass(dummy_transport_extension, contract.ITransportExtension)
 
     def test_router_and_application_fixtures(
         self,

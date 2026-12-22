@@ -133,3 +133,43 @@ class TestMemoryTransportPairFactory:
         finally:
             client.close()
             server.close()
+
+
+class TestDeclarativeFactories:
+    """Verify create_implant_filesystem, make_dummy_implant, and make_dummy_transport helpers."""
+
+    def test_create_implant_filesystem__populates_asset_tree(self, tmp_path: Path) -> None:
+        """create_implant_filesystem creates launchers, libraries, and modules cleanly."""
+
+        fs = testing.create_implant_filesystem(
+            tmp_path,
+            launchers={"start.py": "print('hi')"},
+            libraries={"lib.py": b"# lib"},
+            modules={"sub/mod.py": "x = 1"},
+        )
+
+        assert (fs.launchers / "start.py").read_text(encoding="utf-8") == "print('hi')"
+        assert (fs.libraries / "lib.py").read_bytes() == b"# lib"
+        assert (fs.modules / "sub" / "mod.py").read_text(encoding="utf-8") == "x = 1"
+
+    def test_make_dummy_implant_and_transport__create_isolated_subclasses(self) -> None:
+        """Declarative factories produce distinct subclasses with independent class attributes."""
+
+        imp_a = testing.make_dummy_implant("alpha", requires_binary_stream=True)
+        imp_b = testing.make_dummy_implant("beta")
+
+        assert imp_a.name == "alpha"
+        assert imp_a.requires_binary_stream is True
+        assert imp_b.name == "beta"
+        assert imp_b.requires_binary_stream is False
+        assert imp_a.received_client_connectors is not imp_b.received_client_connectors
+
+        tx_a = testing.make_dummy_transport("t_alpha", binary_safe=False, supports_socket_upgrade=False)
+        tx_b = testing.make_dummy_transport("t_beta")
+
+        assert tx_a.name == "t_alpha"
+        assert tx_a.binary_safe is False
+        assert tx_a.supports_socket_upgrade is False
+        assert tx_b.name == "t_beta"
+        assert tx_b.binary_safe is True
+        assert tx_a.configured_parsers is not tx_b.configured_parsers

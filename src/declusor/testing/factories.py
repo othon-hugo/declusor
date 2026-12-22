@@ -1,5 +1,6 @@
 """Test double factory helpers and default test configuration builders."""
 
+from collections.abc import Mapping
 from pathlib import Path
 from typing import overload
 
@@ -33,6 +34,89 @@ def create_dummy_filesystem(root: Path = Path(".")) -> contract.ImplantFilesyste
         modules=root,
         libraries=root,
     )
+
+
+def create_implant_filesystem(
+    root: Path,
+    *,
+    launchers: Mapping[str, str | bytes] | None = None,
+    libraries: Mapping[str, str | bytes] | None = None,
+    modules: Mapping[str, str | bytes] | None = None,
+) -> contract.ImplantFilesystem:
+    """Create an ``assets/`` directory tree populated with optional launcher, library, and module files."""
+
+    assets_dir = root / "assets"
+    launchers_dir = assets_dir / "launchers"
+    libraries_dir = assets_dir / "libraries"
+    modules_dir = assets_dir / "modules"
+
+    for directory in (launchers_dir, libraries_dir, modules_dir):
+        directory.mkdir(parents=True, exist_ok=True)
+
+    for target_dir, files in ((launchers_dir, launchers), (libraries_dir, libraries), (modules_dir, modules)):
+        if not files:
+            continue
+
+        for rel_name, content in files.items():
+            dest = target_dir / rel_name
+            dest.parent.mkdir(parents=True, exist_ok=True)
+
+            if isinstance(content, bytes):
+                dest.write_bytes(content)
+            else:
+                dest.write_text(content, encoding="utf-8")
+
+    return contract.ImplantFilesystem.from_root(root)
+
+
+def make_dummy_implant(
+    name: str,
+    *,
+    target_runtime: str = config.TargetRuntime.PYTHON.value,
+    routes: contract.RouteTable | None = None,
+    supported_launcher_kinds: frozenset[config.LauncherKind] | None = None,
+    supported_transports: frozenset[str] | None = None,
+    requires_binary_stream: bool = False,
+) -> type[doubles.DummyImplant]:
+    """Create an isolated ``DummyImplant`` subclass configured declaratively."""
+
+    namespace: dict[str, object] = {
+        "name": name,
+        "target_runtime": target_runtime,
+        "requires_binary_stream": requires_binary_stream,
+    }
+
+    if routes is not None:
+        namespace["routes"] = routes
+
+    if supported_launcher_kinds is not None:
+        namespace["supported_launcher_kinds"] = supported_launcher_kinds
+
+    if supported_transports is not None:
+        namespace["supported_transports"] = supported_transports
+
+    return type(f"DummyImplant_{name}", (doubles.DummyImplant,), namespace)
+
+
+def make_dummy_transport(
+    name: str,
+    *,
+    supported_target_runtimes: frozenset[str] | None = None,
+    binary_safe: bool = True,
+    supports_socket_upgrade: bool = True,
+) -> type[doubles.DummyTransportExtension]:
+    """Create an isolated ``DummyTransportExtension`` subclass configured declaratively."""
+
+    namespace: dict[str, object] = {
+        "name": name,
+        "binary_safe": binary_safe,
+        "supports_socket_upgrade": supports_socket_upgrade,
+    }
+
+    if supported_target_runtimes is not None:
+        namespace["supported_target_runtimes"] = supported_target_runtimes
+
+    return type(f"DummyTransport_{name}", (doubles.DummyTransportExtension,), namespace)
 
 
 def create_dummy_implant_config(

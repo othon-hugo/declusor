@@ -142,17 +142,28 @@ def dummy_transport() -> doubles.DummyTransport:
 
 
 @pytest.fixture
-def memory_transport_pair() -> tuple[doubles.MemoryTransport, doubles.MemoryTransport]:
-    """Provide a linked pair of in-memory transports."""
+def memory_transport_pair() -> Generator[tuple[doubles.MemoryTransport, doubles.MemoryTransport], None, None]:
+    """Provide a linked pair of in-memory transports with deterministic teardown."""
 
-    return doubles.create_memory_transport_pair()
+    client, server = doubles.create_memory_transport_pair()
+
+    try:
+        yield client, server
+    finally:
+        client.close()
+        server.close()
 
 
 @pytest.fixture
-def memory_transport_listener() -> doubles.MemoryTransportListener:
-    """Provide a fresh doubles.MemoryTransportListener."""
+def memory_transport_listener() -> Generator[doubles.MemoryTransportListener, None, None]:
+    """Provide a fresh doubles.MemoryTransportListener with deterministic teardown."""
 
-    return doubles.MemoryTransportListener()
+    listener = doubles.MemoryTransportListener()
+
+    try:
+        yield listener
+    finally:
+        listener.close()
 
 
 @pytest.fixture
@@ -163,14 +174,20 @@ def dummy_session_runner() -> doubles.DummySessionRunner:
 
 
 @pytest.fixture
-def dummy_app() -> doubles.DummyApplication:
-    """Provide a fresh doubles.DummyApplication with DummyImplant and DummyTransportExtension registered."""
+def dummy_app() -> Generator[doubles.DummyApplication, None, None]:
+    """Provide a fresh doubles.DummyApplication with clean DummyImplant and DummyTransportExtension."""
 
+    doubles.DummyImplant.reset()
+    doubles.DummyTransportExtension.reset()
     declusor_app = doubles.DummyApplication()
     declusor_app.implant_manager.register(doubles.DummyImplant)
     declusor_app.transport_manager.register(doubles.DummyTransportExtension)
 
-    return declusor_app
+    try:
+        yield declusor_app
+    finally:
+        doubles.DummyImplant.reset()
+        doubles.DummyTransportExtension.reset()
 
 
 __all__ = [

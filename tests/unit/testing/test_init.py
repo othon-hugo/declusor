@@ -21,6 +21,7 @@ class TestTestingExports:
             "DummyApplication",
             "DummyCommand",
             "DummyConnection",
+            "DummyEntryPoint",
             "DummyImplant",
             "DummyImplantConfig",
             "DummyImplantFileStore",
@@ -34,6 +35,7 @@ class TestTestingExports:
             "DummyTransport",
             "DummyTransportConfig",
             "DummyTransportExtension",
+            "DummyTransportLayer",
             "DummyTransportRuntime",
             "DummyView",
             "ImplantConformanceTestSuite",
@@ -44,13 +46,17 @@ class TestTestingExports:
             "TransportConformanceTestSuite",
             "assert_conforms_to_implant",
             "assert_conforms_to_transport",
+            "assert_python_connector_roundtrip",
             "create_dummy_controller_request",
             "create_dummy_filesystem",
             "create_dummy_implant_config",
             "create_dummy_session_config",
             "create_dummy_transport_config",
+            "create_implant_filesystem",
             "create_memory_transport_pair",
             "create_test_session",
+            "make_dummy_implant",
+            "make_dummy_transport",
             "pytest_plugin",
         ]
         assert sorted(testing.__all__) == sorted(expected)
@@ -90,7 +96,6 @@ class TestRootExports:
             "contract",
             "controller",
             "core",
-            "lang",
             "main",
             "presentation",
             "testing",
@@ -99,7 +104,7 @@ class TestRootExports:
         ]
 
         assert sorted(declusor.__all__) == sorted(expected)
-        assert len(declusor.__all__) == 12
+        assert len(declusor.__all__) == 11
         for symbol in expected:
             assert hasattr(declusor, symbol), f"declusor is missing export: {symbol}"
 
@@ -115,6 +120,7 @@ class TestTestingDoublesExports:
             "DummyApplication",
             "DummyCommand",
             "DummyConnection",
+            "DummyEntryPoint",
             "DummyImplant",
             "DummyImplantConfig",
             "DummyImplantFileStore",
@@ -128,6 +134,7 @@ class TestTestingDoublesExports:
             "DummyTransport",
             "DummyTransportConfig",
             "DummyTransportExtension",
+            "DummyTransportLayer",
             "DummyTransportRuntime",
             "DummyView",
             "MemoryTransport",

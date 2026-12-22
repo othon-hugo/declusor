@@ -21,8 +21,8 @@ class DummySocket:
         self._incoming: bytearray = bytearray(incoming_bytes)
         self.recv_chunks: deque[bytes] = deque()
         self._sent: bytearray = bytearray()
-        self.peer_name: tuple[str, int] = peer_name
-        self.sock_name: tuple[str, int] = sock_name
+        self.peer_name: tuple[str, int] | str = peer_name
+        self.sock_name: tuple[str, int] | str = sock_name
         self.fileno_val: int = fileno_val
         self.closed: bool = False
         self.timeout: float | None = timeout
@@ -36,6 +36,11 @@ class DummySocket:
         self.send_error: BaseException | None = None
         self.recv_error: BaseException | None = None
         self.shutdown_error: BaseException | None = None
+        self.close_error: BaseException | None = None
+        self.getpeername_error: BaseException | None = None
+        self.getsockname_error: BaseException | None = None
+        self.gettimeout_error: BaseException | None = None
+        self.settimeout_error: BaseException | None = None
 
     @property
     def shutdown_called(self) -> bool:
@@ -68,7 +73,11 @@ class DummySocket:
             raise self.recv_error
 
         if self.recv_chunks:
-            return self.recv_chunks.popleft()
+            chunk = self.recv_chunks.popleft()
+            if len(chunk) > bufsize:
+                self.recv_chunks.appendleft(chunk[bufsize:])
+                return chunk[:bufsize]
+            return chunk
 
         chunk = bytes(self._incoming[:bufsize])
 
@@ -96,27 +105,39 @@ class DummySocket:
 
         return len(data)
 
-    def getpeername(self) -> tuple[str, int]:
-        """Return configured peer address tuple."""
+    def getpeername(self) -> tuple[str, int] | str:
+        """Return configured peer address tuple or raise ``getpeername_error``."""
+
+        if self.getpeername_error is not None:
+            raise self.getpeername_error
 
         return self.peer_name
 
-    def getsockname(self) -> tuple[str, int]:
-        """Return configured local bound address tuple."""
+    def getsockname(self) -> tuple[str, int] | str:
+        """Return configured local bound address tuple or raise ``getsockname_error``."""
+
+        if self.getsockname_error is not None:
+            raise self.getsockname_error
 
         return self.sock_name
 
     def settimeout(self, timeout: float | None, /) -> None:
-        """Set timeout value and record call."""
+        """Set timeout value and record call, or raise ``settimeout_error``."""
+
+        if self.settimeout_error is not None:
+            raise self.settimeout_error
 
         self.timeout = timeout
         self.settimeout_calls.append(timeout)
 
     def close(self) -> None:
-        """Mark socket as closed and record invocation."""
+        """Mark socket as closed, record invocation, and optionally raise ``close_error``."""
 
         self.close_calls += 1
         self.closed = True
+
+        if self.close_error is not None:
+            raise self.close_error
 
     def shutdown(self, how: int, /) -> None:
         """Simulate socket shutdown."""
@@ -127,7 +148,10 @@ class DummySocket:
         self.shutdown_calls.append(how)
 
     def gettimeout(self) -> float | None:
-        """Return configured socket timeout."""
+        """Return configured socket timeout or raise ``gettimeout_error``."""
+
+        if self.gettimeout_error is not None:
+            raise self.gettimeout_error
 
         return self.timeout
 

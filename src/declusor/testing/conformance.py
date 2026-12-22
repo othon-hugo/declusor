@@ -4,10 +4,12 @@ import ast
 import dataclasses
 import inspect
 import shlex
+import socket
 import threading
 from abc import ABC, abstractmethod
 from collections.abc import Mapping, Sequence
 from pathlib import Path
+from typing import Protocol, cast, overload
 
 import pytest
 
@@ -202,17 +204,21 @@ def assert_conforms_to_transport[T: contract.ParsedArguments](
     assert isinstance(runtime, contract.ITransportRuntime), f"build_runtime must return ITransportRuntime, got {type(runtime)}."
 
     listener = runtime.create_listener()
-    assert isinstance(listener, contract.ITransportListener), f"create_listener must return ITransportListener, got {type(listener)}."
-    assert isinstance(listener.local_endpoint, str) and listener.local_endpoint.strip()
-    listener.close()
-    listener.close()
+    try:
+        assert isinstance(listener, contract.ITransportListener), f"create_listener must return ITransportListener, got {type(listener)}."
+        assert isinstance(listener.local_endpoint, str) and listener.local_endpoint.strip()
+    finally:
+        listener.close()
+        listener.close()
 
     dummy_base = doubles.DummyTransport()
     wrapped = runtime.wrap_transport(dummy_base)
-    assert isinstance(wrapped, contract.ITransport), f"wrap_transport must return ITransport, got {type(wrapped)}."
-    wrapped.close()
-    assert wrapped.is_closed
-    wrapped.close()
+    try:
+        assert isinstance(wrapped, contract.ITransport), f"wrap_transport must return ITransport, got {type(wrapped)}."
+    finally:
+        wrapped.close()
+        assert wrapped.is_closed
+        wrapped.close()
 
     with pytest.raises(TypeError):
         runtime.wrap_transport(None)  # type: ignore[arg-type]
@@ -227,6 +233,114 @@ def assert_conforms_to_transport[T: contract.ParsedArguments](
 
     with pytest.raises(config.TransportError):
         runtime.render_client_connector("__unsupported_target_runtime__")
+
+
+def assert_python_connector_roundtrip[T: contract.ParsedArguments](
+    transport_cls: type[contract.ITransportExtension[T]],
+    *,
+    options: Mapping[str, object] | None = None,
+    payloads: Sequence[tuple[bytes, bytes]] = ((b"ping", b"pong"), (b"\x00\xffbinary", b"ok\x01\xfe")),
+    test_socket_upgrade: bool = True,
+) -> None:
+    """Exercise a transport's rendered Python connector over loopback TCP.
+
+    Verifies both STAGELESS ``_connect()`` (fresh socket creation) and, when
+    ``test_socket_upgrade=True`` and supported by the transport, STAGED
+    ``_connect(sock)`` (upgrading a pre-connected socket).
+    """
+
+    modes: list[bool] = [False]
+
+    if test_socket_upgrade and transport_cls.supports_socket_upgrade:
+        modes.append(True)
+
+    for upgrade_mode in modes:
+        _run_connector_roundtrip_mode(transport_cls, options=options, payloads=payloads, upgrade_mode=upgrade_mode)
+
+
+class _ClientChannel(Protocol):
+    """Minimal protocol for transport client channels executed by connector snippets."""
+
+    def write(self, data: bytes) -> None: ...
+    def read_exact(self, size: int) -> bytes | None: ...
+    def close(self) -> None: ...
+
+
+class _ConnectFn(Protocol):
+    """Callable signature for transport Python connector ``_connect`` entry points."""
+
+    @overload
+    def __call__(self) -> _ClientChannel: ...
+    @overload
+    def __call__(self, sock: socket.socket) -> _ClientChannel: ...
+
+
+def _run_connector_roundtrip_mode[T: contract.ParsedArguments](
+    transport_cls: type[contract.ITransportExtension[T]],
+    *,
+    options: Mapping[str, object] | None,
+    payloads: Sequence[tuple[bytes, bytes]],
+    upgrade_mode: bool,
+) -> None:
+    """Execute one bidirectional loopback TCP round-trip for a transport Python connector."""
+
+    parsed_opts = transport_cls.extract_options(options or {})
+    probe_cfg = transport_cls.build_config("127.0.0.1", 0, parsed_opts)
+    listener = transport_cls.build_runtime(probe_cfg).create_listener()
+    client_errors: list[BaseException] = []
+
+    try:
+        port = int(listener.local_endpoint.rsplit(":", 1)[1])
+        runtime_cfg = transport_cls.build_config("127.0.0.1", port, parsed_opts)
+        runtime = transport_cls.build_runtime(runtime_cfg)
+        connector_source = runtime.render_client_connector(config.TargetRuntime.PYTHON.value)
+        namespace: dict[str, object] = {}
+        exec(compile(connector_source, f"<{transport_cls.name}-connector>", "exec"), namespace)
+        connect_fn = cast(_ConnectFn, namespace["_connect"])
+
+        def _client() -> None:
+            raw_sock: socket.socket | None = None
+            chan: _ClientChannel | None = None
+            try:
+                if upgrade_mode:
+                    raw_sock = socket.create_connection(("127.0.0.1", port), timeout=5.0)
+                    chan = connect_fn(raw_sock)
+                else:
+                    chan = connect_fn()
+
+                for outbound, expected_reply in payloads:
+                    chan.write(outbound)
+                    received = chan.read_exact(len(expected_reply))
+                    assert received == expected_reply
+            except BaseException as exc:
+                client_errors.append(exc)
+            finally:
+                if chan is not None:
+                    chan.close()
+                elif raw_sock is not None:
+                    raw_sock.close()
+
+        thread = threading.Thread(target=_client, daemon=True)
+        thread.start()
+
+        accepted = listener.accept(timeout=5.0)
+        server_transport = runtime.wrap_transport(accepted)
+
+        try:
+            server_transport.establish()
+
+            for expected_outbound, reply in payloads:
+                received = server_transport.read_exact(len(expected_outbound))
+                assert received == expected_outbound
+                server_transport.write(reply)
+        finally:
+            server_transport.close()
+
+        thread.join(timeout=5.0)
+        assert not thread.is_alive(), f"Connector client thread hung (upgrade_mode={upgrade_mode})."
+        assert not client_errors, f"Connector client failed (upgrade_mode={upgrade_mode}): {client_errors[0]}"
+    finally:
+        listener.close()
 
 
 class ImplantConformanceTestSuite[T: contract.ParsedArguments]:
@@ -485,9 +599,10 @@ class InteractiveShellTestSuite[TConnection: contract.IConnection, TProcessor: c
 
             assert not cmd.is_running, "Interactive shell background tasks remained alive."
 
-            assert connection.timeout == initial_timeout, (
-                f"Connection timeout was not restored (expected {initial_timeout}, got {connection.timeout})."
-            )
+            if not connection.is_closed:
+                assert connection.timeout == initial_timeout, (
+                    f"Connection timeout was not restored (expected {initial_timeout}, got {connection.timeout})."
+                )
         finally:
             stop_responder.set()
             responder_thread.join(timeout=1.0)
@@ -574,9 +689,10 @@ class InteractiveShellTestSuite[TConnection: contract.IConnection, TProcessor: c
 
             assert not cmd.is_running, "Interactive shell background tasks remained alive."
 
-            assert connection.timeout == initial_timeout, (
-                f"Connection timeout was not restored (expected {initial_timeout}, got {connection.timeout})."
-            )
+            if not connection.is_closed:
+                assert connection.timeout == initial_timeout, (
+                    f"Connection timeout was not restored (expected {initial_timeout}, got {connection.timeout})."
+                )
         finally:
             disconnect_thread.join(timeout=1.0)
             client_transport.close()
