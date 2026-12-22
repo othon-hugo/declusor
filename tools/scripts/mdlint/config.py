@@ -17,5 +17,6 @@ SKIP_DIRS: Final[frozenset[str]] = frozenset(
         "__pycache__",
         "build",
         "dist",
+        "release-assets",
     }
 )

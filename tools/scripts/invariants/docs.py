@@ -1,8 +1,15 @@
 """Package README.md structure and module table coverage checks."""
 
+import re
 from pathlib import Path
 
 from .config import README_EXEMPT_PACKAGES
+
+_REQUIRED_HEADING_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
+    ("# ", re.compile(r"^# ", re.MULTILINE)),
+    ("## Modules", re.compile(r"^## Modules$", re.MULTILINE)),
+    ("## Design Principles", re.compile(r"^## Design Principles$", re.MULTILINE)),
+)
 
 
 def check_package_readmes(src_root: Path) -> list[str]:
@@ -21,8 +28,8 @@ def check_package_readmes(src_root: Path) -> list[str]:
             continue
 
         content = readme.read_text(encoding="utf-8")
-        for heading in ("# ", "## Modules", "## Design Principles"):
-            if heading not in content:
+        for heading, pattern in _REQUIRED_HEADING_PATTERNS:
+            if pattern.search(content) is None:
                 violations.append(f"[docs] Missing required heading {heading!r} in src/declusor/{(rel_pkg / 'README.md').as_posix()}")
 
         for module_file in sorted(pkg_init.parent.glob("*.py")):

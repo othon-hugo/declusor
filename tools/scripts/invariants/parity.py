@@ -19,7 +19,9 @@ def check_unit_test_parity(src_root: Path, unit_root: Path) -> list[str]:
             grouped_matches = list(parent_unit_dir.glob(f"test_{rel_pkg.name}_*.py")) if parent_unit_dir.is_dir() else []
             if grouped_matches:
                 continue
-            violations.append(f"[parity] Missing unit test directory for package src/declusor/{rel_pkg.as_posix()}: expected {unit_pkg_dir}")
+            violations.append(
+                f"[parity] Missing unit test directory for package src/declusor/{rel_pkg.as_posix()}: expected tests/unit/{rel_pkg.as_posix()}"
+            )
             continue
 
         if not (unit_pkg_dir / "test_init.py").is_file():

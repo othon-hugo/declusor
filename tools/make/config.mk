@@ -57,15 +57,11 @@ endif
 
 ifeq ($(TARGET),declusor)
     TARGET_PATH := .
-    TEST_PATH := tests
 else ifeq ($(TARGET),implants)
     TARGET_PATH := $(if $(IMPLANT),plugins/implants/$(IMPLANT),plugins/implants)
-    TEST_PATH := $(if $(IMPLANT),plugins/implants/$(IMPLANT)/tests,plugins/implants)
 else ifeq ($(TARGET),implant-assets)
-    ASSET_PATH := $(if $(IMPLANT),plugins/implants/$(IMPLANT)/assets,plugins/implants)
 else ifeq ($(TARGET),transports)
     TARGET_PATH := $(if $(TRANSPORT),plugins/transports/$(TRANSPORT),plugins/transports)
-    TEST_PATH := $(if $(TRANSPORT),plugins/transports/$(TRANSPORT)/tests,plugins/transports)
 else ifeq ($(TARGET),all)
 else
     $(error Invalid TARGET='$(TARGET)'; use TARGET=declusor, implants, implant-assets, transports, or all)

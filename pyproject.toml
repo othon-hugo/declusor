@@ -73,7 +73,6 @@ target-version = "py312"
 force-exclude = true
 exclude = [
     "plugins/implants/*/assets/*",
-    "data/*",
 ]
 
 [tool.ruff.lint]

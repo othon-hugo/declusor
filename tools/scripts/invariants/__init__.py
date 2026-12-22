@@ -1,13 +1,12 @@
 """Static architectural and repository invariant checks for Declusor."""
 
-from invariants.ci import check_ci_make_only
-from invariants.dependencies import check_zero_runtime_dependencies
-from invariants.docs import check_package_readmes
-from invariants.layers import check_layer_import_boundaries, check_no_self_namespace_imports
-from invariants.parity import check_unit_test_parity
-from invariants.tests import check_class_based_tests, check_core_extension_isolation
-
+from .ci import check_ci_make_only
 from .config import PYPROJECT_PATH, SRC_ROOT, TESTS_ROOT, UNIT_ROOT, WORKFLOWS_DIR
+from .dependencies import check_zero_runtime_dependencies
+from .docs import check_package_readmes
+from .layers import check_layer_import_boundaries, check_no_self_namespace_imports
+from .parity import check_unit_test_parity
+from .tests import check_class_based_tests, check_core_extension_isolation
 
 
 def run_all_checks() -> list[str]:

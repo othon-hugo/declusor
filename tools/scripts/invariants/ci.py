@@ -8,13 +8,13 @@ from .config import REPO_ROOT
 _RUN_LINE_RE = re.compile(r"^\s*(?:-\s*)?run:\s*(.*)$")
 
 
-def check_ci_make_only(ci_workflow_path: Path) -> list[str]:
+def check_ci_make_only(workflows_path: Path) -> list[str]:
     """Verify every ``run:`` step in GitHub workflow file(s) invokes a ``make`` target."""
 
-    if ci_workflow_path.is_dir():
-        workflow_files = sorted(p for p in ci_workflow_path.iterdir() if p.is_file() and p.suffix in {".yml", ".yaml"})
-    elif ci_workflow_path.is_file():
-        workflow_files = [ci_workflow_path]
+    if workflows_path.is_dir():
+        workflow_files = sorted(p for p in workflows_path.iterdir() if p.is_file() and p.suffix in {".yml", ".yaml"})
+    elif workflows_path.is_file():
+        workflow_files = [workflows_path]
     else:
         return []
 

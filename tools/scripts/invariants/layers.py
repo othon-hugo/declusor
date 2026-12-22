@@ -12,6 +12,10 @@ def check_layer_import_boundaries(src_root: Path) -> list[str]:
 
     violations: list[str] = []
 
+    for child in sorted(src_root.iterdir()):
+        if child.is_dir() and (child / "__init__.py").is_file() and child.name not in LAYER_ALLOWED_IMPORTS:
+            violations.append(f"[architecture] Unregistered layer package 'src/declusor/{child.name}' is missing from LAYER_ALLOWED_IMPORTS")
+
     for layer_name, allowed in LAYER_ALLOWED_IMPORTS.items():
         layer_dir = src_root / layer_name
         if not layer_dir.is_dir():

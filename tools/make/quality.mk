@@ -54,11 +54,16 @@ _lint-transports:
 	$(EXEC)ruff check $(TARGET_PATH)
 
 _lint-assets:
-	@command -v shellcheck >/dev/null || { echo "shellcheck is required for TARGET=implant-assets"; exit 1; }
 	@set -e; \
 		for dir in $(if $(IMPLANT),plugins/implants/$(IMPLANT)/assets,plugins/implants/*/assets); do \
 			[ -d "$$dir" ] || continue; \
-			find "$$dir" -type f -name '*.sh' -exec shellcheck {} +; \
+			if find "$$dir" -type f -name '*.sh' | grep -q .; then \
+				command -v shellcheck >/dev/null || { echo "shellcheck is required for shell assets in $$dir"; exit 1; }; \
+				find "$$dir" -type f -name '*.sh' -exec shellcheck {} +; \
+			fi; \
+			if [ -f "$$dir/ruff.toml" ]; then \
+				$(EXEC)ruff check --config "$$dir/ruff.toml" "$$dir"; \
+			fi; \
 		done
 
 _type-check-declusor:
