@@ -5,46 +5,6 @@ from types import MappingProxyType
 
 from declusor import config, contract, controller
 
-
-def normalize_and_validate_routes(
-    routes: object,
-    /,
-    *,
-    owner_label: str = "Plugin",
-    protected: frozenset[str] = config.PROTECTED_ROUTES,
-    allow_protected: bool = False,
-) -> dict[str, contract.RouteRegistration]:
-    """Validate and normalize a route mapping into stripped route names.
-
-    Checks protected-route overrides *after* stripping whitespace so padded
-    names like ``" help "`` are caught consistently.
-    """
-
-    if not isinstance(routes, Mapping):
-        raise config.ImplantValidationError(f"{owner_label} must define 'routes' as a mapping of names to RouteRegistration values.")
-
-    normalized: dict[str, contract.RouteRegistration] = {}
-
-    for route, registration in routes.items():
-        if not isinstance(route, str) or not route.strip():
-            raise config.ImplantValidationError(f"{owner_label} must define non-empty string route names.")
-
-        clean_route = route.strip()
-
-        if not isinstance(registration, contract.RouteRegistration):
-            raise config.ImplantValidationError(f"{owner_label} route {clean_route!r} must be a RouteRegistration.")
-
-        if not allow_protected and clean_route in protected:
-            raise config.ImplantValidationError(f"{owner_label} cannot override protected route {clean_route!r}.")
-
-        if clean_route in normalized:
-            raise config.ImplantValidationError(f"{owner_label} defines duplicate normalized route {clean_route!r}.")
-
-        normalized[clean_route] = registration
-
-    return normalized
-
-
 OFFICIAL_ROUTES: contract.RouteTable = MappingProxyType(
     {
         config.OfficialRoute.LOAD.value: contract.RouteRegistration(
@@ -109,7 +69,7 @@ OFFICIAL_ROUTES: contract.RouteTable = MappingProxyType(
         ),
     }
 )
-"""Official plugin-specific routes that plugins may reuse or override."""
+"""Official routes that implant extensions may reuse or override."""
 
 
 EXIT_ROUTE = contract.RouteRegistration(
@@ -133,7 +93,7 @@ CLEAR_ROUTE = contract.RouteRegistration(
 
 
 def create_help_route(router: contract.IRouter, /) -> contract.RouteRegistration:
-    """Create the protected help route bound to *router*."""
+    """Create the protected help route bound to ``router``."""
 
     return contract.RouteRegistration(
         controller.create_help_controller(router),
@@ -142,3 +102,52 @@ def create_help_route(router: contract.IRouter, /) -> contract.RouteRegistration
             "Usage: help [command]. Without an argument, lists commands and their short descriptions.",
         ),
     )
+
+
+def normalize_and_validate_routes(
+    routes: object,
+    /,
+    *,
+    owner_label: str = "Extension",
+    protected: frozenset[str] = config.PROTECTED_ROUTES,
+) -> dict[str, contract.RouteRegistration]:
+    """Validate and normalize a route mapping into stripped route names.
+
+    Checks protected-route overrides after stripping whitespace so padded names
+    such as ``" help "`` are rejected consistently.
+
+    Args:
+        routes: Candidate mapping of route names to ``RouteRegistration`` objects.
+        owner_label: Human-readable owner label used in validation errors.
+        protected: Set of reserved route names that cannot be overridden.
+
+    Returns:
+        Normalized dictionary mapping stripped route names to registrations.
+
+    Raises:
+        config.ImplantValidationError: If the mapping or any entry is invalid.
+    """
+
+    if not isinstance(routes, Mapping):
+        raise config.ImplantValidationError(f"{owner_label} must define 'routes' as a mapping of names to RouteRegistration values.")
+
+    normalized: dict[str, contract.RouteRegistration] = {}
+
+    for route, registration in routes.items():
+        if not isinstance(route, str) or not route.strip():
+            raise config.ImplantValidationError(f"{owner_label} must define non-empty string route names.")
+
+        clean_route = route.strip()
+
+        if not isinstance(registration, contract.RouteRegistration):
+            raise config.ImplantValidationError(f"{owner_label} route {clean_route!r} must be a RouteRegistration.")
+
+        if clean_route in protected:
+            raise config.ImplantValidationError(f"{owner_label} cannot override protected route {clean_route!r}.")
+
+        if clean_route in normalized:
+            raise config.ImplantValidationError(f"{owner_label} defines duplicate normalized route {clean_route!r}.")
+
+        normalized[clean_route] = registration
+
+    return normalized

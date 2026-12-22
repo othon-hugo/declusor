@@ -3,19 +3,13 @@
 import socket
 import threading
 
-from declusor import config, contract, transport, util
+from declusor import testing, transport, util
 
 
-class _InvertLayer(contract.ITransportLayer):
-    """Minimal deterministic byte-stream decorator for loopback primitive integration tests."""
+def _invert(data: bytes) -> bytes:
+    """Invert every byte in ``data`` deterministically."""
 
-    def read(self, max_bytes: int = config.DEFAULT_BUFFER_SIZE, /) -> bytes:
-        chunk = self._transport.read(max_bytes)
-        return util.xor_bytes(chunk, b"\xff") if chunk else b""
-
-    def write(self, data: bytes, /) -> None:
-        if data:
-            self._transport.write(util.xor_bytes(data, b"\xff"))
+    return util.xor_bytes(data, b"\xff")
 
 
 class TestLoopbackTransportStack:
@@ -76,10 +70,14 @@ class TestLoopbackTransportStack:
 
         def run_client() -> None:
             client_sock: socket.socket | None = None
-            client_layer: _InvertLayer | None = None
+            client_layer: testing.DummyTransportLayer | None = None
             try:
                 client_sock = socket.create_connection(("127.0.0.1", loopback_tcp_listener.port), timeout=5.0)
-                client_layer = _InvertLayer(transport.SocketTransport(client_sock, timeout=5.0))
+                client_layer = testing.DummyTransportLayer(
+                    transport.SocketTransport(client_sock, timeout=5.0),
+                    read_transform=_invert,
+                    write_transform=_invert,
+                )
                 client_layer.establish()
                 client_layer.write(b"layered-ping")
                 client_received.extend(client_layer.read(1024))
@@ -95,7 +93,11 @@ class TestLoopbackTransportStack:
         thread = threading.Thread(target=run_client, daemon=True)
         thread.start()
 
-        server_layer = _InvertLayer(loopback_tcp_listener.accept(timeout=5.0))
+        server_layer = testing.DummyTransportLayer(
+            loopback_tcp_listener.accept(timeout=5.0),
+            read_transform=_invert,
+            write_transform=_invert,
+        )
         try:
             server_layer.establish()
             received_from_client = server_layer.read(1024)

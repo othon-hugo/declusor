@@ -122,27 +122,37 @@ class Application:
         return self._input_source
 
     def run(self, session_config: contract.SessionConfig, /) -> None:
-        """Run the configured M x N implant and transport server connection."""
+        """Run the configured M x N implant and transport server connection.
+
+        Args:
+            session_config: Validated M x N implant and transport configuration pair.
+
+        Raises:
+            config.ImplantNotFoundError: If the requested implant is not registered.
+            config.TransportNotFoundError: If the requested transport is not registered.
+            config.IncompatibleSessionError: If the implant/transport/launcher pair is incompatible.
+            config.InvalidOperation: If routes were already registered for a different implant.
+        """
 
         implant_config = session_config.implant
         transport_config = session_config.transport
 
-        ImplantExtension = self._implant_manager.get(implant_config.kind)
-        TransportExtension = self._transport_manager.get(transport_config.kind)
+        implant_cls = self._implant_manager.get(implant_config.kind)
+        transport_cls = self._transport_manager.get(transport_config.kind)
 
         ensure_session_compatibility(
-            ImplantExtension,
-            TransportExtension,
+            implant_cls,
+            transport_cls,
             launcher_kind=implant_config.launcher_kind,
             implant_manager=self._implant_manager,
             transport_manager=self._transport_manager,
         )
 
-        self._ensure_routes_connected(ImplantExtension)
+        self._ensure_routes_connected(implant_cls)
 
-        transport_runtime = TransportExtension.build_runtime(transport_config)
-        client_connector = transport_runtime.render_client_connector(ImplantExtension.target_runtime)
-        implant_runtime = ImplantExtension.build_runtime(implant_config, client_connector=client_connector)
+        transport_runtime = transport_cls.build_runtime(transport_config)
+        client_connector = transport_runtime.render_client_connector(implant_cls.target_runtime)
+        implant_runtime = implant_cls.build_runtime(implant_config, client_connector=client_connector)
 
         self._prepare_completer(implant_config)
 
@@ -157,10 +167,9 @@ class Application:
                 session_metadata=contract.SessionMetadata(
                     implant_name=implant_config.kind,
                     transport_name=transport_config.kind,
-                    target_runtime=ImplantExtension.target_runtime,
+                    target_runtime=implant_cls.target_runtime,
                     launcher_kind=implant_config.launcher_kind,
                     listener_endpoint=listener.local_endpoint,
-                    started_at=datetime.now(UTC),
                 ),
             )
 

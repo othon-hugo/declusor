@@ -1,22 +1,10 @@
-"""Unit tests for TransportManager validation barriers, multi-tier discovery, and compatibility."""
+"""Unit tests for TransportManager validation barriers and multi-tier discovery."""
 
-from dataclasses import dataclass
 from pathlib import Path
 
 import pytest
 
 from declusor import config, contract, core, testing
-
-
-@dataclass(frozen=True)
-class _FakeTransportEntryPoint:
-    """Minimal IEntryPoint double for TransportManager unit tests."""
-
-    name: str
-    target: object
-
-    def load(self) -> contract.TransportExtensionType:
-        return self.target  # type: ignore[return-value]
 
 
 class TestTransportManagerValidation:
@@ -57,7 +45,7 @@ class TestTransportManagerValidation:
             supported_target_runtimes = frozenset()
 
         manager = core.TransportManager()
-        with pytest.raises(config.TransportValidationError, match="supported_target_runtimes"):
+        with pytest.raises(config.TransportValidationError, match="supported_runtimes"):
             manager.validate_transport(_NoRuntimesTransport)
 
     def test_validate_transport__abstract_subclass__raises_transport_validation_error(self) -> None:
@@ -88,8 +76,8 @@ class TestTransportManagerDiscovery:
         def loader(*, group: str) -> list[contract.IEntryPoint[contract.TransportExtensionType]]:
             assert group == config.TRANSPORT_ENTRY_POINT_GROUP
             return [
-                _FakeTransportEntryPoint(name="ep_custom", target=_EntryTransport),
-                _FakeTransportEntryPoint(name="broken", target=_InvalidCandidate),
+                testing.DummyEntryPoint(name="ep_custom", target=_EntryTransport),
+                testing.DummyEntryPoint(name="broken", target=_InvalidCandidate),  # type: ignore[arg-type]
             ]
 
         manager = core.TransportManager()
@@ -115,35 +103,3 @@ class TestTransportManagerDiscovery:
 
         assert loaded == ["dropin_tx"]
         assert manager.get_source("dropin_tx") == "custom:custom_tx"
-
-
-class TestSessionCompatibility:
-    """Verify M x N compatibility checks between implants and transports."""
-
-    def test_evaluate_session_compatibility__matching_runtime__is_compatible(self) -> None:
-        """Compatible implant and transport produce a compatible report."""
-
-        report = core.evaluate_session_compatibility(testing.DummyImplant, testing.DummyTransportExtension)
-        assert report.is_compatible is True
-
-    def test_evaluate_session_compatibility__mismatched_target_runtime__returns_reason(self) -> None:
-        """Incompatible target_runtime returns a descriptive reason."""
-
-        class _PosixOnlyTx(testing.DummyTransportExtension):
-            name = "posix_only"
-            supported_target_runtimes = frozenset({config.TargetRuntime.POSIX_SH.value})
-
-        report = core.evaluate_session_compatibility(testing.DummyImplant, _PosixOnlyTx)
-        assert report.is_compatible is False
-        assert any("does not support implant" in reason for reason in report.reasons)
-
-    def test_evaluate_session_compatibility__explicit_supported_transports_allowlist__enforced(self) -> None:
-        """Implant declaring explicit supported_transports rejects transports outside the allowlist."""
-
-        class _RestrictedImplant(testing.DummyImplant):
-            name = "restricted"
-            supported_transports = frozenset({"only_this"})
-
-        report = core.evaluate_session_compatibility(_RestrictedImplant, testing.DummyTransportExtension)
-        assert report.is_compatible is False
-        assert any("does not support transport" in reason for reason in report.reasons)

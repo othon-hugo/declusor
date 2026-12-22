@@ -8,16 +8,6 @@ import pytest
 from declusor import config, contract, controller, core, testing
 
 
-class _WrappingLayer(contract.ITransportLayer):
-    """Minimal ITransportLayer double for verifying transport wrapping in Application."""
-
-    def read(self, max_bytes: int = config.DEFAULT_BUFFER_SIZE, /) -> bytes:
-        return self._transport.read(max_bytes)
-
-    def write(self, data: bytes, /) -> None:
-        self._transport.write(data)
-
-
 class CompleterInputSource(testing.DummyInputSource):
     """Test double input source supporting setup_completer hook."""
 
@@ -447,7 +437,7 @@ class TestApplicationTransportComposition:
         implant_runtime = testing.DummyImplantRuntime(connection_to_return=dummy_conn)
         transport_runtime = testing.DummyTransportRuntime(
             listener_factory=lambda: listener,
-            wrapper=_WrappingLayer,
+            wrapper=testing.DummyTransportLayer,
         )
 
         testing.DummyImplant.reset()
@@ -477,7 +467,113 @@ class TestApplicationTransportComposition:
         assert len(transport_runtime.created_listeners) == 1
         assert listener.is_closed is True
         assert len(implant_runtime.received_transports) == 1
-        assert isinstance(implant_runtime.received_transports[0], _WrappingLayer)
+        assert isinstance(implant_runtime.received_transports[0], testing.DummyTransportLayer)
         assert isinstance(implant_runtime.received_transports[0].underlying, testing.MemoryTransport)
         testing.DummyImplant.reset()
         testing.DummyTransportExtension.reset()
+
+    def test_application_run__unknown_transport__raises_transport_not_found_error(self, tmp_path: Path) -> None:
+        """Application fails fast with TransportNotFoundError when transport kind is unregistered."""
+
+        i_mgr, t_mgr = _make_managers(testing.DummyImplant)
+        view = testing.DummyView()
+        app = core.Application(
+            core.Router(),
+            view,
+            implant_manager=i_mgr,
+            transport_manager=t_mgr,
+            session_runner=testing.DummySessionRunner(),
+            launcher_renderer=core.LauncherRenderer(view),
+            input_source=testing.DummyInputSource(),
+            transport_listener=testing.MemoryTransportListener(),
+        )
+        session_cfg = testing.create_dummy_session_config(
+            transport_kind="missing_transport",
+            filesystem=contract.ImplantFilesystem.from_root(tmp_path),
+        )
+
+        with pytest.raises(config.TransportNotFoundError):
+            app.run(session_cfg)
+
+    @pytest.mark.parametrize("failure_stage", ["bootstrap", "wrap", "establish", "create_connection"])
+    def test_application_run__setup_failure__closes_active_transport(
+        self,
+        tmp_path: Path,
+        failure_stage: str,
+    ) -> None:
+        """Application closes active_transport whenever setup fails before entering session loop."""
+
+        listener = testing.MemoryTransportListener()
+        client = listener.create_client()
+        accepted_box: list[contract.ITransport] = []
+
+        class _FailingBootstrapRuntime(testing.DummyImplantRuntime):
+            def bootstrap_stage1(self, transport: contract.ITransport, /) -> None:
+                accepted_box.append(transport)
+                if failure_stage == "bootstrap":
+                    raise RuntimeError("bootstrap failed")
+
+            def create_connection(self, transport: contract.ITransport, /) -> contract.IConnection:
+                accepted_box.append(transport)
+                if failure_stage == "create_connection":
+                    raise RuntimeError("create_connection failed")
+                return super().create_connection(transport)
+
+        class _FailingWrapRuntime(testing.DummyTransportRuntime):
+            def wrap_transport(self, transport: contract.ITransport, /) -> contract.ITransport:
+                accepted_box.append(transport)
+                if failure_stage == "wrap":
+                    raise RuntimeError("wrap failed")
+                return super().wrap_transport(transport)
+
+        wrapped_box: list[testing.DummyTransportLayer] = []
+
+        def _capture_layer(tx: contract.ITransport) -> contract.ITransportLayer:
+            layer = testing.DummyTransportLayer(tx)
+            if failure_stage == "establish":
+
+                def _fail_establish() -> None:
+                    raise RuntimeError("establish failed")
+
+                layer.establish = _fail_establish  # type: ignore[method-assign]
+            wrapped_box.append(layer)
+            return layer
+
+        testing.DummyImplant.reset()
+        testing.DummyTransportExtension.reset()
+        testing.DummyImplant.runtime_instance = _FailingBootstrapRuntime()
+        testing.DummyTransportExtension.runtime_instance = _FailingWrapRuntime(
+            listener_factory=lambda: listener,
+            wrapper=_capture_layer,
+        )
+
+        try:
+            i_mgr, t_mgr = _make_managers(testing.DummyImplant)
+            view = testing.DummyView()
+            app = core.Application(
+                core.Router(),
+                view,
+                implant_manager=i_mgr,
+                transport_manager=t_mgr,
+                session_runner=testing.DummySessionRunner(),
+                launcher_renderer=core.LauncherRenderer(view),
+                input_source=testing.DummyInputSource(),
+                transport_listener=listener,
+            )
+            session_cfg = testing.create_dummy_session_config(
+                filesystem=contract.ImplantFilesystem.from_root(tmp_path),
+            )
+
+            with pytest.raises(RuntimeError, match=f"{failure_stage} failed"):
+                app.run(session_cfg)
+
+            assert listener.is_closed is True
+            assert wrapped_box or accepted_box
+            if wrapped_box:
+                assert wrapped_box[0].is_closed is True
+            else:
+                assert accepted_box[0].is_closed is True
+        finally:
+            client.close()
+            testing.DummyImplant.reset()
+            testing.DummyTransportExtension.reset()

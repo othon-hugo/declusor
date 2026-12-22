@@ -2,7 +2,7 @@
 
 from typing import TYPE_CHECKING
 
-from declusor import config, contract
+from declusor import config, contract, util
 
 if TYPE_CHECKING:
     from .implant import ImplantRegistry
@@ -128,11 +128,11 @@ def _collect_incompatibility_reasons(
     reasons: list[str] = []
 
     if implant_caps.supported_transports is not None and transport_cls.name not in implant_caps.supported_transports:
-        allowed = ", ".join(repr(name) for name in sorted(implant_caps.supported_transports)) or "none"
+        allowed = util.format_choices(implant_caps.supported_transports)
         reasons.append(f"Implant {implant_cls.name!r} does not support transport {transport_cls.name!r} (allowed transports: {allowed}).")
 
     if implant_caps.target_runtime not in transport_caps.supported_runtimes:
-        supported = ", ".join(repr(rt) for rt in sorted(transport_caps.supported_runtimes)) or "none"
+        supported = util.format_choices(transport_caps.supported_runtimes)
         reasons.append(
             f"Transport {transport_cls.name!r} does not support implant {implant_cls.name!r} "
             f"(target runtime {implant_caps.target_runtime!r}; transport supports: {supported})."
@@ -143,7 +143,7 @@ def _collect_incompatibility_reasons(
 
     if launcher_kind is not None:
         if launcher_kind not in implant_caps.supported_launcher_kinds:
-            supported_kinds = ", ".join(repr(k.value) for k in sorted(implant_caps.supported_launcher_kinds, key=lambda k: k.value))
+            supported_kinds = util.format_choices(k.value for k in implant_caps.supported_launcher_kinds)
             reasons.append(f"Implant {implant_cls.name!r} does not support launcher kind {launcher_kind.value!r} (supported: {supported_kinds}).")
 
         if launcher_kind is config.LauncherKind.STAGED and not transport_caps.supports_socket_upgrade:

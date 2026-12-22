@@ -103,12 +103,9 @@ class DeclusorParser(util.Parser):
         """Help description string."""
 
         def __new__(cls, value: str) -> "DeclusorParser.Host":
-            """Validate host string invariant to ensure non-empty address."""
+            """Validate host string invariant against emptiness and injection characters."""
 
-            if not value:
-                raise ValueError("host cannot be empty")
-
-            return super().__new__(cls, value)
+            return super().__new__(cls, util.validate_host(value, label="host"))
 
     class Port(int):
         """Validated TCP port parsed from the command line."""
@@ -122,12 +119,7 @@ class DeclusorParser(util.Parser):
         def __new__(cls, value: int | str) -> "DeclusorParser.Port":
             """Validate TCP port range invariant between 0 and 65535."""
 
-            port = int(value)
-
-            if not config.MIN_PORT <= port <= config.MAX_PORT:
-                raise ValueError(f"port must be between {config.MIN_PORT} and {config.MAX_PORT}")
-
-            return super().__new__(cls, port)
+            return super().__new__(cls, util.validate_port(int(value), label="port"))
 
     class Implant(str):
         """Implant name parsed from the command line."""
@@ -210,17 +202,14 @@ class DeclusorParser(util.Parser):
         """CLI flag options."""
 
         def __new__(cls, value: float | str) -> "DeclusorParser.Timeout":
-            """Validate timeout value invariant to ensure positive float."""
+            """Validate timeout value invariant to ensure a positive finite float."""
 
             try:
-                timeout = float(value)
+                parsed = float(value)
             except (TypeError, ValueError) as error:
                 raise ValueError(f"invalid timeout value: {value!r}") from error
 
-            if timeout <= 0:
-                raise ValueError("timeout must be greater than 0")
-
-            return super().__new__(cls, timeout)
+            return super().__new__(cls, util.validate_timeout(parsed, allow_zero=False, label="timeout"))
 
     class AssetsDir(Path):
         """Root directory containing application assets."""
@@ -323,10 +312,10 @@ class DeclusorParser(util.Parser):
             """Choices displayed by argparse while allowing file destinations."""
 
             def __contains__(self, value: object) -> bool:
-                """Accept enum values and file destinations."""
+                """Accept enum values and case-insensitive file destinations."""
 
                 match value:
-                    case str() if value.startswith("file:"):
+                    case str() if value.lower().startswith("file:"):
                         return bool(value[5:].strip())
 
                 return super().__contains__(value)
@@ -544,7 +533,7 @@ class DeclusorParser(util.Parser):
         """
 
         argv_list = list(argv) if argv is not None else []
-        is_help_request = any(token in ("-h", "--help") for token in argv_list)
+        is_help_request = _has_help_flag(argv_list)
 
         preliminary_args, _ = self._build_preliminary_parser().parse_known_args(
             argv_list,
@@ -562,8 +551,11 @@ class DeclusorParser(util.Parser):
 
         args = active_parser.parse_args(argv_list, namespace=DeclusorNamespace())
 
-        assert implant_cls is not None
-        assert transport_cls is not None
+        if implant_cls is None:
+            raise config.ParserError("No client implant available.")
+
+        if transport_cls is None:
+            raise config.ParserError("No wire transport available.")
 
         launcher_kind = config.LauncherKind.from_string(args.launcher_kind)
 
@@ -719,7 +711,7 @@ class DeclusorParser(util.Parser):
 
     def _build_implant_config(
         self,
-        Implant: contract.ImplantExtensionType,
+        implant_cls: contract.ImplantExtensionType,
         args: DeclusorNamespace,
         /,
     ) -> contract.ImplantConfig[contract.ParsedArguments]:
@@ -728,9 +720,9 @@ class DeclusorParser(util.Parser):
         implant_options = self._residual_options(args)
         implant_filesystem = contract.ImplantFilesystem.from_root(args.assets_dir) if args.assets_dir is not None else None
 
-        options: contract.ParsedArguments = Implant.extract_options(implant_options)
+        options: contract.ParsedArguments = implant_cls.extract_options(implant_options)
 
-        return Implant.build_config(
+        return implant_cls.build_config(
             args.host,
             args.port,
             options,
@@ -760,18 +752,57 @@ class DeclusorParser(util.Parser):
 
     def _build_transport_config(
         self,
-        Transport: contract.TransportExtensionType,
+        transport_cls: contract.TransportExtensionType,
         args: DeclusorNamespace,
         /,
     ) -> contract.TransportConfig[contract.ParsedArguments]:
         """Extract options and build transport configuration."""
 
         transport_options = self._residual_options(args)
-        options: contract.ParsedArguments = Transport.extract_options(transport_options)
+        options: contract.ParsedArguments = transport_cls.extract_options(transport_options)
 
-        return Transport.build_config(
+        return transport_cls.build_config(
             args.host,
             args.port,
             options,
             timeout=args.timeout,
         )
+
+
+def _has_help_flag(argv: Sequence[str]) -> bool:
+    """Return True when ``-h`` or ``--help`` appears as an actual flag outside option values."""
+
+    value_flags = frozenset(
+        flag
+        for cls in (
+            DeclusorParser.Implant,
+            DeclusorParser.Transport,
+            DeclusorParser.ExecutionMode,
+            DeclusorParser.Timeout,
+            DeclusorParser.AssetsDir,
+            DeclusorParser.ImplantDir,
+            DeclusorParser.TransportDir,
+            DeclusorParser.LauncherKind,
+            DeclusorParser.LauncherOutput,
+            DeclusorParser.LauncherWrapper,
+        )
+        for flag in cls.arg_flags
+    )
+
+    skip_next = False
+
+    for token in argv:
+        if skip_next:
+            skip_next = False
+            continue
+
+        if token == "--":
+            return False
+
+        if token in ("-h", "--help"):
+            return True
+
+        if token in value_flags:
+            skip_next = True
+
+    return False

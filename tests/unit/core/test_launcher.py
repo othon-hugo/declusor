@@ -182,7 +182,7 @@ class TestLauncherRendererFile:
             renderer.render(delivery)
 
         assert exc_info.value.output_path == target_path
-        assert isinstance(exc_info.value.__cause__, OSError)
+        assert isinstance(exc_info.value.__cause__, config.StorageValidationError)
 
     def test_render__file_mode_read_only_directory__raises_launcher_delivery_error(self, tmp_path: Path) -> None:
         """LauncherRenderer wraps PermissionError/OSError when target file directory is read-only."""
@@ -205,7 +205,7 @@ class TestLauncherRendererFile:
                 renderer.render(delivery)
 
             assert exc_info.value.output_path == target_file
-            assert isinstance(exc_info.value.__cause__, OSError)
+            assert isinstance(exc_info.value.__cause__, config.StorageValidationError)
         finally:
             readonly_dir.chmod(0o755)
 

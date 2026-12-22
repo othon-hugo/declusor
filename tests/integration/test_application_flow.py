@@ -2,19 +2,9 @@
 
 import pytest
 
-from declusor import config, contract, testing
+from declusor import config, testing
 
 from .conftest import InMemoryAppFactory
-
-
-class _PassthroughLayer(contract.ITransportLayer):
-    """Minimal ITransportLayer decorator used to verify transport wrapping in integration tests."""
-
-    def read(self, max_bytes: int = config.DEFAULT_BUFFER_SIZE, /) -> bytes:
-        return self._transport.read(max_bytes)
-
-    def write(self, data: bytes, /) -> None:
-        self._transport.write(data)
 
 
 class TestApplicationIntegration:
@@ -53,7 +43,7 @@ class TestApplicationIntegration:
         testing.DummyImplant.runtime_instance = implant_runtime
 
         transport_runtime = testing.DummyTransportRuntime(
-            wrapper=_PassthroughLayer,
+            wrapper=testing.DummyTransportLayer,
             connectors={config.TargetRuntime.PYTHON.value: "def _connect():\n    return 'wrapped'"},
         )
         testing.DummyTransportExtension.runtime_instance = transport_runtime
@@ -72,7 +62,7 @@ class TestApplicationIntegration:
             assert harness.listener.is_closed is True
             assert harness.listener.accepted_count == 1
             assert len(implant_runtime.received_transports) == 1
-            assert isinstance(implant_runtime.received_transports[0], _PassthroughLayer)
+            assert isinstance(implant_runtime.received_transports[0], testing.DummyTransportLayer)
             assert testing.DummyImplant.received_client_connectors[-1] == "def _connect():\n    return 'wrapped'"
             assert harness.view.binary_data == [b"chunk1\n", b"chunk2\n"]
         finally:

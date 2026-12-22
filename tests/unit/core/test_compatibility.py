@@ -114,3 +114,14 @@ class TestSessionCompatibilityEvaluation:
             "py_only",
         )
         assert core.find_compatible_implants(_PosixTransport, implant_mgr) == ("binary_test", "shell_test")
+
+    def test_evaluate__explicit_supported_transports_allowlist__enforced(self) -> None:
+        """Implant declaring explicit supported_transports rejects transports outside the allowlist."""
+
+        class _RestrictedImplant(testing.DummyImplant):
+            name = "restricted"
+            supported_transports = frozenset({"only_this"})
+
+        report = core.evaluate_session_compatibility(_RestrictedImplant, testing.DummyTransportExtension)
+        assert report.is_compatible is False
+        assert any("does not support transport" in reason for reason in report.reasons)

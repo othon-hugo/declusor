@@ -1,22 +1,10 @@
 """Core integration tests verifying dynamic transport discovery from directories and entry points."""
 
-from dataclasses import dataclass
 from pathlib import Path
 
 from declusor import app, contract, core, testing
 
 from .conftest import DropinTransportWriter
-
-
-@dataclass(frozen=True)
-class _FakeTransportEntryPoint:
-    """Minimal IEntryPoint test double for transport entry-point discovery tests."""
-
-    name: str
-    transport_cls: contract.TransportExtensionType
-
-    def load(self) -> contract.TransportExtensionType:
-        return self.transport_cls
 
 
 def _make_terminal_app(
@@ -72,7 +60,7 @@ class TestTransportDiscoveryIntegration:
 
         def fake_loader(*, group: str) -> list[contract.IEntryPoint[contract.TransportExtensionType]]:
             assert group == "declusor.transports"
-            return [_FakeTransportEntryPoint(name="ep_transport", transport_cls=EntryPointTransport)]
+            return [testing.DummyEntryPoint(name="ep_transport", target=EntryPointTransport)]
 
         manager = core.TransportManager().discover(
             [tmp_path],

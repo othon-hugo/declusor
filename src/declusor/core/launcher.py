@@ -26,6 +26,9 @@ class LauncherRenderer:
         Args:
             view: Operator view interface handling output presentation.
             clipboard_copier: Optional callable copying payload to clipboard.
+
+        Raises:
+            TypeError: If ``view`` is ``None``.
         """
 
         if view is None:
@@ -41,7 +44,7 @@ class LauncherRenderer:
             delivery: Immutable envelope carrying launcher payload and delivery options.
 
         Raises:
-            DeclusorException: If delivering the launcher to a file or clipboard fails.
+            config.LauncherDeliveryError: If delivering the launcher to a file or clipboard fails.
         """
 
         if delivery.output_mode is config.LauncherOutputMode.SILENT:
@@ -57,9 +60,8 @@ class LauncherRenderer:
                     raise config.LauncherDeliveryError("Destination file path is required when output_mode is FILE.")
 
                 try:
-                    delivery.output_path.parent.mkdir(parents=True, exist_ok=True)
-                    delivery.output_path.write_text(output, encoding="utf-8")
-                except OSError as error:
+                    util.save_file(delivery.output_path, output.encode("utf-8"), create_parents=True)
+                except config.StorageValidationError as error:
                     raise config.LauncherDeliveryError(
                         f"Failed to write client launcher to {delivery.output_path}: {error}",
                         output_path=delivery.output_path,

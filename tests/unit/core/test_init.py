@@ -1,6 +1,6 @@
 """Unit tests for public package exports in declusor.core.__init__."""
 
-from declusor import config, contract, core
+from declusor import contract, core
 
 
 class TestCoreExports:
@@ -17,25 +17,14 @@ class TestCoreExports:
             "ConnectorTemplateStore",
             "DeclusorNamespace",
             "DeclusorParser",
-            "DuplicateRouteError",
             "EXIT_ROUTE",
-            "ImplantError",
             "ImplantManager",
-            "ImplantNotFoundError",
             "ImplantRegistry",
-            "ImplantValidationError",
-            "IncompatibleSessionError",
-            "LauncherDeliveryError",
             "LauncherRenderer",
             "OFFICIAL_ROUTES",
-            "ParserError",
             "Router",
-            "RouterError",
-            "TransportError",
             "TransportManager",
-            "TransportNotFoundError",
             "TransportRegistry",
-            "TransportValidationError",
             "create_help_route",
             "decode_staged_payload",
             "ensure_session_compatibility",
@@ -53,20 +42,6 @@ class TestCoreExports:
 
         for name in core.__all__:
             assert name in dir(core), f"declusor.core is missing expected export: {name}"
-
-    def test_core_exports__exception_reexports__match_config_exceptions(self) -> None:
-        """Exception symbols re-exported from core are identical to their config definitions."""
-
-        assert core.DuplicateRouteError is config.DuplicateRouteError
-        assert core.LauncherDeliveryError is config.LauncherDeliveryError
-        assert core.ParserError is config.ParserError
-        assert core.ImplantError is config.ImplantError
-        assert core.ImplantNotFoundError is config.ImplantNotFoundError
-        assert core.ImplantValidationError is config.ImplantValidationError
-        assert core.TransportError is config.TransportError
-        assert core.TransportNotFoundError is config.TransportNotFoundError
-        assert core.TransportValidationError is config.TransportValidationError
-        assert core.RouterError is config.RouterError
 
     def test_core_exports__component_classes__match_submodule_classes(self) -> None:
         """Component classes exported from core match their respective submodule definitions."""

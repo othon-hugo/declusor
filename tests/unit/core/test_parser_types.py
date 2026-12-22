@@ -83,9 +83,9 @@ class TestDeclusorParserOperationalOptions:
 
         assert core.DeclusorParser.Timeout("5.5") == 5.5
 
-        with pytest.raises(ValueError, match="greater than 0"):
+        with pytest.raises(ValueError, match="must be positive"):
             core.DeclusorParser.Timeout(0)
-        with pytest.raises(ValueError, match="greater than 0"):
+        with pytest.raises(ValueError, match="must be positive"):
             core.DeclusorParser.Timeout(-1.5)
         with pytest.raises(ValueError, match="invalid timeout"):
             core.DeclusorParser.Timeout("abc")

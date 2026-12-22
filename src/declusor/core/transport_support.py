@@ -1,13 +1,13 @@
 """Reusable Single Source of Truth (SSOT) template store for transport extensions."""
 
-import functools
 import importlib.resources
 from pathlib import Path
+from typing import Final
 
-from declusor import config, contract
+from declusor import config, contract, util
 
-_CONNECTOR_MARKER = "_connector."
-_TEMPLATE_SUFFIX = ".tmpl"
+_CONNECTOR_MARKER: Final[str] = "_connector."
+_TEMPLATE_SUFFIX: Final[str] = ".tmpl"
 
 
 class ConnectorTemplateStore:
@@ -35,12 +35,16 @@ class ConnectorTemplateStore:
             transport_name: Identifier of the owning transport for contextual error messages.
 
         Raises:
+            TypeError: If ``templates_dir`` is ``None``.
             ValueError: If ``package_name`` or ``transport_name`` is empty, or if no
                 valid ``<runtime>_connector.*.tmpl`` templates are found.
         """
 
         if not package_name or not package_name.strip():
             raise ValueError("ConnectorTemplateStore: 'package_name' must be a non-empty string.")
+
+        if templates_dir is None:
+            raise TypeError("ConnectorTemplateStore: 'templates_dir' cannot be None.")
 
         if not transport_name or not transport_name.strip():
             raise ValueError("ConnectorTemplateStore: 'transport_name' must be a non-empty string.")
@@ -49,6 +53,7 @@ class ConnectorTemplateStore:
         self._templates_dir = templates_dir.resolve()
         self._transport_name = transport_name
         self._runtime_to_filename = _discover_connector_templates(self._templates_dir)
+        self._template_cache: dict[str, str] = {}
 
         if not self._runtime_to_filename:
             raise ValueError(f"ConnectorTemplateStore({transport_name!r}): no '*_connector.*.tmpl' files found in {self._templates_dir}.")
@@ -77,21 +82,47 @@ class ConnectorTemplateStore:
             Stripped rendered connector code string.
 
         Raises:
-            config.TransportError: If ``target_runtime`` has no template in this store.
+            config.TransportError: If ``target_runtime`` has no template or formatting fails.
         """
 
         runtime_key = str(target_runtime)
         filename = self._runtime_to_filename.get(runtime_key)
 
         if filename is None:
-            supported = ", ".join(repr(rt) for rt in sorted(self._supported_runtimes))
+            supported = util.format_choices(self._supported_runtimes)
             raise config.TransportError(
                 f"Transport {self._transport_name!r} does not support target runtime {runtime_key!r}. Supported runtimes: {supported}.",
                 transport_name=self._transport_name,
             )
 
-        template = _read_template(self._package_name, self._templates_dir, filename)
-        return template.format(**params).strip()
+        template = self._load_template(filename)
+
+        try:
+            return template.format(**params).strip()
+        except (KeyError, IndexError, ValueError) as error:
+            raise config.TransportError(
+                f"Transport {self._transport_name!r} failed to render template {filename!r}: {error}",
+                transport_name=self._transport_name,
+            ) from error
+
+    def _load_template(self, filename: str, /) -> str:
+        """Read and cache a connector template on this store instance."""
+
+        cached = self._template_cache.get(filename)
+
+        if cached is not None:
+            return cached
+
+        template_path = self._templates_dir / filename
+
+        if template_path.is_file():
+            content = template_path.read_text(encoding="utf-8")
+        else:
+            content = importlib.resources.files(self._package_name).joinpath("templates", filename).read_text(encoding="utf-8")
+
+        self._template_cache[filename] = content
+
+        return content
 
 
 def _discover_connector_templates(templates_dir: Path, /) -> dict[str, str]:
@@ -120,15 +151,3 @@ def _discover_connector_templates(templates_dir: Path, /) -> dict[str, str]:
         mapping[runtime_name] = entry.name
 
     return mapping
-
-
-@functools.cache
-def _read_template(package_name: str, templates_dir: Path, filename: str, /) -> str:
-    """Read a template from disk with ``importlib.resources`` fallback for zipped packages."""
-
-    template_path = templates_dir / filename
-
-    if template_path.is_file():
-        return template_path.read_text(encoding="utf-8")
-
-    return importlib.resources.files(package_name).joinpath("templates", filename).read_text(encoding="utf-8")

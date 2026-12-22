@@ -1,22 +1,10 @@
 """Core integration tests verifying dynamic implant discovery from directories and entry points."""
 
-from dataclasses import dataclass
 from pathlib import Path
 
 from declusor import app, contract, core, testing
 
 from .conftest import DropinImplantWriter
-
-
-@dataclass(frozen=True)
-class _FakeImplantEntryPoint:
-    """Minimal IEntryPoint test double for implant entry-point discovery tests."""
-
-    name: str
-    implant_cls: contract.ImplantExtensionType
-
-    def load(self) -> contract.ImplantExtensionType:
-        return self.implant_cls
 
 
 def _make_terminal_app(
@@ -71,7 +59,7 @@ class TestImplantDiscoveryIntegration:
 
         def fake_loader(*, group: str) -> list[contract.IEntryPoint[contract.ImplantExtensionType]]:
             assert group == "declusor.implants"
-            return [_FakeImplantEntryPoint(name="ep_implant", implant_cls=EntryPointImplant)]
+            return [testing.DummyEntryPoint(name="ep_implant", target=EntryPointImplant)]
 
         manager = core.ImplantManager().discover(
             [tmp_path],

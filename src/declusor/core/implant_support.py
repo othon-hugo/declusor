@@ -1,6 +1,5 @@
 """Shared implant infrastructure bases for asset processing, operation rendering, and validation."""
 
-import binascii
 import os
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -34,7 +33,7 @@ def validate_implant_launchers(
 def decode_staged_payload(stageless_hex_bytes: bytes, /) -> bytes:
     """Decode hex-encoded stageless launcher bytes into raw Stage-1 script bytes."""
 
-    return bytes.fromhex(stageless_hex_bytes.decode("ascii"))
+    return util.decode_hex_bytes(stageless_hex_bytes)
 
 
 class AssetProcessor(contract.IImplantProcessor):
@@ -53,6 +52,15 @@ class AssetProcessor(contract.IImplantProcessor):
 
         if filesystem is None:
             raise TypeError("AssetProcessor: 'filesystem' cannot be None.")
+
+        if not library_extensions:
+            raise ValueError("AssetProcessor: 'library_extensions' must be non-empty.")
+
+        if not module_extensions:
+            raise ValueError("AssetProcessor: 'module_extensions' must be non-empty.")
+
+        if library_separator is None:
+            raise TypeError("AssetProcessor: 'library_separator' cannot be None.")
 
         self._filesystem = filesystem
         self._library_extensions = library_extensions
@@ -81,7 +89,8 @@ class AssetProcessor(contract.IImplantProcessor):
     def find_module(self, module_name: str, /) -> Path | None:
         """Find a module file by name or relative path within the implant's modules directory."""
 
-        clean_name = module_name.removeprefix("modules/").removeprefix(f"modules{os.sep}")
+        stripped = module_name.strip()
+        clean_name = stripped.removeprefix("modules/").removeprefix(f"modules{os.sep}")
         return self._find_asset(clean_name, base_dir=self._filesystem.modules, extensions=self._module_extensions)
 
     def load_library(self, library_path: Path | str, /) -> bytes:
@@ -129,10 +138,10 @@ class AssetProcessor(contract.IImplantProcessor):
     def _find_asset(self, asset_name: str, /, *, base_dir: Path, extensions: tuple[str, ...]) -> Path | None:
         """Resolve an asset inside ``base_dir`` while enforcing relative containment."""
 
-        if not asset_name or not asset_name.strip():
+        try:
+            clean_name = util.validate_safe_path_string(asset_name, label="Asset name")
+        except (TypeError, ValueError):
             return None
-
-        clean_name = asset_name.strip()
 
         if not base_dir.is_dir():
             return None
@@ -249,11 +258,17 @@ class BaseOperationRenderer(contract.IOperationRenderer):
         raise NotImplementedError
 
     def render_payload_execution(self, data_b64: str, *args: str) -> str:
-        """Decode UTF-8 text scripts to source execution, or fall back to binary execution."""
+        """Decode UTF-8 text scripts to source execution, or fall back to binary execution.
+
+        Raises:
+            binascii.Error: If ``data_b64`` is not valid Base64.
+        """
+
+        raw_bytes = util.convert_base64_to_bytes(data_b64)
 
         try:
-            raw_bytes = util.convert_base64_to_bytes(data_b64)
             source_code = raw_bytes.decode("utf-8")
-            return self.render_source_execution(source_code, *args)
-        except (UnicodeDecodeError, binascii.Error, ValueError):
+        except UnicodeDecodeError:
             return self.render_binary_execution(data_b64, *args)
+
+        return self.render_source_execution(source_code, *args)

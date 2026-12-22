@@ -87,24 +87,6 @@ class MissingAbstractMethods(contract.IImplantExtension[contract.ParsedArguments
     options_type = contract.ParsedArguments
 
 
-class DummyEntryPoint:
-    """Typed test double simulating an importlib.metadata.EntryPoint."""
-
-    def __init__(self, name: str, plugin_cls: contract.ImplantExtensionType, load_error: Exception | None = None) -> None:
-        """Initialize the entry point double with target class or optional load error."""
-
-        self.name = name
-        self._plugin_cls = plugin_cls
-        self._load_error = load_error
-
-    def load(self) -> contract.ImplantExtensionType:
-        """Return the configured plugin class or raise load_error."""
-
-        if self._load_error is not None:
-            raise self._load_error
-        return self._plugin_cls
-
-
 class TestPluginValidation:
     """Tests verifying candidate class validation on ImplantManager."""
 
@@ -628,10 +610,10 @@ class TestImplantManagerEntryPointDiscovery:
     def test_load_from_entry_points__valid_entry_points__registers_discovered_plugins(self) -> None:
         """Discovers and registers valid plugins exposed via Python entry points."""
 
-        entry_point = DummyEntryPoint(name="valid_ep", plugin_cls=DummyValidPlugin)
+        entry_point = testing.DummyEntryPoint(name="valid_ep", target=DummyValidPlugin)
         observed_groups: list[str] = []
 
-        def loader(*, group: str) -> Iterable[DummyEntryPoint]:
+        def loader(*, group: str) -> Iterable[contract.IEntryPoint[contract.ImplantExtensionType]]:
             observed_groups.append(group)
             return [entry_point]
 
@@ -646,7 +628,7 @@ class TestImplantManagerEntryPointDiscovery:
     def test_load_from_entry_points__loader_raising_exception__returns_empty_list(self) -> None:
         """When entry_points_loader raises an exception, it is caught and returns empty list."""
 
-        def failing_loader(*, group: str) -> Iterable[DummyEntryPoint]:
+        def failing_loader(*, group: str) -> Iterable[contract.IEntryPoint[contract.ImplantExtensionType]]:
             raise RuntimeError("metadata discovery failed")
 
         manager = core.ImplantManager()
@@ -657,14 +639,14 @@ class TestImplantManagerEntryPointDiscovery:
     def test_load_from_entry_points__entry_point_load_failure__skips_failing_entry_point(self) -> None:
         """An entry point that raises during .load() is skipped gracefully."""
 
-        failing_ep = DummyEntryPoint(
+        failing_ep = testing.DummyEntryPoint[contract.ImplantExtensionType](
             name="broken_ep",
-            plugin_cls=DummyValidPlugin,
+            target=DummyValidPlugin,
             load_error=ImportError("module not found"),
         )
-        working_ep = DummyEntryPoint(name="good_ep", plugin_cls=DummyValidPlugin)
+        working_ep = testing.DummyEntryPoint[contract.ImplantExtensionType](name="good_ep", target=DummyValidPlugin)
 
-        def loader(*, group: str) -> Iterable[DummyEntryPoint]:
+        def loader(*, group: str) -> Iterable[contract.IEntryPoint[contract.ImplantExtensionType]]:
             return [failing_ep, working_ep]
 
         manager = core.ImplantManager()
@@ -675,9 +657,9 @@ class TestImplantManagerEntryPointDiscovery:
     def test_load_from_entry_points__entry_point_registration_error__skips_invalid_entry_point(self) -> None:
         """An entry point producing an invalid candidate class is skipped during validation."""
 
-        bad_ep = DummyEntryPoint(name="bad_ep", plugin_cls=NotAPlugin)  # type: ignore[arg-type]
+        bad_ep = testing.DummyEntryPoint[contract.ImplantExtensionType](name="bad_ep", target=NotAPlugin)  # type: ignore[arg-type]
 
-        def loader(*, group: str) -> Iterable[DummyEntryPoint]:
+        def loader(*, group: str) -> Iterable[contract.IEntryPoint[contract.ImplantExtensionType]]:
             return [bad_ep]
 
         manager = core.ImplantManager()
@@ -690,7 +672,7 @@ class TestImplantManagerEntryPointDiscovery:
 
         observed_groups: list[str] = []
 
-        def loader(*, group: str) -> Iterable[DummyEntryPoint]:
+        def loader(*, group: str) -> Iterable[contract.IEntryPoint[contract.ImplantExtensionType]]:
             observed_groups.append(group)
             return []
 
@@ -846,9 +828,9 @@ class CustomShellPlugin(contract.IImplantExtension[CustomShellConfig]):
             name = "shell_socket"
             description = "Entry point shell override"
 
-        ep = DummyEntryPoint(name="shell_socket_ep", plugin_cls=EntryPointShellPlugin)
+        ep = testing.DummyEntryPoint[contract.ImplantExtensionType](name="shell_socket_ep", target=EntryPointShellPlugin)
 
-        def loader(*, group: str) -> Iterable[DummyEntryPoint]:
+        def loader(*, group: str) -> Iterable[contract.IEntryPoint[contract.ImplantExtensionType]]:
             return [ep]
 
         manager = core.ImplantManager()
@@ -867,9 +849,9 @@ class CustomShellPlugin(contract.IImplantExtension[CustomShellConfig]):
             name = "precedence_agent"
             description = "Entry point implementation"
 
-        entry_point = DummyEntryPoint(name="precedence_agent", plugin_cls=EntryPointPlugin)
+        entry_point = testing.DummyEntryPoint[contract.ImplantExtensionType](name="precedence_agent", target=EntryPointPlugin)
 
-        def loader(*, group: str) -> Iterable[DummyEntryPoint]:
+        def loader(*, group: str) -> Iterable[contract.IEntryPoint[contract.ImplantExtensionType]]:
             return [entry_point]
 
         user_plugins = tmp_path / "user_plugins"
@@ -925,9 +907,9 @@ class UserPlugin(contract.IImplantExtension[UserConfig]):
             name = "contested_plugin"
             description = "Entry point version"
 
-        ep = DummyEntryPoint(name="contested_ep", plugin_cls=EntryPointPlugin)
+        ep = testing.DummyEntryPoint[contract.ImplantExtensionType](name="contested_ep", target=EntryPointPlugin)
 
-        def loader(*, group: str) -> Iterable[DummyEntryPoint]:
+        def loader(*, group: str) -> Iterable[contract.IEntryPoint[contract.ImplantExtensionType]]:
             return [ep]
 
         custom_dir = tmp_path / "contested_plugin"

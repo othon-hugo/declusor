@@ -11,6 +11,7 @@ The **core** package provides Declusor's infrastructure services: the M x N appl
 | ----------------- | -------------------------------------------------------------------------------------------- |
 | `application`       | M x N lifecycle coordinator composing `ImplantManager`, `TransportManager`, and sessions     |
 | `compatibility`     | Unified M x N capability evaluator (`evaluate_session_compatibility`, `ensure_session_compatibility`) |
+| `extension`         | Generic `ExtensionRegistry` and 4-tier `ExtensionManager` discovery bases                    |
 | `implant`         | `ImplantRegistry` and 4-tier `ImplantManager` discovery engine with contract validation      |
 | `implant_support` | Reusable `AssetProcessor`, `BaseOperationRenderer`, and launcher validation helpers          |
 | `launcher`        | `LauncherRenderer` delivering staged/stageless scripts to terminal, clipboard, or file       |
