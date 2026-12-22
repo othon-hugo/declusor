@@ -28,6 +28,15 @@ class SessionConfig:
     transport: "TransportConfig[ParsedArguments]"
     """Validated configuration for the selected wire transport."""
 
+    def __post_init__(self) -> None:
+        """Enforce non-null composition dependencies."""
+
+        if self.implant is None:
+            raise TypeError("SessionConfig: 'implant' cannot be None.")
+
+        if self.transport is None:
+            raise TypeError("SessionConfig: 'transport' cannot be None.")
+
 
 @dataclass(frozen=True)
 class SessionMetadata:
@@ -77,6 +86,9 @@ class SessionContext:
             implant_processor: Implant processor for resolving client assets and payloads.
             input_source: Optional input source for operator command and raw input.
             metadata: Optional immutable metadata describing session composition and endpoints.
+
+        Raises:
+            TypeError: If ``connection``, ``view``, or ``implant_processor`` is ``None``.
         """
 
         if connection is None:

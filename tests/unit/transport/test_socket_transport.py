@@ -11,34 +11,6 @@ def make_transport(sock: testing.DummySocket) -> transport.SocketTransport:
     return transport.SocketTransport(sock)
 
 
-class FailingPeerSocket(testing.DummySocket):
-    """DummySocket whose getpeername raises OSError."""
-
-    def getpeername(self) -> tuple[str, int]:
-        """Raise OSError to simulate disconnected socket."""
-
-        raise OSError("Transport endpoint is not connected")
-
-
-class StringPeerSocket(testing.DummySocket):
-    """DummySocket whose getpeername returns a string (e.g. Unix socket)."""
-
-    def getpeername(self) -> str:  # type: ignore[override]
-        """Return a string address representation."""
-
-        return "/var/run/declusor.sock"
-
-
-class ErrorCloseSocket(testing.DummySocket):
-    """DummySocket whose close raises OSError."""
-
-    def close(self) -> None:
-        """Close socket and raise OSError to test error suppression."""
-
-        super().close()
-        raise OSError("Close failure")
-
-
 class TestSocketTransportLifecycle:
     """Tests for SocketTransport initialization, properties, and lifecycle management."""
 
@@ -83,7 +55,8 @@ class TestSocketTransportLifecycle:
     def test_socket_transport_peer_address__string_peer__returns_string_representation(self) -> None:
         """Verify peer_address converts non-tuple endpoint representations to string."""
 
-        sock = StringPeerSocket()
+        sock = testing.DummySocket()
+        sock.peer_name = "/var/run/declusor.sock"
         trans = make_transport(sock)
 
         assert trans.peer_address == "/var/run/declusor.sock"
@@ -91,7 +64,8 @@ class TestSocketTransportLifecycle:
     def test_socket_transport_peer_address__os_error__returns_unknown(self) -> None:
         """Verify peer_address catches OSError from getpeername and returns 'unknown'."""
 
-        sock = FailingPeerSocket()
+        sock = testing.DummySocket()
+        sock.getpeername_error = OSError("Transport endpoint is not connected")
         trans = make_transport(sock)
 
         assert trans.peer_address == "unknown"
@@ -123,8 +97,9 @@ class TestSocketTransportLifecycle:
     def test_socket_transport_close__shutdown_or_close_os_error__suppresses_error(self) -> None:
         """Verify close suppresses OSErrors during socket shutdown and close."""
 
-        sock = ErrorCloseSocket()
+        sock = testing.DummySocket()
         sock.shutdown_error = OSError("shutdown error")
+        sock.close_error = OSError("Close failure")
         trans = make_transport(sock)
 
         trans.close()
@@ -198,50 +173,25 @@ class TestSocketTransportRead:
 
         assert isinstance(exc_info.value.__cause__, TimeoutError)
 
-    def test_socket_transport_read__connection_reset_error__closes_transport_and_raises_connection_closed(
+    @pytest.mark.parametrize(
+        "exc_type",
+        [ConnectionResetError, ConnectionAbortedError, BrokenPipeError],
+    )
+    def test_socket_transport_read__disconnect_errors__closes_transport_and_raises_connection_closed(
         self,
+        exc_type: type[OSError],
     ) -> None:
-        """Verify ConnectionResetError closes transport and raises ConnectionClosed."""
+        """Verify disconnect OSErrors close the transport and raise ConnectionClosed."""
 
         sock = testing.DummySocket()
-        sock.recv_error = ConnectionResetError("reset by peer")
+        sock.recv_error = exc_type("disconnected")
         trans = make_transport(sock)
 
         with pytest.raises(config.ConnectionClosed, match="Socket connection closed") as exc_info:
             trans.read(1024)
 
         assert trans.is_closed
-        assert isinstance(exc_info.value.__cause__, ConnectionResetError)
-
-    def test_socket_transport_read__connection_aborted_error__closes_transport_and_raises_connection_closed(
-        self,
-    ) -> None:
-        """Verify ConnectionAbortedError closes transport and raises ConnectionClosed."""
-
-        sock = testing.DummySocket()
-        sock.recv_error = ConnectionAbortedError("aborted")
-        trans = make_transport(sock)
-
-        with pytest.raises(config.ConnectionClosed, match="Socket connection closed") as exc_info:
-            trans.read(1024)
-
-        assert trans.is_closed
-        assert isinstance(exc_info.value.__cause__, ConnectionAbortedError)
-
-    def test_socket_transport_read__broken_pipe_error__closes_transport_and_raises_connection_closed(
-        self,
-    ) -> None:
-        """Verify BrokenPipeError closes transport and raises ConnectionClosed."""
-
-        sock = testing.DummySocket()
-        sock.recv_error = BrokenPipeError("broken pipe")
-        trans = make_transport(sock)
-
-        with pytest.raises(config.ConnectionClosed, match="Socket connection closed") as exc_info:
-            trans.read(1024)
-
-        assert trans.is_closed
-        assert isinstance(exc_info.value.__cause__, BrokenPipeError)
+        assert isinstance(exc_info.value.__cause__, exc_type)
 
     def test_socket_transport_read__os_error__raises_connection_error(self) -> None:
         """Verify general OSError during read is wrapped into ConnectionError."""
@@ -340,50 +290,25 @@ class TestSocketTransportWrite:
 
         assert isinstance(exc_info.value.__cause__, TimeoutError)
 
-    def test_socket_transport_write__connection_reset_error__closes_transport_and_raises_connection_closed(
+    @pytest.mark.parametrize(
+        "exc_type",
+        [ConnectionResetError, ConnectionAbortedError, BrokenPipeError],
+    )
+    def test_socket_transport_write__disconnect_errors__closes_transport_and_raises_connection_closed(
         self,
+        exc_type: type[OSError],
     ) -> None:
-        """Verify ConnectionResetError during write closes transport and raises ConnectionClosed."""
+        """Verify disconnect OSErrors during write close the transport and raise ConnectionClosed."""
 
         sock = testing.DummySocket()
-        sock.sendall_error = ConnectionResetError("write reset")
+        sock.sendall_error = exc_type("write disconnected")
         trans = make_transport(sock)
 
         with pytest.raises(config.ConnectionClosed, match="Socket connection closed") as exc_info:
             trans.write(b"payload")
 
         assert trans.is_closed
-        assert isinstance(exc_info.value.__cause__, ConnectionResetError)
-
-    def test_socket_transport_write__connection_aborted_error__closes_transport_and_raises_connection_closed(
-        self,
-    ) -> None:
-        """Verify ConnectionAbortedError during write closes transport and raises ConnectionClosed."""
-
-        sock = testing.DummySocket()
-        sock.sendall_error = ConnectionAbortedError("write aborted")
-        trans = make_transport(sock)
-
-        with pytest.raises(config.ConnectionClosed, match="Socket connection closed") as exc_info:
-            trans.write(b"payload")
-
-        assert trans.is_closed
-        assert isinstance(exc_info.value.__cause__, ConnectionAbortedError)
-
-    def test_socket_transport_write__broken_pipe_error__closes_transport_and_raises_connection_closed(
-        self,
-    ) -> None:
-        """Verify BrokenPipeError during write closes transport and raises ConnectionClosed."""
-
-        sock = testing.DummySocket()
-        sock.sendall_error = BrokenPipeError("write broken pipe")
-        trans = make_transport(sock)
-
-        with pytest.raises(config.ConnectionClosed, match="Socket connection closed") as exc_info:
-            trans.write(b"payload")
-
-        assert trans.is_closed
-        assert isinstance(exc_info.value.__cause__, BrokenPipeError)
+        assert isinstance(exc_info.value.__cause__, exc_type)
 
     def test_socket_transport_write__os_error__raises_connection_error(self) -> None:
         """Verify general OSError during write is wrapped into ConnectionError."""
@@ -396,3 +321,64 @@ class TestSocketTransportWrite:
             trans.write(b"payload")
 
         assert isinstance(exc_info.value.__cause__, OSError)
+
+
+class TestSocketTransportEdgeCases:
+    """Tests for None socket guard, invalid timeouts, and cached endpoints after disconnect."""
+
+    def test_socket_transport_init__none_socket__raises_value_error(self) -> None:
+        """Reject None socket during SocketTransport initialization."""
+
+        with pytest.raises((TypeError, ValueError)):
+            transport.SocketTransport(None)  # type: ignore[arg-type]
+
+    @pytest.mark.parametrize("bad_timeout", [float("nan"), float("inf"), float("-inf"), -1.0, True])
+    def test_socket_transport_timeout__invalid_value__raises(self, bad_timeout: float) -> None:
+        """Reject NaN, inf, negative, and bool timeout values."""
+
+        sock = testing.DummySocket()
+        trans = make_transport(sock)
+
+        with pytest.raises((TypeError, ValueError)):
+            trans.timeout = bad_timeout
+
+    def test_socket_transport_timeout__closed_or_os_error__handles_safely(self) -> None:
+        """Return None on closed socket timeout read and raise domain errors on closed/OSError updates."""
+
+        sock = testing.DummySocket()
+        trans = make_transport(sock)
+        trans.timeout = 2.0
+        trans.close()
+
+        assert trans.timeout is None
+        with pytest.raises(config.ConnectionClosed):
+            trans.timeout = 1.0
+
+        err_sock = testing.DummySocket()
+        err_sock.gettimeout_error = OSError("bad fd")
+        err_trans = make_transport(err_sock)
+        with pytest.raises(config.ConnectionError, match="Failed to read socket timeout"):
+            _ = err_trans.timeout
+
+        err_sock.settimeout_error = OSError("bad fd")
+        with pytest.raises(config.ConnectionError, match="Failed to set socket timeout"):
+            err_trans.timeout = 3.0
+
+    def test_socket_transport_endpoints__preserved_after_connection_reset(self) -> None:
+        """Cached peer_address and local_address remain readable after ConnectionResetError closes socket."""
+
+        sock = testing.DummySocket(peer_name=("10.0.0.2", 5555), sock_name=("10.0.0.1", 4444))
+        trans = make_transport(sock)
+        assert trans.peer_address == "10.0.0.2:5555"
+        assert trans.local_address == "10.0.0.1:4444"
+
+        sock.recv_error = ConnectionResetError("reset")
+        sock.getpeername_error = OSError("not connected")
+        sock.getsockname_error = OSError("not connected")
+
+        with pytest.raises(config.ConnectionClosed):
+            trans.read(16)
+
+        assert trans.is_closed
+        assert trans.peer_address == "10.0.0.2:5555"
+        assert trans.local_address == "10.0.0.1:4444"

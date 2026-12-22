@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from string import Template
 from types import MappingProxyType
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Final
 
 from declusor import config
 
@@ -17,6 +17,9 @@ if TYPE_CHECKING:
     from .parser import IArgumentParser, ParsedArguments
     from .router import RouteTable
     from .transport import ITransport
+
+_SCRIPT_PLACEHOLDER: Final[str] = "$DECLUSOR_SCRIPT"
+_BRACED_SCRIPT_PLACEHOLDER: Final[str] = "${DECLUSOR_SCRIPT}"
 
 type ImplantExtensionType = type["IImplantExtension[ParsedArguments]"]
 """Concrete implant extension class type."""
@@ -69,6 +72,24 @@ class ImplantConfig[T: ParsedArguments]:
 
     launcher_wrapper: str | None = None
     """Optional shell invocation wrapper template."""
+
+    def __post_init__(self) -> None:
+        """Enforce fail-fast invariants on implant configuration fields."""
+
+        if not isinstance(self.kind, str) or not self.kind.strip():
+            raise ValueError("ImplantConfig.kind must be a non-empty string.")
+
+        if not isinstance(self.host, str) or not self.host.strip():
+            raise ValueError("ImplantConfig.host must be a non-empty string.")
+
+        if isinstance(self.port, bool) or not (config.MIN_PORT <= self.port <= config.MAX_PORT):
+            raise ValueError(f"ImplantConfig.port must be between {config.MIN_PORT} and {config.MAX_PORT}, got {self.port}.")
+
+        if self.timeout is not None and (isinstance(self.timeout, bool) or self.timeout < 0):
+            raise ValueError(f"ImplantConfig.timeout must be non-negative, got {self.timeout}.")
+
+        if self.launcher_output_mode is config.LauncherOutputMode.FILE and self.launcher_output_path is None:
+            raise ValueError("ImplantConfig.launcher_output_path must be set when launcher_output_mode is FILE.")
 
 
 @dataclass(frozen=True)
@@ -323,7 +344,7 @@ class LauncherDelivery:
 
         payload = self.text
 
-        if "'$DECLUSOR_SCRIPT'" in self.wrapper_template or "'${DECLUSOR_SCRIPT}'" in self.wrapper_template:
+        if f"'{_SCRIPT_PLACEHOLDER}'" in self.wrapper_template or f"'{_BRACED_SCRIPT_PLACEHOLDER}'" in self.wrapper_template:
             payload = payload.replace("'", "'\"'\"'")
 
         return Template(self.wrapper_template).safe_substitute(DECLUSOR_SCRIPT=payload)

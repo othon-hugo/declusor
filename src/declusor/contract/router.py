@@ -35,8 +35,14 @@ class RouteRegistration:
     completion_mode: config.RouteCompletionMode = config.RouteCompletionMode.NONE
     """Argument autocompletion policy enforced during terminal input."""
 
+    def __post_init__(self) -> None:
+        """Validate that the registered controller is callable."""
 
-RouteTable = Mapping[str, RouteRegistration]
+        if not callable(self.controller):
+            raise TypeError("RouteRegistration.controller must be callable.")
+
+
+type RouteTable = Mapping[str, RouteRegistration]
 """Mapping of open-ended route names to their registrations."""
 
 

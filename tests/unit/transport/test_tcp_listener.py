@@ -76,13 +76,18 @@ class TestTcpListenerLifecycle:
         finally:
             listener.close()
 
-    def test_tcp_listener_init__privileged_port__raises_connection_error(self) -> None:
-        """Verify attempting to bind a privileged port (<1024) raises ConnectionError."""
+    def test_tcp_listener_init__port_already_in_use__raises_connection_error(self) -> None:
+        """Verify binding an already-occupied port raises ConnectionError without privilege assumptions."""
 
-        with pytest.raises(config.ConnectionError, match="Failed to bind TCP listener on 127.0.0.1:1") as exc_info:
-            transport.TcpListener("127.0.0.1", 1)
+        primary = transport.TcpListener("127.0.0.1", 0)
 
-        assert isinstance(exc_info.value.__cause__, OSError)
+        try:
+            with pytest.raises(config.ConnectionError, match=f"Failed to bind TCP listener on 127.0.0.1:{primary.port}") as exc_info:
+                transport.TcpListener("127.0.0.1", primary.port)
+
+            assert isinstance(exc_info.value.__cause__, OSError)
+        finally:
+            primary.close()
 
     def test_tcp_listener_init__invalid_hostname__raises_connection_error(self) -> None:
         """Verify attempting to bind an unresolvable hostname raises ConnectionError."""

@@ -127,26 +127,40 @@ class ITransport(ABC):
 
         raise NotImplementedError
 
-    def read_exact(self, count: int, /) -> bytes:
-        """Read exactly count bytes from the transport, blocking until complete.
+    def read_exact(
+        self,
+        count: int,
+        /,
+        *,
+        max_bytes: int | None = config.MAX_TLV_FRAME_SIZE,
+    ) -> bytes:
+        """Read exactly ``count`` bytes from the transport, blocking until complete.
 
-        Accumulates chunks defensiveliy via ``read()``.
+        Accumulates chunks defensively via ``read()``.
 
         Args:
-            count: Number of bytes to read. Must be non-negative.
+            count: Number of bytes to read. Must be non-negative and within ``max_bytes``.
+            max_bytes: Optional upper bound guarding against unbounded memory allocation.
 
         Returns:
-            Exactly count bytes.
+            Exactly ``count`` bytes.
 
         Raises:
-            ConnectionClosed: If EOF is reached before count bytes are read.
+            TypeError: If ``count`` is a ``bool`` or not an ``int``.
+            ConnectionClosed: If EOF is reached before ``count`` bytes are read.
             ConnectionTimeoutError: If read times out.
             ConnectionError: On general I/O or transport failure.
-            ValueError: If count < 0.
+            ValueError: If ``count < 0`` or ``count`` exceeds ``max_bytes``.
         """
+
+        if isinstance(count, bool) or not isinstance(count, int):
+            raise TypeError(f"Count must be an integer, got {type(count).__name__}.")
 
         if count < 0:
             raise ValueError(f"Count must be non-negative, got {count}.")
+
+        if max_bytes is not None and count > max_bytes:
+            raise ValueError(f"Count ({count} bytes) exceeds maximum limit ({max_bytes} bytes).")
 
         if count == 0:
             return b""
@@ -210,9 +224,9 @@ class ITransportLayer(ITransport, ABC):
     """Abstract base for transport decorators that wrap an underlying transport.
 
     Provides delegation of lifecycle properties (``is_closed``, ``timeout``,
-    ``peer_address``) and resource management (``close()``) to the underlying
-    transport. Subclasses implement only ``read()`` and ``write()`` to
-    transform the byte stream.
+    ``peer_address``, ``local_address``), ``establish()``, and resource management
+    (``close()``) to the underlying transport. Subclasses implement only ``read()``
+    and ``write()`` to transform the byte stream.
 
     This enables composable transport stacking where each layer intercepts and
     transforms data while delegating connection lifecycle to the base transport::
@@ -228,6 +242,9 @@ class ITransportLayer(ITransport, ABC):
 
         Args:
             transport: The transport to wrap and delegate lifecycle operations to.
+
+        Raises:
+            TypeError: If ``transport`` is ``None``.
         """
 
         if transport is None:
@@ -360,6 +377,21 @@ class TransportConfig[T: ParsedArguments]:
 
     timeout: float | None = None
     """Optional transport I/O timeout in seconds."""
+
+    def __post_init__(self) -> None:
+        """Enforce fail-fast invariants on transport configuration fields."""
+
+        if not isinstance(self.kind, str) or not self.kind.strip():
+            raise ValueError("TransportConfig.kind must be a non-empty string.")
+
+        if not isinstance(self.host, str) or not self.host.strip():
+            raise ValueError("TransportConfig.host must be a non-empty string.")
+
+        if isinstance(self.port, bool) or not (config.MIN_PORT <= self.port <= config.MAX_PORT):
+            raise ValueError(f"TransportConfig.port must be between {config.MIN_PORT} and {config.MAX_PORT}, got {self.port}.")
+
+        if self.timeout is not None and (isinstance(self.timeout, bool) or self.timeout < 0):
+            raise ValueError(f"TransportConfig.timeout must be non-negative, got {self.timeout}.")
 
 
 class ITransportRuntime(ABC):

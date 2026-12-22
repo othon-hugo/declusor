@@ -3,7 +3,7 @@
 import contextlib
 import socket
 
-from declusor import config, contract
+from declusor import config, contract, util
 
 from .socket_transport import SocketTransport
 
@@ -17,30 +17,28 @@ class TcpListener(contract.ITransportListener):
         Args:
             host: Interface IP or hostname to bind.
             port: Port number to bind (0 for OS-assigned ephemeral port).
-            backlog: Connection backlog queue size. Defaults to config.DEFAULT_TCP_BACKLOG.
+            backlog: Connection backlog queue size. Defaults to ``config.DEFAULT_TCP_BACKLOG``.
 
         Raises:
-            ValueError: If port is outside 0-65535 or backlog is not positive.
-            ConnectionError: If binding or listening fails.
+            TypeError: If ``host`` is not a string or ``port`` is not an integer.
+            ValueError: If host is invalid, port is outside ``0..65535``, or backlog is not positive.
+            config.ConnectionError: If binding or listening fails.
         """
 
-        if not isinstance(host, str) or not host.strip():
-            raise ValueError("Host cannot be empty.")
+        validated_host = util.validate_host(host, label="Host")
+        validated_port = util.validate_port(port, label="Port")
 
-        if not config.MIN_PORT <= port <= config.MAX_PORT:
-            raise ValueError(f"Port must be between {config.MIN_PORT} and {config.MAX_PORT}, got {port}.")
-
-        if backlog <= 0:
+        if isinstance(backlog, bool) or backlog <= 0:
             raise ValueError(f"Backlog must be positive, got {backlog}.")
 
-        self._host = str(host)
+        self._host = validated_host
         self._closed = False
 
         try:
-            addresses = socket.getaddrinfo(str(host), int(port), type=socket.SOCK_STREAM, flags=socket.AI_PASSIVE)
+            addresses = socket.getaddrinfo(str(validated_host), int(validated_port), type=socket.SOCK_STREAM, flags=socket.AI_PASSIVE)
         except OSError as err:
             self._closed = True
-            raise config.ConnectionError(f"Failed to bind TCP listener on {host}:{port}: {err}") from err
+            raise config.ConnectionError(f"Failed to bind TCP listener on {validated_host}:{validated_port}: {err}") from err
 
         listener: socket.socket | None = None
         last_error: OSError | None = None
@@ -68,7 +66,7 @@ class TcpListener(contract.ITransportListener):
             self._closed = True
 
             detail = last_error or OSError("no usable address")
-            raise config.ConnectionError(f"Failed to bind TCP listener on {host}:{port}: {detail}") from detail
+            raise config.ConnectionError(f"Failed to bind TCP listener on {validated_host}:{validated_port}: {detail}") from detail
 
         self._socket = listener
         self._bound_port = int(listener.getsockname()[1])
@@ -95,8 +93,7 @@ class TcpListener(contract.ITransportListener):
     def local_endpoint(self) -> str:
         """Return the local listening endpoint description (e.g. '127.0.0.1:9000')."""
 
-        host = f"[{self._host}]" if ":" in self._host and not self._host.startswith("[") else self._host
-        return f"{host}:{self._bound_port}"
+        return util.format_endpoint((self._host, self._bound_port))
 
     def accept(self, timeout: float | None = None) -> SocketTransport:
         """Wait for and return an accepted incoming SocketTransport.
@@ -108,23 +105,27 @@ class TcpListener(contract.ITransportListener):
             An active SocketTransport wrapping the accepted client socket.
 
         Raises:
-            ConnectionTimeoutError: If timeout expires without an incoming connection.
-            ConnectionClosed: If called on a closed listener.
-            ConnectionError: If accept fails due to OS network error.
+            TypeError: If ``timeout`` is a ``bool`` or non-numeric.
+            ValueError: If ``timeout`` is negative, NaN, or infinite.
+            config.ConnectionTimeoutError: If timeout expires without an incoming connection.
+            config.ConnectionClosed: If called on a closed listener.
+            config.ConnectionError: If accept fails due to OS network error.
         """
+
+        validated_timeout = util.validate_timeout(timeout, allow_zero=True, label="Timeout") if timeout is not None else None
 
         if self._closed:
             raise config.ConnectionClosed("Cannot accept on closed listener.")
 
         try:
-            self._socket.settimeout(timeout)
+            self._socket.settimeout(validated_timeout)
             client_sock, _ = self._socket.accept()
 
             return SocketTransport(client_sock)
         except TimeoutError as err:
             raise config.ConnectionTimeoutError(
-                f"Timed out after {timeout}s waiting for incoming connection.",
-                timeout=timeout,
+                f"Timed out after {validated_timeout}s waiting for incoming connection.",
+                timeout=validated_timeout,
                 operation="accept",
             ) from err
         except OSError as err:

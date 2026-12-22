@@ -94,6 +94,15 @@ class CompatibilityReport:
     compatible_implants: tuple[str, ...] = ()
     """Sorted names of discovered implants compatible with the selected transport."""
 
+    def __post_init__(self) -> None:
+        """Enforce non-empty implant and transport identifiers."""
+
+        if not isinstance(self.implant_name, str) or not self.implant_name.strip():
+            raise ValueError("CompatibilityReport.implant_name must be a non-empty string.")
+
+        if not isinstance(self.transport_name, str) or not self.transport_name.strip():
+            raise ValueError("CompatibilityReport.transport_name must be a non-empty string.")
+
     @property
     def is_compatible(self) -> bool:
         """Whether the evaluated implant and transport combination is compatible."""
