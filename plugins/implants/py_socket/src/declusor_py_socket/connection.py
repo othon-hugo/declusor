@@ -288,14 +288,38 @@ class PySocketConnection(contract.IConnection):
                 if self._active_commands == 0:
                     self._command_ready.clear()
 
+        has_received_frame = False
+
         while True:
             try:
-                header = self._transport.read_exact(util.TLV_HEADER_SIZE)
+                first_chunk = self._transport.read(util.TLV_HEADER_SIZE)
             except config.ConnectionTimeoutError:
+                if has_received_frame:
+                    self.close()
+                else:
+                    with self._lock:
+                        self._active_commands += 1
+                        self._command_ready.set()
                 raise
             except (config.ConnectionClosed, config.ConnectionError) as error:
                 self.close()
                 raise config.ConnectionClosed(f"Connection interrupted during read: {error}") from error
+
+            if not first_chunk:
+                self.close()
+                raise config.ConnectionClosed("Connection interrupted during read: EOF before TLV header.")
+
+            if len(first_chunk) < util.TLV_HEADER_SIZE:
+                try:
+                    header = first_chunk + self._transport.read_exact(util.TLV_HEADER_SIZE - len(first_chunk))
+                except config.ConnectionTimeoutError:
+                    self.close()
+                    raise
+                except (config.ConnectionClosed, config.ConnectionError) as error:
+                    self.close()
+                    raise config.ConnectionClosed(f"Connection interrupted during read: {error}") from error
+            else:
+                header = first_chunk
 
             try:
                 channel, length = util.unpack_tlv_header(header, max_size=self._max_tlv_frame_size)
@@ -308,6 +332,7 @@ class PySocketConnection(contract.IConnection):
                     try:
                         self._transport.read_exact(length)
                     except config.ConnectionTimeoutError:
+                        self.close()
                         raise
                     except (config.ConnectionClosed, config.ConnectionError) as error:
                         self.close()
@@ -315,12 +340,15 @@ class PySocketConnection(contract.IConnection):
 
                 return
 
+            has_received_frame = True
+
             if length == 0:
                 continue
 
             try:
                 payload = self._transport.read_exact(length)
             except config.ConnectionTimeoutError:
+                self.close()
                 raise
             except (config.ConnectionClosed, config.ConnectionError) as error:
                 self.close()

@@ -74,6 +74,20 @@ class TestPySocketStdHelpersStorage:
         assert result_path == str(target)
         assert target.read_bytes() == content
 
+    def test_store_file__missing_parent_dir__returns_empty_and_reports_stderr(
+        self,
+        tmp_path: Path,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        """Verify store_file returns empty string and emits stderr diagnostic on OSError."""
+
+        target = tmp_path / "nonexistent_dir" / "out.bin"
+
+        result_path = std_helpers.store_file(b"data", str(target))
+
+        assert result_path == ""
+        assert "[py_socket error]" in capsys.readouterr().err
+
     def test_store_file__without_target_path__generates_temp_file(self) -> None:
         """Verify store_file generates an ephemeral path when target_path is omitted."""
 

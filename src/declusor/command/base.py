@@ -1,7 +1,7 @@
 """Base command implementations for streaming output, rendered commands, and file transfer operations."""
 
 import contextlib
-from collections.abc import Iterator
+from collections.abc import Generator
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal
 
@@ -142,7 +142,7 @@ class BaseFileCommand[T: "ExecuteFileDTO | UploadFileDTO"](BaseStreamCommand):
 
 
 @contextlib.contextmanager
-def suspend_timeout(connection: contract.IConnection, /) -> Iterator[None]:
+def suspend_timeout(connection: contract.IConnection, /) -> Generator[None]:
     """Temporarily disable connection timeout and restore it if the connection remains open.
 
     Teardown suppresses ``ConnectionClosed`` and ``ConnectionError`` so restoring

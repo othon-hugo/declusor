@@ -35,3 +35,18 @@ class TestXorTransportExtension:
 
         assert "'" not in connector
         testing.assert_python_connector_roundtrip(XorTransportExtension, options=options)
+
+    def test_wrap_transport__timeout_propagation__applies_only_when_configured(self) -> None:
+        """wrap_transport applies TransportConfig.timeout when set and preserves existing timeout when None."""
+
+        cfg_with_timeout = XorTransportExtension.build_config("127.0.0.1", 4444, XorTransportExtension.extract_options({}), timeout=4.5)
+        base_with = testing.DummyTransport()
+        base_with.timeout = 1.0
+        XorTransportExtension.build_runtime(cfg_with_timeout).wrap_transport(base_with)
+        assert base_with.timeout == 4.5
+
+        cfg_without_timeout = XorTransportExtension.build_config("127.0.0.1", 4444, XorTransportExtension.extract_options({}), timeout=None)
+        base_without = testing.DummyTransport()
+        base_without.timeout = 2.0
+        XorTransportExtension.build_runtime(cfg_without_timeout).wrap_transport(base_without)
+        assert base_without.timeout == 2.0

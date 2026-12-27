@@ -1,5 +1,6 @@
 """Physical transport abstractions, stream decorators, and network listener interfaces."""
 
+import math
 from abc import ABC, abstractmethod
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -390,8 +391,10 @@ class TransportConfig[T: ParsedArguments]:
         if isinstance(self.port, bool) or not (config.MIN_PORT <= self.port <= config.MAX_PORT):
             raise ValueError(f"TransportConfig.port must be between {config.MIN_PORT} and {config.MAX_PORT}, got {self.port}.")
 
-        if self.timeout is not None and (isinstance(self.timeout, bool) or self.timeout < 0):
-            raise ValueError(f"TransportConfig.timeout must be non-negative, got {self.timeout}.")
+        if self.timeout is not None and (
+            isinstance(self.timeout, bool) or not isinstance(self.timeout, (int, float)) or not math.isfinite(self.timeout) or self.timeout < 0
+        ):
+            raise ValueError(f"TransportConfig.timeout must be finite and non-negative, got {self.timeout}.")
 
 
 class ITransportRuntime(ABC):

@@ -2,6 +2,7 @@
 
 import argparse
 import dataclasses
+import warnings
 from collections.abc import Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, Final
@@ -118,6 +119,9 @@ class DeclusorParser(util.Parser):
 
         def __new__(cls, value: int | str) -> "DeclusorParser.Port":
             """Validate TCP port range invariant between 0 and 65535."""
+
+            if isinstance(value, bool):
+                raise TypeError("port must be an integer, got bool.")
 
             return super().__new__(cls, util.validate_port(int(value), label="port"))
 
@@ -602,22 +606,34 @@ class DeclusorParser(util.Parser):
     def _load_cli_implant_directory(self, manager: "ImplantManager", implant_dir: Path | None, /) -> None:
         """Load external implants from CLI directory if specified."""
 
-        if implant_dir is not None:
-            manager.load_from_directory(
-                implant_dir,
-                source_label="cli-implant-dir",
-                allow_override=True,
-            )
+        if implant_dir is None:
+            return
+
+        if not implant_dir.is_dir():
+            warnings.warn(f"Custom implants directory does not exist: {implant_dir}", config.DeclusorWarning, stacklevel=2)
+            return
+
+        manager.load_from_directory(
+            implant_dir,
+            source_label="cli-implant-dir",
+            allow_override=True,
+        )
 
     def _load_cli_transport_directory(self, manager: "TransportManager", transport_dir: Path | None, /) -> None:
         """Load external transports from CLI directory if specified."""
 
-        if transport_dir is not None:
-            manager.load_from_directory(
-                transport_dir,
-                source_label="cli-transport-dir",
-                allow_override=True,
-            )
+        if transport_dir is None:
+            return
+
+        if not transport_dir.is_dir():
+            warnings.warn(f"Custom transports directory does not exist: {transport_dir}", config.DeclusorWarning, stacklevel=2)
+            return
+
+        manager.load_from_directory(
+            transport_dir,
+            source_label="cli-transport-dir",
+            allow_override=True,
+        )
 
     def _resolve_implant(
         self,

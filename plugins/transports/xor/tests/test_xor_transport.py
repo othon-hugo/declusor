@@ -97,6 +97,16 @@ class TestXorTransportEgress:
 
         assert raw.written_bytes == b"\xff\xf0\x0f\x00"
 
+    def test_xor_transport_write__closed_transport_with_empty_bytes__raises_connection_closed(self) -> None:
+        """Verify write(b'') on a closed XOR transport fails fast with ConnectionClosed."""
+
+        raw = testing.DummyTransport()
+        raw.close()
+        xor_trans = XorTransport(raw, b"key")
+
+        with pytest.raises(config.ConnectionClosed, match="Cannot write to closed transport"):
+            xor_trans.write(b"")
+
     def test_xor_transport_write__underlying_error__propagates_exception(self) -> None:
         """Verify exceptions raised by underlying transport write propagate outwards."""
 
@@ -165,6 +175,21 @@ class TestXorTransportIngress:
         result = xor_trans.read()
 
         assert len(result) == 10
+
+    def test_xor_transport_read__invalid_max_bytes__raises_type_or_value_error(self) -> None:
+        """Verify boolean/non-integer max_bytes raise TypeError and non-positive values raise ValueError."""
+
+        raw = testing.DummyTransport(incoming_data=b"abc")
+        xor_trans = XorTransport(raw, b"key")
+
+        with pytest.raises(TypeError, match="must be an integer"):
+            xor_trans.read(True)
+
+        with pytest.raises(TypeError, match="must be an integer"):
+            xor_trans.read("4")  # type: ignore[arg-type]
+
+        with pytest.raises(ValueError, match="must be positive"):
+            xor_trans.read(0)
 
     def test_xor_transport_read__underlying_error__propagates_exception(self) -> None:
         """Verify exceptions raised by underlying transport read propagate outwards."""

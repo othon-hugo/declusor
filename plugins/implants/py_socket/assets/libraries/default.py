@@ -152,12 +152,13 @@ def store_file(data: bytes, target_path: str = "") -> str:
         content_hash = hash_value(data)
         target_path = os.path.join(_resolve_writable_dir(), content_hash)
 
-    with suppress(OSError):
+    try:
         with open(target_path, "wb") as fh:
             fh.write(data)
         return target_path
-
-    return ""
+    except OSError as exc:
+        print("[py_socket error] {}: {}".format(type(exc).__name__, exc), file=sys.stderr)
+        return ""
 
 
 def read_file(target_path: str, max_bytes: int = 67108864) -> None:
@@ -428,9 +429,11 @@ def execute_binary(filepath: str, *args: str, cleanup: bool = False) -> None:
 def execute_system_command(command: str, output_buffer: Optional[IO[bytes]] = None) -> None:
     """Execute a shell command and stream output to a buffer or active transport channel."""
 
-    with suppress(OSError):
+    try:
         proc = subprocess.Popen(command, shell=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
         _stream_process_output(proc, output_buffer=output_buffer)
+    except OSError as exc:
+        print("[py_socket error] {}: {}".format(type(exc).__name__, exc), file=sys.stderr)
 
 
 # --- Presentation & Output Formatting ---

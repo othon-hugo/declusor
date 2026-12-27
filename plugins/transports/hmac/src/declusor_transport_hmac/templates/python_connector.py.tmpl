@@ -63,7 +63,7 @@ class _HmacChannel:
             if hd is None:
                 return None
             mg, ct, ln = self._FH.unpack(hd)
-            if mg != self._FM or ct != self._rc or ln > _HMAC_MAX:
+            if mg != self._FM or ct != self._rc or ln == 0 or ln > _HMAC_MAX:
                 raise ValueError("Invalid HMAC frame")
             pl = _re(self._s, ln)
             tg = _re(self._s, self._TS)

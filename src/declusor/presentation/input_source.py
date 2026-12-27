@@ -279,6 +279,8 @@ class TerminalInputSource(contract.IInputSource):
 
         try:
             self._history_file.parent.mkdir(parents=True, exist_ok=True)
+            if not self._history_file.exists():
+                os.close(os.open(self._history_file, os.O_CREAT | os.O_WRONLY, _HISTORY_FILE_MODE))
             self._readline.write_history_file(str(self._history_file))
             os.chmod(self._history_file, _HISTORY_FILE_MODE)
         except OSError as error:

@@ -233,7 +233,7 @@ class TestExtractFilenameAndResolveDestination:
     def test_resolve_destination_path__invalid_fallback_name__raises_value_error(self, tmp_path: Path) -> None:
         """resolve_destination_path raises ValueError when fallback_name is empty or traversal dot."""
 
-        for bad in ("", ".", ".."):
+        for bad in ("", ".", "..", "../evil.txt", "sub/file", r"sub\file", "a\x00b", "a\nb"):
             with pytest.raises(ValueError, match="Cannot derive a valid local filename"):
                 storage.resolve_destination_path(None, fallback_name=bad, base_dir=tmp_path)
 

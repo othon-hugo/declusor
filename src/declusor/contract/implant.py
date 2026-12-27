@@ -1,5 +1,6 @@
 """Autonomous implant extension contracts, manifests, and filesystem models."""
 
+import math
 from abc import ABC, abstractmethod
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -85,8 +86,10 @@ class ImplantConfig[T: ParsedArguments]:
         if isinstance(self.port, bool) or not (config.MIN_PORT <= self.port <= config.MAX_PORT):
             raise ValueError(f"ImplantConfig.port must be between {config.MIN_PORT} and {config.MAX_PORT}, got {self.port}.")
 
-        if self.timeout is not None and (isinstance(self.timeout, bool) or self.timeout < 0):
-            raise ValueError(f"ImplantConfig.timeout must be non-negative, got {self.timeout}.")
+        if self.timeout is not None and (
+            isinstance(self.timeout, bool) or not isinstance(self.timeout, (int, float)) or not math.isfinite(self.timeout) or self.timeout < 0
+        ):
+            raise ValueError(f"ImplantConfig.timeout must be finite and non-negative, got {self.timeout}.")
 
         if self.launcher_output_mode is config.LauncherOutputMode.FILE and self.launcher_output_path is None:
             raise ValueError("ImplantConfig.launcher_output_path must be set when launcher_output_mode is FILE.")

@@ -52,7 +52,7 @@ class ConnectorTemplateStore:
         self._package_name = package_name
         self._templates_dir = templates_dir.resolve()
         self._transport_name = transport_name
-        self._runtime_to_filename = _discover_connector_templates(self._templates_dir)
+        self._runtime_to_filename = _discover_connector_templates(self._templates_dir, package_name=self._package_name)
         self._template_cache: dict[str, str] = {}
 
         if not self._runtime_to_filename:
@@ -125,29 +125,34 @@ class ConnectorTemplateStore:
         return content
 
 
-def _discover_connector_templates(templates_dir: Path, /) -> dict[str, str]:
-    """Map runtime identifiers to template filenames discovered in ``templates_dir``."""
+def _discover_connector_templates(templates_dir: Path, /, *, package_name: str = "") -> dict[str, str]:
+    """Map runtime identifiers to template filenames discovered on disk or via ``importlib.resources``."""
 
     mapping: dict[str, str] = {}
 
-    if not templates_dir.is_dir():
+    if templates_dir.is_dir():
+        entries: list[str] = [entry.name for entry in sorted(templates_dir.iterdir()) if entry.is_file()]
+    elif package_name:
+        try:
+            resource_dir = importlib.resources.files(package_name).joinpath("templates")
+            entries = sorted(entry.name for entry in resource_dir.iterdir() if entry.is_file())
+        except (ModuleNotFoundError, FileNotFoundError, OSError):
+            return mapping
+    else:
         return mapping
 
-    for entry in sorted(templates_dir.iterdir()):
-        if not entry.is_file() or not entry.name.endswith(_TEMPLATE_SUFFIX):
+    for name in entries:
+        if not name.endswith(_TEMPLATE_SUFFIX) or _CONNECTOR_MARKER not in name:
             continue
 
-        if _CONNECTOR_MARKER not in entry.name:
-            continue
-
-        runtime_name = entry.name.split(_CONNECTOR_MARKER, 1)[0].strip()
+        runtime_name = name.split(_CONNECTOR_MARKER, 1)[0].strip()
 
         if not runtime_name:
             continue
 
         if runtime_name in mapping:
-            raise ValueError(f"Duplicate connector template for target runtime {runtime_name!r}: {mapping[runtime_name]!r} and {entry.name!r}.")
+            raise ValueError(f"Duplicate connector template for target runtime {runtime_name!r}: {mapping[runtime_name]!r} and {name!r}.")
 
-        mapping[runtime_name] = entry.name
+        mapping[runtime_name] = name
 
     return mapping

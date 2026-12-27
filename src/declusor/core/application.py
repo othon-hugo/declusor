@@ -160,10 +160,12 @@ class Application:
 
         with active_listener as listener:
             self._deliver_launcher(implant_runtime, implant_config)
+            session_timeout = transport_config.timeout if transport_config.timeout is not None else implant_config.timeout
             self._accept_and_run_session(
                 listener,
                 transport_runtime,
                 implant_runtime,
+                timeout=session_timeout,
                 session_metadata=contract.SessionMetadata(
                     implant_name=implant_config.kind,
                     transport_name=transport_config.kind,
@@ -222,6 +224,7 @@ class Application:
         implant_runtime: contract.IImplantRuntime,
         /,
         *,
+        timeout: float | None = None,
         session_metadata: contract.SessionMetadata | None = None,
     ) -> None:
         """Accept one incoming transport, apply the configured transport runtime, and run the session."""
@@ -231,6 +234,9 @@ class Application:
 
         try:
             listener.close()
+
+            if timeout is not None:
+                incoming_transport.timeout = timeout
 
             implant_runtime.bootstrap_stage1(incoming_transport)
 

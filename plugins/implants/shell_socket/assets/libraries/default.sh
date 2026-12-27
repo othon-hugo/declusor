@@ -182,11 +182,28 @@ extract_archive() {
             tar -xzf - -C "$dest" 2>/dev/null || { decompress_gzip | tar -xf - -C "$dest" 2>/dev/null; }
         elif have python3; then
             python3 -c '
-import inspect, io, sys, tarfile
-tar = tarfile.open(fileobj=io.BytesIO(sys.stdin.buffer.read()), mode="r:gz")
-kw = {"filter": "data"} if "filter" in inspect.signature(tar.extractall).parameters else {}
-tar.extractall(sys.argv[1], **kw)
-tar.close()
+import inspect, io, os, sys, tarfile
+dest = sys.argv[1]
+with tarfile.open(fileobj=io.BytesIO(sys.stdin.buffer.read()), mode="r:gz") as tar:
+    if "filter" in inspect.signature(tar.extractall).parameters:
+        tar.extractall(dest, filter="data")
+    else:
+        root = os.path.realpath(dest)
+        prefix = root + os.sep
+        safe = []
+        for m in tar.getmembers():
+            if m.isdev() or m.isfifo():
+                raise ValueError("Unsafe member")
+            tp = os.path.realpath(os.path.join(root, m.name))
+            if tp != root and not tp.startswith(prefix):
+                raise ValueError("Escaping member")
+            if m.issym() or m.islnk():
+                lb = os.path.dirname(tp) if m.issym() else root
+                lt = os.path.realpath(os.path.join(lb, m.linkname))
+                if lt != root and not lt.startswith(prefix):
+                    raise ValueError("Escaping link")
+            safe.append(m)
+        tar.extractall(root, members=safe)
 ' "$dest" 2>/dev/null
         else
             return 1
@@ -197,11 +214,28 @@ tar.close()
             tar -xzf "$src" -C "$dest" 2>/dev/null || { decompress_gzip < "$src" | tar -xf - -C "$dest" 2>/dev/null; }
         elif have python3; then
             python3 -c '
-import inspect, sys, tarfile
-tar = tarfile.open(sys.argv[1], "r:gz")
-kw = {"filter": "data"} if "filter" in inspect.signature(tar.extractall).parameters else {}
-tar.extractall(sys.argv[2], **kw)
-tar.close()
+import inspect, os, sys, tarfile
+dest = sys.argv[2]
+with tarfile.open(sys.argv[1], "r:gz") as tar:
+    if "filter" in inspect.signature(tar.extractall).parameters:
+        tar.extractall(dest, filter="data")
+    else:
+        root = os.path.realpath(dest)
+        prefix = root + os.sep
+        safe = []
+        for m in tar.getmembers():
+            if m.isdev() or m.isfifo():
+                raise ValueError("Unsafe member")
+            tp = os.path.realpath(os.path.join(root, m.name))
+            if tp != root and not tp.startswith(prefix):
+                raise ValueError("Escaping member")
+            if m.issym() or m.islnk():
+                lb = os.path.dirname(tp) if m.issym() else root
+                lt = os.path.realpath(os.path.join(lb, m.linkname))
+                if lt != root and not lt.startswith(prefix):
+                    raise ValueError("Escaping link")
+            safe.append(m)
+        tar.extractall(root, members=safe)
 ' "$src" "$dest" 2>/dev/null
         else
             return 1

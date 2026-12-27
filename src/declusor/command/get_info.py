@@ -31,14 +31,9 @@ class GetInfo(contract.ICommand):
         *,
         now_provider: Callable[[], datetime] | None = None,
     ) -> None:
-        """Initialize GetInfo with an optional DTO and clock provider.
+        """Initialize GetInfo with an optional validated DTO and clock provider."""
 
-        Args:
-            dto: Optional DTO retained for uniform command factory signatures.
-            now_provider: Optional callable returning the current UTC timestamp.
-        """
-
-        del dto
+        self._dto = dto if dto is not None else GetInfoDTO()
         self._now_provider: Callable[[], datetime] = now_provider if now_provider is not None else lambda: datetime.now(UTC)
 
     def send_request(self, session: contract.SessionContext, /) -> None:
@@ -67,14 +62,13 @@ def _collect_session_rows(session: contract.SessionContext, /, *, now: datetime)
 
     meta = session.metadata
     started_at = meta.started_at
-    comparable_now = now if (now.tzinfo is None) == (started_at.tzinfo is None) else now.replace(tzinfo=started_at.tzinfo)
-    uptime = util.format_duration((comparable_now - started_at).total_seconds())
+    uptime = util.format_duration((now - started_at).total_seconds())
     launcher_kind = meta.launcher_kind.value if meta.launcher_kind is not None else _UNKNOWN_VALUE
     input_display = _INTERACTIVE_VALUE if session.input is not None else _NONE_VALUE
 
     return (
-        ("Implant", session.implant_name or _UNKNOWN_VALUE),
-        ("Transport", session.transport_name or _UNKNOWN_VALUE),
+        ("Implant", meta.implant_name or _UNKNOWN_VALUE),
+        ("Transport", meta.transport_name or _UNKNOWN_VALUE),
         ("Target Runtime", meta.target_runtime or _UNKNOWN_VALUE),
         ("Launcher Kind", launcher_kind),
         ("State", session.connection.state.value),

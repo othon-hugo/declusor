@@ -51,6 +51,7 @@ class TcpListener(contract.ITransportListener):
                 candidate.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
                 candidate.bind(address)
                 candidate.listen(backlog)
+                bound_port = int(candidate.getsockname()[1])
 
                 listener = candidate
 
@@ -69,7 +70,7 @@ class TcpListener(contract.ITransportListener):
             raise config.ConnectionError(f"Failed to bind TCP listener on {validated_host}:{validated_port}: {detail}") from detail
 
         self._socket = listener
-        self._bound_port = int(listener.getsockname()[1])
+        self._bound_port = bound_port
 
     @property
     def is_closed(self) -> bool:
@@ -120,8 +121,6 @@ class TcpListener(contract.ITransportListener):
         try:
             self._socket.settimeout(validated_timeout)
             client_sock, _ = self._socket.accept()
-
-            return SocketTransport(client_sock)
         except TimeoutError as err:
             raise config.ConnectionTimeoutError(
                 f"Timed out after {validated_timeout}s waiting for incoming connection.",
@@ -132,6 +131,13 @@ class TcpListener(contract.ITransportListener):
             if self._closed:
                 raise config.ConnectionClosed("Listener was closed.") from err
             raise config.ConnectionError(f"Failed to accept connection: {err}") from err
+
+        try:
+            return SocketTransport(client_sock)
+        except BaseException:
+            with contextlib.suppress(OSError):
+                client_sock.close()
+            raise
 
     def close(self) -> None:
         """Stop listening and release the bound port idempotently."""

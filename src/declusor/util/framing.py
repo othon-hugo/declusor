@@ -69,6 +69,9 @@ def pack_tlv_frame(
     if not (0 <= channel <= _MAX_CHANNEL_ID):
         raise ValueError(f"TLV channel must be between 0 and {_MAX_CHANNEL_ID}, got {channel}.")
 
+    if not isinstance(payload, bytes):
+        raise TypeError(f"TLV payload must be bytes, got {type(payload).__name__}.")
+
     if max_size <= 0:
         raise ValueError(f"max_size must be positive, got {max_size}.")
 
@@ -132,6 +135,9 @@ def pack_length_prefixed(
     Raises:
         ValueError: If ``max_size`` is non-positive or ``payload`` exceeds ``max_size``.
     """
+
+    if not isinstance(payload, bytes):
+        raise TypeError(f"Length-prefixed payload must be bytes, got {type(payload).__name__}.")
 
     if max_size <= 0:
         raise ValueError(f"max_size must be positive, got {max_size}.")

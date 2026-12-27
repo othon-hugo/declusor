@@ -2,8 +2,11 @@
 
 import contextlib
 import dataclasses
+import signal
 import sys
-from collections.abc import Sequence
+import threading
+from collections.abc import Generator, Sequence
+from types import FrameType
 from typing import TextIO
 
 from declusor import app, config, contract, core, presentation
@@ -72,6 +75,7 @@ def run(
     with (
         contextlib.redirect_stdout(stdout) if stdout is not None else contextlib.nullcontext(),
         contextlib.redirect_stderr(error_stream) if stderr is not None else contextlib.nullcontext(),
+        _trap_sigterm(),
     ):
         try:
             return _dispatch_mode(args, deps, error_stream)
@@ -126,20 +130,45 @@ def _run_cli(
     view = deps.view if deps.view is not None else presentation.TerminalView()
     launcher_renderer = deps.launcher_renderer if deps.launcher_renderer is not None else core.LauncherRenderer(view)
     session_runner = deps.session_runner if deps.session_runner is not None else presentation.PromptLoop(config.PROJECT_NAME)
-    input_source = deps.input_source if deps.input_source is not None else presentation.TerminalInputSource()
 
-    terminal_app = app.create_terminal_application(
-        implant_manager=implant_manager,
-        transport_manager=transport_manager,
-        transport_listener=deps.transport_listener,
-        launcher_renderer=launcher_renderer,
-        router=router,
-        view=view,
-        input_source=input_source,
-        session_runner=session_runner,
-    )
+    with contextlib.ExitStack() as stack:
+        input_source = deps.input_source if deps.input_source is not None else stack.enter_context(presentation.TerminalInputSource())
 
-    terminal_app.run(session_config)
+        terminal_app = app.create_terminal_application(
+            implant_manager=implant_manager,
+            transport_manager=transport_manager,
+            transport_listener=deps.transport_listener,
+            launcher_renderer=launcher_renderer,
+            router=router,
+            view=view,
+            input_source=input_source,
+            session_runner=session_runner,
+        )
+
+        terminal_app.run(session_config)
+
+
+@contextlib.contextmanager
+def _trap_sigterm() -> Generator[None]:
+    """Translate SIGTERM into KeyboardInterrupt on the main thread for deterministic teardown."""
+
+    if not hasattr(signal, "SIGTERM") or threading.current_thread() is not threading.main_thread():
+        yield
+        return
+
+    def _handle_sigterm(signum: int, frame: FrameType | None) -> None:
+        """Raise KeyboardInterrupt so active context managers unwind cleanly."""
+
+        del signum, frame
+        raise KeyboardInterrupt
+
+    previous_handler = signal.getsignal(signal.SIGTERM)
+    signal.signal(signal.SIGTERM, _handle_sigterm)
+
+    try:
+        yield
+    finally:
+        signal.signal(signal.SIGTERM, previous_handler)
 
 
 def _map_system_exit(error: SystemExit, error_stream: TextIO, /) -> config.ExitCode:

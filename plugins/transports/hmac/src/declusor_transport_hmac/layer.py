@@ -91,7 +91,10 @@ class HmacTransport(contract.ITransportLayer):
     def read(self, max_bytes: int = config.DEFAULT_BUFFER_SIZE, /) -> bytes:
         """Read and authenticate payload bytes, returning ``b""`` on clean EOF at a frame boundary."""
 
-        if isinstance(max_bytes, bool) or max_bytes <= 0:
+        if isinstance(max_bytes, bool) or not isinstance(max_bytes, int):
+            raise TypeError(f"max_bytes must be an integer, got {type(max_bytes).__name__}.")
+
+        if max_bytes <= 0:
             raise ValueError(f"max_bytes must be positive, got {max_bytes}.")
 
         if self.is_closed:
@@ -103,35 +106,40 @@ class HmacTransport(contract.ITransportLayer):
         if self._pending_payload:
             return self._take_pending(max_bytes)
 
-        while True:
-            header = self._read_frame_header()
+        header = self._read_frame_header()
 
-            if header is None:
-                return b""
+        if header is None:
+            return b""
 
-            magic, counter, length = self._FRAME_HEADER.unpack(header)
+        magic, counter, length = self._FRAME_HEADER.unpack(header)
 
-            if magic != self._FRAME_MAGIC:
-                self._fail_protocol("Invalid HMAC frame magic.")
+        if magic != self._FRAME_MAGIC:
+            self._fail_protocol("Invalid HMAC frame magic.")
 
-            if counter != self._receive_counter:
-                self._fail_protocol(f"Unexpected HMAC frame counter {counter}; expected {self._receive_counter}.")
+        if counter != self._receive_counter:
+            self._fail_protocol(f"Unexpected HMAC frame counter {counter}; expected {self._receive_counter}.")
 
-            if length > config.MAX_TLV_FRAME_SIZE:
-                self._fail_protocol(f"HMAC frame payload size {length} exceeds maximum {config.MAX_TLV_FRAME_SIZE}.")
+        if length == 0:
+            self._fail_protocol("HMAC frame payload cannot be empty.")
 
+        if length > config.MAX_TLV_FRAME_SIZE:
+            self._fail_protocol(f"HMAC frame payload size {length} exceeds maximum {config.MAX_TLV_FRAME_SIZE}.")
+
+        try:
             payload = self._transport.read_exact(length)
             received_tag = self._transport.read_exact(self._TAG_SIZE)
-            expected_tag = self._tag(self._receive_label, header, payload)
+        except (config.ConnectionTimeoutError, config.ConnectionClosed, config.ConnectionError):
+            self.close()
+            raise
 
-            if not util.constant_time_equals(received_tag, expected_tag):
-                self._fail_protocol("HMAC frame authentication failed.")
+        expected_tag = self._tag(self._receive_label, header, payload)
 
-            self._receive_counter += 1
+        if not util.constant_time_equals(received_tag, expected_tag):
+            self._fail_protocol("HMAC frame authentication failed.")
 
-            if payload:
-                self._pending_payload.extend(payload)
-                return self._take_pending(max_bytes)
+        self._receive_counter += 1
+        self._pending_payload.extend(payload)
+        return self._take_pending(max_bytes)
 
     def write(self, data: bytes, /) -> None:
         """Authenticate and send payload bytes, chunking across frames if larger than ``MAX_TLV_FRAME_SIZE``."""
@@ -185,7 +193,11 @@ class HmacTransport(contract.ITransportLayer):
         if len(first_chunk) == header_size:
             return first_chunk
 
-        remaining = self._transport.read_exact(header_size - len(first_chunk))
+        try:
+            remaining = self._transport.read_exact(header_size - len(first_chunk))
+        except (config.ConnectionTimeoutError, config.ConnectionClosed, config.ConnectionError):
+            self.close()
+            raise
 
         return first_chunk + remaining
 

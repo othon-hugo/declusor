@@ -23,17 +23,17 @@ _BASE64_OUTPUT_BLOCK: Final[int] = 4
 
 
 def quote(s: str) -> str:
-    """Safely quote and escape a string as a single-quoted token.
+    """Safely quote and escape a string as a POSIX single-quoted shell token.
 
     Wraps the string in single quotes with embedded single quotes safely
-    escaped, guaranteeing that the result is always a quoted token safe for
-    both shell argument interpolation and Python string literal evaluation.
+    escaped for POSIX shell argument interpolation. For Python string literals,
+    use ``repr()`` or ``json.dumps()`` instead.
 
     Args:
         s: The string to quote.
 
     Returns:
-        A single-quoted escaped version of the input string.
+        A single-quoted escaped shell token.
     """
 
     return "'" + s.replace("'", "'\"'\"'") + "'"

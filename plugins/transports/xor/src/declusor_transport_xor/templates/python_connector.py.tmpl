@@ -30,7 +30,10 @@ class _XorChannel:
             self._s.sendall(self._x(d, self._w))
             self._w = (self._w + len(d)) % len(self._k)
     def close(self):
-        self._s.close()
+        try:
+            self._s.close()
+        except OSError:
+            pass
 def _connect(sock=None):
     s = sock if sock is not None else socket.create_connection(({host}, {port}))
     return _XorChannel(s, bytes.fromhex("{key_hex}"))

@@ -613,3 +613,55 @@ class TestPySocketConnectionIO:
 
         with pytest.raises(config.ConnectionTimeoutError, match="read timeout"):
             list(conn.read())
+
+    def test_read__timeout_before_first_header_byte__restores_active_command_for_retry(
+        self,
+        dummy_file_store: testing.DummyImplantFileStore,
+    ) -> None:
+        """Timeout before any header byte restores active_commands so a retry reads the response."""
+
+        dummy_trans = testing.DummyTransport()
+        conn = py_socket.PySocketConnection(dummy_trans, py_socket.PySocketRenderer(), dummy_file_store)
+        conn._state = contract.ConnectionState.CONNECTED
+        conn.write(b"cmd")
+        dummy_trans.simulate_error_on_next_read(config.ConnectionTimeoutError("header timeout"))
+
+        with pytest.raises(config.ConnectionTimeoutError, match="header timeout"):
+            list(conn.read())
+
+        assert not conn.is_closed
+        assert not conn.is_idle
+
+        out_frame = struct.pack(">BI", config.ChannelType.STDOUT, 2) + b"ok"
+        exit_frame = struct.pack(">BI", config.ChannelType.PROCESS_EXIT, 0)
+        dummy_trans.push_incoming(out_frame + exit_frame)
+        assert list(conn.read()) == [b"ok"]
+        assert conn.is_idle
+
+    def test_read__timeout_mid_frame__closes_connection_fail_closed(
+        self,
+        dummy_file_store: testing.DummyImplantFileStore,
+    ) -> None:
+        """Timeout while reading a frame payload after its header closes the connection."""
+
+        class _TimeoutOnSecondRead(testing.DummyTransport):
+            def __init__(self) -> None:
+                super().__init__()
+                self._calls = 0
+
+            def read(self, max_bytes: int = config.DEFAULT_BUFFER_SIZE, /) -> bytes:
+                self._calls += 1
+                if self._calls == 2:
+                    raise config.ConnectionTimeoutError("payload timeout")
+                return super().read(max_bytes)
+
+        timeout_trans = _TimeoutOnSecondRead()
+        timeout_trans.push_incoming(struct.pack(">BI", config.ChannelType.STDOUT, 8))
+        mid_conn = py_socket.PySocketConnection(timeout_trans, py_socket.PySocketRenderer(), dummy_file_store)
+        mid_conn._state = contract.ConnectionState.CONNECTED
+        mid_conn.write(b"cmd")
+
+        with pytest.raises(config.ConnectionTimeoutError, match="payload timeout"):
+            list(mid_conn.read())
+
+        assert mid_conn.is_closed

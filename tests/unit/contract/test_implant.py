@@ -85,6 +85,27 @@ class TestImplantConfig:
         assert implant_config.launcher_output_path == output_path
         assert implant_config.launcher_wrapper == "python3 -c '$DECLUSOR_SCRIPT'"
 
+    @pytest.mark.parametrize("bad_timeout", [float("nan"), float("inf"), float("-inf"), -1.0, True])
+    def test_implant_config_init__invalid_timeout__raises_value_error(
+        self,
+        tmp_path: Path,
+        bad_timeout: float | bool,
+    ) -> None:
+        """Verify ImplantConfig rejects NaN, infinite, negative, and boolean timeouts."""
+
+        fs = contract.ImplantFilesystem.from_root(tmp_path)
+
+        with pytest.raises(ValueError, match="ImplantConfig.timeout must be finite and non-negative"):
+            contract.ImplantConfig(
+                kind="dummy",
+                host="127.0.0.1",
+                port=9000,
+                options=contract.ParsedArguments(),
+                options_type=contract.ParsedArguments,
+                filesystem=fs,
+                timeout=bad_timeout,
+            )
+
 
 class TestLauncherDelivery:
     """Tests for LauncherDelivery."""

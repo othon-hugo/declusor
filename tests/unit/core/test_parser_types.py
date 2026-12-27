@@ -33,6 +33,8 @@ class TestDeclusorParserHostAndPort:
             core.DeclusorParser.Port(65536)
         with pytest.raises(ValueError):
             core.DeclusorParser.Port("invalid_port")
+        with pytest.raises(TypeError, match="got bool"):
+            core.DeclusorParser.Port(True)
 
 
 class TestDeclusorParserExtensionSelectors:

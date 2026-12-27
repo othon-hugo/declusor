@@ -4,7 +4,7 @@ import struct
 import threading
 
 import pytest
-from declusor import config, testing
+from declusor import config, testing, util
 
 from declusor_transport_hmac import HmacTransport
 
@@ -233,3 +233,76 @@ class TestHmacTransport:
                 HmacTransport(raw, b"key", role="unknown")  # type: ignore[arg-type]
         finally:
             raw.close()
+
+    def test_read__invalid_max_bytes__raises_type_or_value_error(self) -> None:
+        """Reject boolean/non-integer max_bytes with TypeError and non-positive values with ValueError."""
+
+        initiator, responder, _, _ = _establish_pair()
+
+        try:
+            with pytest.raises(TypeError, match="must be an integer"):
+                responder.read(True)
+
+            with pytest.raises(TypeError, match="must be an integer"):
+                responder.read("16")  # type: ignore[arg-type]
+
+            with pytest.raises(ValueError, match="must be positive"):
+                responder.read(0)
+        finally:
+            initiator.close()
+            responder.close()
+
+    def test_read__empty_authenticated_frame__closes_and_raises(self) -> None:
+        """Reject zero-length HMAC frames even when MAC is valid to prevent infinite read loops."""
+
+        initiator, responder, raw_initiator, _ = _establish_pair()
+
+        try:
+            header = responder._FRAME_HEADER.pack(responder._FRAME_MAGIC, 0, 0)
+            tag = util.compute_hmac_sha256(b"test-shared-secret", b"initiator-frame", header, b"")
+            raw_initiator.write(header + tag)
+
+            with pytest.raises(config.ConnectionError, match="cannot be empty"):
+                responder.read(16)
+
+            assert responder.is_closed
+        finally:
+            initiator.close()
+            responder.close()
+
+    def test_read__timeout_at_frame_boundary__keeps_transport_open_for_retry(self) -> None:
+        """Timeout before any header byte leaves the transport open and synchronized."""
+
+        initiator, responder, raw_initiator, raw_responder = _establish_pair()
+
+        try:
+            raw_responder.timeout = 0.05
+            with pytest.raises(config.ConnectionTimeoutError):
+                responder.read(16)
+
+            assert not responder.is_closed
+
+            raw_responder.timeout = 1.0
+            initiator.write(b"after-timeout")
+            assert responder.read(64) == b"after-timeout"
+        finally:
+            initiator.close()
+            responder.close()
+
+    def test_read__timeout_mid_frame__closes_transport_fail_closed(self) -> None:
+        """Timeout after receiving a frame header closes the transport to avoid desynchronization."""
+
+        initiator, responder, raw_initiator, raw_responder = _establish_pair()
+
+        try:
+            header = responder._FRAME_HEADER.pack(responder._FRAME_MAGIC, 0, 8)
+            raw_initiator.write(header + b"part")
+            raw_responder.timeout = 0.05
+
+            with pytest.raises(config.ConnectionTimeoutError):
+                responder.read(16)
+
+            assert responder.is_closed
+        finally:
+            initiator.close()
+            responder.close()

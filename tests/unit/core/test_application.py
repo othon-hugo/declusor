@@ -1,5 +1,6 @@
 """Unit tests for Application orchestration and M x N connection lifecycle in declusor.core.application."""
 
+import dataclasses
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 
@@ -622,6 +623,62 @@ class TestApplicationTransportComposition:
             assert listener_closed_at_bootstrap == [True]
             assert listener_closed_at_runner == [True]
             assert listener.is_closed is True
+        finally:
+            client.close()
+            testing.DummyImplant.reset()
+            testing.DummyTransportExtension.reset()
+
+    def test_application_run__configured_timeout__applied_before_bootstrap_and_establish(self, tmp_path: Path) -> None:
+        """Configured session timeout is applied to incoming_transport before bootstrap_stage1 and establish."""
+
+        listener = testing.MemoryTransportListener()
+        client = listener.create_client()
+        observed_at_bootstrap: list[float | None] = []
+        observed_at_establish: list[float | None] = []
+
+        class _TimeoutCheckingImplantRuntime(testing.DummyImplantRuntime):
+            def bootstrap_stage1(self, transport: contract.ITransport, /) -> None:
+                observed_at_bootstrap.append(transport.timeout)
+                super().bootstrap_stage1(transport)
+
+        class _TimeoutCheckingLayer(testing.DummyTransportLayer):
+            def establish(self) -> None:
+                observed_at_establish.append(self.underlying.timeout)
+                super().establish()
+
+        testing.DummyImplant.reset()
+        testing.DummyTransportExtension.reset()
+        testing.DummyImplant.runtime_instance = _TimeoutCheckingImplantRuntime()
+        testing.DummyTransportExtension.runtime_instance = testing.DummyTransportRuntime(
+            listener_factory=lambda: listener,
+            wrapper=_TimeoutCheckingLayer,
+        )
+
+        try:
+            i_mgr, t_mgr = _make_managers(testing.DummyImplant)
+            view = testing.DummyView()
+            app = core.Application(
+                core.Router(),
+                view,
+                implant_manager=i_mgr,
+                transport_manager=t_mgr,
+                session_runner=testing.DummySessionRunner(),
+                launcher_renderer=core.LauncherRenderer(view),
+                input_source=testing.DummyInputSource(),
+                transport_listener=listener,
+            )
+            base_cfg = testing.create_dummy_session_config(
+                filesystem=contract.ImplantFilesystem.from_root(tmp_path),
+            )
+            session_cfg = contract.SessionConfig(
+                implant=dataclasses.replace(base_cfg.implant, timeout=3.5),
+                transport=dataclasses.replace(base_cfg.transport, timeout=3.5),
+            )
+
+            app.run(session_cfg)
+
+            assert observed_at_bootstrap == [3.5]
+            assert observed_at_establish == [3.5]
         finally:
             client.close()
             testing.DummyImplant.reset()

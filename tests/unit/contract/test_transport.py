@@ -132,3 +132,24 @@ class TestITransportListener:
                 raise RuntimeError("listener failure")
 
         assert listener.is_closed is True
+
+
+class TestTransportConfig:
+    """Test suite for TransportConfig fail-fast validation invariants."""
+
+    @pytest.mark.parametrize("bad_timeout", [float("nan"), float("inf"), float("-inf"), -1.0, True])
+    def test_transport_config_init__invalid_timeout__raises_value_error(
+        self,
+        bad_timeout: float | bool,
+    ) -> None:
+        """Verify TransportConfig rejects NaN, infinite, negative, and boolean timeouts."""
+
+        with pytest.raises(ValueError, match="TransportConfig.timeout must be finite and non-negative"):
+            contract.TransportConfig(
+                kind="tcp",
+                host="127.0.0.1",
+                port=9000,
+                options=contract.ParsedArguments(),
+                options_type=contract.ParsedArguments,
+                timeout=bad_timeout,
+            )

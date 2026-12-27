@@ -22,6 +22,7 @@ __all__ = [
 
 _ATOMIC_TEMP_PREFIX: Final[str] = ".declusor_tmp_"
 _INVALID_FILENAMES: Final[frozenset[str]] = frozenset({"", ".", ".."})
+_ASCII_CONTROL_CHAR_LIMIT: Final[int] = 32
 
 
 def load_file(filepath: str | Path, /, *, max_bytes: int = config.MAX_FILE_READ_BYTES) -> bytes:
@@ -196,8 +197,7 @@ def resolve_destination_path(
     """
 
     if destination_path is None:
-        if fallback_name in _INVALID_FILENAMES:
-            raise ValueError("Cannot derive a valid local filename from source path.")
+        _validate_fallback_filename(fallback_name)
 
         anchor = base_dir if base_dir is not None else Path.cwd()
         candidate = anchor / fallback_name
@@ -214,8 +214,7 @@ def resolve_destination_path(
             raise config.StorageValidationError(f"invalid destination path {cleaned!r}: {error}", path=cleaned) from error
 
         if is_existing_dir:
-            if fallback_name in _INVALID_FILENAMES:
-                raise ValueError("Cannot derive a valid local filename from source path.")
+            _validate_fallback_filename(fallback_name)
 
             candidate = candidate / fallback_name
 
@@ -319,6 +318,19 @@ def save_file(
                 os.unlink(temp_path)
 
     return resolved_path
+
+
+def _validate_fallback_filename(fallback_name: str, /) -> None:
+    """Validate that a derived fallback filename contains no path separators or control characters."""
+
+    if (
+        fallback_name in _INVALID_FILENAMES
+        or "/" in fallback_name
+        or "\\" in fallback_name
+        or "\x00" in fallback_name
+        or any(ord(char) < _ASCII_CONTROL_CHAR_LIMIT for char in fallback_name)
+    ):
+        raise ValueError("Cannot derive a valid local filename from source path.")
 
 
 def _sanitize_storage_path(filepath: str | Path) -> str:

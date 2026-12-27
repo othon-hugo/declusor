@@ -283,6 +283,10 @@ class ShellSocketConnection(contract.IConnection):
             try:
                 chunk = self._transport.read(self._buffer_size)
             except config.ConnectionTimeoutError:
+                with self._lock:
+                    self._nonce_queue.appendleft(nonce)
+                    self._current_nonce = nonce
+                    self._nonce_ready.set()
                 raise
             except config.ConnectionClosed:
                 self.close()

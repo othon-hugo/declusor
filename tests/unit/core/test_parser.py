@@ -220,3 +220,29 @@ class TestDeclusorParserTwoPassParsing:
 
         assert session_cfg.implant.kind == "dropin_imp"
         assert session_cfg.transport.kind == "dropin_tx"
+
+    def test_parse__missing_cli_extension_dirs__emits_declusor_warning(self, tmp_path: Path) -> None:
+        """Passing nonexistent --implant-dir or --transport-dir emits DeclusorWarning."""
+
+        i_mgr, t_mgr = _make_managers()
+        parser = core.DeclusorParser(name="test_app")
+        missing_imp = tmp_path / "missing_implants"
+        missing_tx = tmp_path / "missing_transports"
+
+        with pytest.warns(config.DeclusorWarning, match="does not exist") as record:
+            parser.parse(
+                i_mgr,
+                t_mgr,
+                [
+                    "127.0.0.1",
+                    "9000",
+                    "--implant-dir",
+                    str(missing_imp),
+                    "--transport-dir",
+                    str(missing_tx),
+                ],
+            )
+
+        messages = [str(warning.message) for warning in record]
+        assert any("implants" in message for message in messages)
+        assert any("transports" in message for message in messages)

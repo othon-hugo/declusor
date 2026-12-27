@@ -16,7 +16,10 @@ class _TcpChannel:
         if d:
             self._s.sendall(d)
     def close(self):
-        self._s.close()
+        try:
+            self._s.close()
+        except OSError:
+            pass
 def _connect(sock=None):
     s = sock if sock is not None else socket.create_connection(({host}, {port}))
     return _TcpChannel(s)

@@ -43,6 +43,9 @@ class TcpTransportRuntime(contract.ITransportRuntime):
         if base_transport is None:
             raise TypeError("TcpTransportRuntime.wrap_transport: 'base_transport' cannot be None.")
 
+        if self._config.timeout is not None:
+            base_transport.timeout = self._config.timeout
+
         return base_transport
 
     def render_client_connector(self, target_runtime: contract.TargetRuntimeId, /) -> str:

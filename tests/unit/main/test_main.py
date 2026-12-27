@@ -6,7 +6,7 @@ import sys
 
 import pytest
 
-from declusor import config, core, main, testing
+from declusor import config, contract, core, main, testing
 
 
 def _build_in_memory_dependencies(
@@ -355,3 +355,50 @@ class TestRunAgentOrchestration:
 
         captured = capsys.readouterr()
         assert captured.err == ""
+
+    def test_main__sigterm_handler__restored_after_run_and_cleans_up_on_delivery(self) -> None:
+        """SIGTERM handler is installed during main.run, unwinds resources cleanly, and is restored afterward."""
+
+        import os
+        import signal
+
+        original_handler = signal.getsignal(signal.SIGTERM)
+        observed_handler_in_run: list[object] = []
+
+        class _SigtermRunner(testing.DummySessionRunner):
+            def run(self, session: contract.SessionContext, router: contract.IRouter) -> None:
+                observed_handler_in_run.append(signal.getsignal(signal.SIGTERM))
+                os.kill(os.getpid(), signal.SIGTERM)
+
+        deps, _, _, _, dummy_conn = _build_in_memory_dependencies()
+        sigterm_deps = dataclasses.replace(deps, session_runner=_SigtermRunner())
+
+        exit_code = main.run(["127.0.0.1", "9000"], dependencies=sigterm_deps)
+
+        assert exit_code == config.ExitCode.SUCCESS
+        assert observed_handler_in_run and observed_handler_in_run[0] is not original_handler
+        assert signal.getsignal(signal.SIGTERM) is original_handler
+        assert dummy_conn.closed is True
+
+    def test_main__invoked_from_worker_thread__skips_sigterm_registration_without_error(self) -> None:
+        """Running main.run on a non-main thread skips signal registration safely."""
+
+        import threading
+
+        deps, _, _, _, _ = _build_in_memory_dependencies()
+        results: list[config.ExitCode] = []
+        errors: list[BaseException] = []
+
+        def _worker() -> None:
+            try:
+                results.append(main.run(["127.0.0.1", "9000"], dependencies=deps))
+            except BaseException as exc:
+                errors.append(exc)
+
+        thread = threading.Thread(target=_worker)
+        thread.start()
+        thread.join(timeout=5.0)
+
+        assert not thread.is_alive()
+        assert errors == []
+        assert results == [config.ExitCode.SUCCESS]

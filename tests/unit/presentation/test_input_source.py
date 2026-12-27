@@ -217,6 +217,7 @@ class TestTerminalInputSourceHistory:
         source._save_history()
 
         assert dummy_readline.written_paths == [str(history_file)]
+        assert (history_file.stat().st_mode & 0o777) == 0o600
 
     def test_terminal_input_source_save_history_when_history_file_is_none__does_nothing(self) -> None:
         """_save_history returns cleanly without calling readline when history_file is None."""

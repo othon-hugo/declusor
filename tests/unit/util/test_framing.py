@@ -28,6 +28,9 @@ class TestTlvFraming:
         with pytest.raises(TypeError, match="integer"):
             util.pack_tlv_frame(True, b"x")
 
+        with pytest.raises(TypeError, match="must be bytes"):
+            util.pack_tlv_frame(1, "not-bytes")  # type: ignore[arg-type]
+
         with pytest.raises(ValueError, match="0 and 255"):
             util.pack_tlv_frame(256, b"x")
 
@@ -62,6 +65,9 @@ class TestLengthPrefixAndDelimiter:
         assert len(packed) == util.LENGTH_PREFIX_SIZE + 3
         assert struct.unpack(util.LENGTH_PREFIX_FORMAT, packed[: util.LENGTH_PREFIX_SIZE])[0] == 3
         assert packed[util.LENGTH_PREFIX_SIZE :] == b"abc"
+
+        with pytest.raises(TypeError, match="must be bytes"):
+            util.pack_length_prefixed("not-bytes")  # type: ignore[arg-type]
 
         with pytest.raises(ValueError, match="max_size"):
             util.pack_length_prefixed(b"a", max_size=0)

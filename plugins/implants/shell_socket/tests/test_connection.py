@@ -443,6 +443,39 @@ class TestShellSocketConnectionIO:
         with pytest.raises(config.ConnectionTimeoutError, match="socket timeout"):
             list(conn.read())
 
+    def test_read__timeout_after_partial_output__preserves_nonce_and_buffer_for_retry(
+        self,
+        make_shell_connection: ShellConnectionFactory,
+    ) -> None:
+        """Timeout mid-response restores the active nonce so retrying read() completes without desync."""
+
+        class _TimeoutOnSecondRead(testing.DummyTransport):
+            def __init__(self) -> None:
+                super().__init__()
+                self._reads = 0
+
+            def read(self, max_bytes: int = config.DEFAULT_BUFFER_SIZE, /) -> bytes:
+                self._reads += 1
+                if self._reads == 2:
+                    raise config.ConnectionTimeoutError("partial timeout")
+                return super().read(max_bytes)
+
+        trans = _TimeoutOnSecondRead()
+        conn, _ = make_shell_connection(trans, connected=True)
+        conn.write(b"cmd", nonce="retry_nonce")
+        trans.push_incoming(b"part1_")
+
+        gen = conn.read()
+        with pytest.raises(config.ConnectionTimeoutError, match="partial timeout"):
+            list(gen)
+
+        assert not conn.is_closed
+        assert conn.current_nonce == "retry_nonce"
+
+        trans.push_incoming(b"part2__DECLUSOR_EOF_retry_nonce__\n")
+        assert b"".join(conn.read()) == b"part1_part2"
+        assert conn.current_nonce is None
+
     def test_read__when_client_closes_stream_unexpectedly__raises_connection_closed(
         self,
         make_shell_connection: ShellConnectionFactory,
