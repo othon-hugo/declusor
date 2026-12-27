@@ -9,6 +9,7 @@ from .request import ControllerRequest
 
 _PROMPT_TEMPLATE: Final[str] = "[{name}] "
 _ASCII_CONTROL_CHAR_LIMIT: Final[int] = 32
+_CLOSE_MATCH_CUTOFF: Final[float] = 0.6
 
 
 class PromptLoop(contract.ISessionRunner):
@@ -141,52 +142,47 @@ class PromptLoop(contract.ISessionRunner):
             raise config.PromptError(command_line, "empty route") from error
 
         request: ControllerRequest[Never] = ControllerRequest(argument_text) if argument_text else ControllerRequest()
-
-        try:
-            handler = router.locate(route)
-        except config.RouterError as error:
-            matches = difflib.get_close_matches(route, router.routes, n=1, cutoff=0.6)
-
-            if matches:
-                hint = f"did you mean {matches[0]!r}? Type '{config.CoreRoute.HELP.value}' to list available commands."
-            else:
-                hint = f"type '{config.CoreRoute.HELP.value}' to list available commands."
-
-            raise config.RouterError(error.route, hint) from error
-
-        try:
-            result = handler(session, request)
-        except config.ParserError as error:
-            complement = router.help(route).complement
-
-            if complement:
-                raise config.ParserError(f"{error}\n{complement}") from error
-
-            raise
-
-        try:
-            handler = router.locate(route)
-        except config.RouterError as error:
-            matches = difflib.get_close_matches(route, router.routes, n=1, cutoff=0.6)
-
-            if matches:
-                hint = f"did you mean {matches[0]!r}? Type '{config.CoreRoute.HELP.value}' to list available commands."
-            else:
-                hint = f"type '{config.CoreRoute.HELP.value}' to list available commands."
-
-            raise config.RouterError(error.route, hint) from error
-
-        try:
-            result = handler(session, request)
-        except config.ParserError as error:
-            complement = router.help(route).complement
-
-            if complement:
-                raise config.ParserError(f"{error}\n{complement}") from error
-
-            raise
+        handler = self._locate_handler(router, route)
+        result = self._invoke_handler(handler, session, request, router=router, route=route)
 
         if result.message is not None:
             session.view.write_message(result.message)
 
         return result.action
+
+    @staticmethod
+    def _locate_handler(router: contract.IRouter, route: str) -> contract.Controller:
+        """Resolve a route handler or raise RouterError with a suggestion hint."""
+
+        try:
+            return router.locate(route)
+        except config.RouterError as error:
+            matches = difflib.get_close_matches(route, router.routes, n=1, cutoff=_CLOSE_MATCH_CUTOFF)
+
+            if matches:
+                hint = f"did you mean {matches[0]!r}? Type '{config.CoreRoute.HELP.value}' to list available commands."
+            else:
+                hint = f"type '{config.CoreRoute.HELP.value}' to list available commands."
+
+            raise config.RouterError(error.route, hint) from error
+
+    @staticmethod
+    def _invoke_handler(
+        handler: contract.Controller,
+        session: contract.SessionContext,
+        request: ControllerRequest[Never],
+        *,
+        router: contract.IRouter,
+        route: str,
+    ) -> contract.ControllerResult:
+        """Invoke a route handler and enrich ParserError with route usage help."""
+
+        try:
+            return handler(session, request)
+        except config.ParserError as error:
+            complement = router.help(route).complement
+
+            if complement:
+                raise config.ParserError(f"{error}\n{complement}") from error
+
+            raise

@@ -138,11 +138,11 @@ class TestTerminalInputSourceHistory:
         """enable_history records the target history file path on the input source."""
 
         history_file = tmp_path / ".test_history"
-        source = presentation.TerminalInputSource()
 
-        source.enable_history(history_file)
+        with presentation.TerminalInputSource() as source:
+            source.enable_history(history_file)
 
-        assert source._history_file == history_file
+            assert source._history_file == history_file
 
     def test_terminal_input_source_enable_history_when_file_exists__reads_history_via_readline(
         self,
@@ -154,10 +154,11 @@ class TestTerminalInputSourceHistory:
         history_file.write_text("cmd1\ncmd2\n")
 
         dummy_readline = testing.DummyReadlineAdapter()
-        source = presentation.TerminalInputSource(readline_adapter=dummy_readline)
-        source.enable_history(history_file)
 
-        assert dummy_readline.read_paths == [str(history_file)]
+        with presentation.TerminalInputSource(readline_adapter=dummy_readline) as source:
+            source.enable_history(history_file)
+
+            assert dummy_readline.read_paths == [str(history_file)]
 
     def test_terminal_input_source_enable_history_when_file_does_not_exist__does_not_call_read(
         self,
@@ -168,10 +169,10 @@ class TestTerminalInputSourceHistory:
         history_file = tmp_path / "nonexistent_history"
         dummy_readline = testing.DummyReadlineAdapter()
 
-        source = presentation.TerminalInputSource(readline_adapter=dummy_readline)
-        source.enable_history(history_file)
+        with presentation.TerminalInputSource(readline_adapter=dummy_readline) as source:
+            source.enable_history(history_file)
 
-        assert dummy_readline.read_paths == []
+            assert dummy_readline.read_paths == []
 
     def test_terminal_input_source_enable_history_suppresses_permission_error(
         self,
@@ -184,10 +185,10 @@ class TestTerminalInputSourceHistory:
 
         dummy_readline = testing.DummyReadlineAdapter(read_error=PermissionError("Access denied"))
 
-        source = presentation.TerminalInputSource(readline_adapter=dummy_readline)
-        source.enable_history(history_file)
+        with presentation.TerminalInputSource(readline_adapter=dummy_readline) as source:
+            source.enable_history(history_file)
 
-        assert source._history_file == history_file
+            assert source._history_file == history_file
 
     def test_terminal_input_source_enable_history_when_readline_is_none__returns_gracefully(
         self,
@@ -197,11 +198,11 @@ class TestTerminalInputSourceHistory:
 
         dummy_readline = testing.DummyReadlineAdapter(is_available=False)
         history_file = tmp_path / ".test_history"
-        source = presentation.TerminalInputSource(readline_adapter=dummy_readline)
 
-        source.enable_history(history_file)
+        with presentation.TerminalInputSource(readline_adapter=dummy_readline) as source:
+            source.enable_history(history_file)
 
-        assert source._history_file is None
+            assert source._history_file is None
 
     def test_terminal_input_source_save_history__writes_history_file_via_readline(
         self,
@@ -212,12 +213,12 @@ class TestTerminalInputSourceHistory:
         history_file = tmp_path / ".saved_history"
         dummy_readline = testing.DummyReadlineAdapter()
 
-        source = presentation.TerminalInputSource(readline_adapter=dummy_readline)
-        source.enable_history(history_file)
-        source._save_history()
+        with presentation.TerminalInputSource(readline_adapter=dummy_readline) as source:
+            source.enable_history(history_file)
+            source._save_history()
 
-        assert dummy_readline.written_paths == [str(history_file)]
-        assert (history_file.stat().st_mode & 0o777) == 0o600
+            assert dummy_readline.written_paths == [str(history_file)]
+            assert (history_file.stat().st_mode & 0o777) == 0o600
 
     def test_terminal_input_source_save_history_when_history_file_is_none__does_nothing(self) -> None:
         """_save_history returns cleanly without calling readline when history_file is None."""
@@ -239,10 +240,14 @@ class TestTerminalInputSourceHistory:
         dummy_readline = testing.DummyReadlineAdapter(write_error=PermissionError("Disk write protected"))
 
         source = presentation.TerminalInputSource(readline_adapter=dummy_readline)
-        source.enable_history(history_file)
-        source._save_history()
+        try:
+            source.enable_history(history_file)
+            source._save_history()
 
-        assert source._history_file == history_file
+            assert source._history_file == history_file
+        finally:
+            dummy_readline.write_error = None
+            source.close()
 
     def test_terminal_input_source_save_history_when_readline_is_none__returns_gracefully(
         self,
@@ -251,10 +256,11 @@ class TestTerminalInputSourceHistory:
         """_save_history returns cleanly when readline is None."""
 
         dummy_readline = testing.DummyReadlineAdapter(is_available=False)
-        source = presentation.TerminalInputSource(readline_adapter=dummy_readline)
-        source.enable_history(tmp_path / "history")
 
-        source._save_history()
+        with presentation.TerminalInputSource(readline_adapter=dummy_readline) as source:
+            source.enable_history(tmp_path / "history")
+
+            source._save_history()
 
     def test_terminal_input_source_enable_history_positional_only__raises_type_error(
         self,
@@ -277,10 +283,14 @@ class TestTerminalInputSourceHistory:
         dummy_readline = testing.DummyReadlineAdapter(write_error=OSError(30, "Read-only file system"))
 
         source = presentation.TerminalInputSource(readline_adapter=dummy_readline)
-        source.enable_history(history_file)
-        source._save_history()
+        try:
+            source.enable_history(history_file)
+            source._save_history()
 
-        assert source._history_file == history_file
+            assert source._history_file == history_file
+        finally:
+            dummy_readline.write_error = None
+            source.close()
 
 
 class TestTerminalInputSourceConfiguration:
