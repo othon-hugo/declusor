@@ -16,7 +16,6 @@ from .implant import (
 from .implant_support import (
     AssetProcessor,
     BaseOperationRenderer,
-    decode_staged_payload,
     validate_implant_launchers,
 )
 from .launcher import (
@@ -61,7 +60,6 @@ __all__ = [
     "TransportManager",
     "TransportRegistry",
     "create_help_route",
-    "decode_staged_payload",
     "ensure_session_compatibility",
     "evaluate_session_compatibility",
     "find_compatible_implants",

@@ -1,19 +1,15 @@
 """Transport extension registry and multi-tier dynamic discovery manager."""
 
-import inspect
-from collections.abc import Iterable, Sequence
+from collections.abc import Sequence
 from pathlib import Path
-from typing import Protocol, cast
+from typing import TYPE_CHECKING, cast
 
 from declusor import config, contract
 
 from .extension import ExtensionManager, ExtensionRegistry
 
-
-class _TransportEntryPointsLoader(Protocol):
-    """Protocol for Python entry point discovery callables returning transport extensions."""
-
-    def __call__(self, *, group: str) -> Iterable[contract.IEntryPoint[contract.TransportExtensionType]]: ...
+if TYPE_CHECKING:
+    from .extension import _EntryPointsLoader
 
 
 class TransportRegistry(ExtensionRegistry[contract.TransportExtensionType]):
@@ -71,6 +67,21 @@ class TransportManager(ExtensionManager[contract.TransportExtensionType], Transp
     _default_dir = config.TRANSPORTS_DIR
     _user_dir = config.USER_TRANSPORTS_DIR
 
+    def _build_validation_error(
+        self,
+        message: str,
+        *,
+        extension_name: str | None = None,
+        candidate: type | None = None,
+    ) -> config.TransportValidationError:
+        """Build a ``TransportValidationError`` carrying transport metadata context."""
+
+        return config.TransportValidationError(
+            message,
+            transport_name=extension_name,
+            candidate=candidate,
+        )
+
     def validate(self, candidate: type, /) -> None:
         """Delegate to ``validate_transport`` for contract validation."""
 
@@ -86,46 +97,7 @@ class TransportManager(ExtensionManager[contract.TransportExtensionType], Transp
             config.TransportValidationError: If any transport contract invariant is violated.
         """
 
-        if not inspect.isclass(candidate):
-            raise config.TransportValidationError(f"Transport candidate {candidate!r} must be a class.")
-
-        if not issubclass(candidate, contract.ITransportExtension):
-            raise config.TransportValidationError(
-                f"Transport class {candidate.__name__!r} must implement 'ITransportExtension'.",
-                candidate=candidate,
-            )
-
-        name = candidate.name
-
-        if not isinstance(name, str) or not name.strip():
-            raise config.TransportValidationError(
-                f"Transport class {candidate.__name__!r} must define a non-empty string 'name'.",
-                candidate=candidate,
-            )
-
-        if not hasattr(candidate, "options_type") or candidate.options_type is None:
-            raise config.TransportValidationError(
-                f"Transport class {candidate.__name__!r} must define 'options_type'.",
-                transport_name=name,
-                candidate=candidate,
-            )
-
-        if inspect.isabstract(candidate):
-            abstract_methods = ", ".join(sorted(candidate.__abstractmethods__))
-            raise config.TransportValidationError(
-                f"Transport class {candidate.__name__!r} has unimplemented abstract methods: {abstract_methods}",
-                transport_name=name,
-                candidate=candidate,
-            )
-
-        try:
-            candidate.capabilities()
-        except (TypeError, ValueError) as error:
-            raise config.TransportValidationError(
-                f"Transport class {candidate.__name__!r} declared invalid capabilities: {error}",
-                transport_name=name,
-                candidate=candidate,
-            ) from error
+        self._validate_extension_contract(candidate)
 
     def register[T: contract.ParsedArguments](
         self,
@@ -154,28 +126,13 @@ class TransportManager(ExtensionManager[contract.TransportExtensionType], Transp
             allow_override=allow_override,
         )
 
-    def load_from_entry_points(
-        self,
-        *,
-        group: str | None = None,
-        allow_override: bool = True,
-        entry_points_loader: _TransportEntryPointsLoader | None = None,
-    ) -> list[str]:
-        """Discover and load transports registered via Python Entry Points."""
-
-        return super().load_from_entry_points(
-            group=group,
-            allow_override=allow_override,
-            entry_points_loader=entry_points_loader,
-        )
-
     def discover(
         self,
         search_dirs: Sequence[Path] | None = None,
         /,
         *,
         enable_entry_points: bool = True,
-        entry_points_loader: _TransportEntryPointsLoader | None = None,
+        entry_points_loader: "_EntryPointsLoader[contract.TransportExtensionType] | None" = None,
         user_transports_dir: Path | None = None,
     ) -> "TransportManager":
         """Run the multi-tier transport discovery engine and return ``self``."""

@@ -1,4 +1,4 @@
-"""Unit tests for shared plugin support bases in declusor.core.plugin_support."""
+"""Unit tests for shared implant support bases in declusor.core.implant_support."""
 
 from pathlib import Path
 
@@ -56,7 +56,7 @@ class _SampleOperationRenderer(core.BaseOperationRenderer):
 
 
 class TestPluginSupportHelpers:
-    """Tests for validate_implant_launchers and decode_staged_payload."""
+    """Tests for validate_implant_launchers."""
 
     def test_validate_implant_launchers__existing_client_and_stager__passes(self, tmp_path: Path) -> None:
         """Validation succeeds when required client and stager files exist."""
@@ -81,12 +81,6 @@ class TestPluginSupportHelpers:
 
         with pytest.raises(config.ParserError, match="Stager launcher file does not exist"):
             core.validate_implant_launchers(cfg, client_filename="client.py", stager_filename="stager.py")
-
-    def test_decode_staged_payload__hex_bytes__returns_raw_bytes(self) -> None:
-        """Hex-encoded stageless launcher bytes decode back to raw Stage-1 script bytes."""
-
-        raw = b"print('stage1')\n"
-        assert core.decode_staged_payload(raw.hex().encode("ascii")) == raw
 
 
 class TestAssetProcessor:

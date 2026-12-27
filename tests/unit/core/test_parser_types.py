@@ -105,11 +105,11 @@ class TestDeclusorParserOperationalOptions:
             core.DeclusorParser.LauncherKind("invalid")
 
     def test_launcher_output__modes_and_file_destination__parses_correctly(self) -> None:
-        """LauncherOutput accepts terminal, silent, clipboard/clip, and file:<path>."""
+        """LauncherOutput accepts terminal, silent, clipboard, and file:<path>."""
 
         assert core.DeclusorParser.parse_launcher_output("terminal") == (config.LauncherOutputMode.TERMINAL, None)
         assert core.DeclusorParser.parse_launcher_output("silent") == (config.LauncherOutputMode.SILENT, None)
-        assert core.DeclusorParser.parse_launcher_output("clip") == (config.LauncherOutputMode.CLIPBOARD, None)
+        assert core.DeclusorParser.parse_launcher_output("clipboard") == (config.LauncherOutputMode.CLIPBOARD, None)
         assert core.DeclusorParser.parse_launcher_output("file:/tmp/out.sh") == (
             config.LauncherOutputMode.FILE,
             Path("/tmp/out.sh"),

@@ -30,12 +30,6 @@ def validate_implant_launchers(
             raise config.ParserError(f"Stager launcher file does not exist: {stager_file}")
 
 
-def decode_staged_payload(stageless_hex_bytes: bytes, /) -> bytes:
-    """Decode hex-encoded stageless launcher bytes into raw Stage-1 script bytes."""
-
-    return util.decode_hex_bytes(stageless_hex_bytes)
-
-
 class AssetProcessor(contract.IImplantProcessor):
     """Reusable filesystem processor resolving implant launchers, standard libraries, and modules."""
 

@@ -1,20 +1,16 @@
 """Client implant registry and multi-tier dynamic discovery manager."""
 
-import inspect
-from collections.abc import Iterable, Sequence
+from collections.abc import Sequence
 from pathlib import Path
-from typing import Protocol, cast
+from typing import TYPE_CHECKING, cast
 
 from declusor import config, contract
 
 from .extension import ExtensionManager, ExtensionRegistry
 from .routes import normalize_and_validate_routes
 
-
-class _ImplantEntryPointsLoader(Protocol):
-    """Protocol for Python entry point discovery callables returning implant extensions."""
-
-    def __call__(self, *, group: str) -> Iterable[contract.IEntryPoint[contract.ImplantExtensionType]]: ...
+if TYPE_CHECKING:
+    from .extension import _EntryPointsLoader
 
 
 class ImplantRegistry(ExtensionRegistry[contract.ImplantExtensionType]):
@@ -72,6 +68,21 @@ class ImplantManager(ExtensionManager[contract.ImplantExtensionType], ImplantReg
     _default_dir = config.IMPLANTS_DIR
     _user_dir = config.USER_IMPLANTS_DIR
 
+    def _build_validation_error(
+        self,
+        message: str,
+        *,
+        extension_name: str | None = None,
+        candidate: type | None = None,
+    ) -> config.ImplantValidationError:
+        """Build an ``ImplantValidationError`` carrying implant metadata context."""
+
+        return config.ImplantValidationError(
+            message,
+            implant_name=extension_name,
+            candidate=candidate,
+        )
+
     def validate(self, candidate: type, /) -> None:
         """Delegate to ``validate_implant`` for contract validation."""
 
@@ -87,48 +98,8 @@ class ImplantManager(ExtensionManager[contract.ImplantExtensionType], ImplantReg
             config.ImplantValidationError: If any implant contract invariant is violated.
         """
 
-        if not inspect.isclass(candidate):
-            raise config.ImplantValidationError(f"Implant candidate {candidate!r} must be a class.")
-
-        if not issubclass(candidate, contract.IImplantExtension):
-            raise config.ImplantValidationError(
-                f"Implant class {candidate.__name__!r} must implement 'IImplantExtension'.",
-                candidate=candidate,
-            )
-
-        name = candidate.name
-
-        if not isinstance(name, str) or not name.strip():
-            raise config.ImplantValidationError(
-                f"Implant class {candidate.__name__!r} must define a non-empty string 'name'.",
-                candidate=candidate,
-            )
-
-        if not hasattr(candidate, "options_type") or candidate.options_type is None:
-            raise config.ImplantValidationError(
-                f"Implant class {candidate.__name__!r} must define 'options_type'.",
-                implant_name=name,
-                candidate=candidate,
-            )
-
-        if inspect.isabstract(candidate):
-            abstract_methods = ", ".join(sorted(candidate.__abstractmethods__))
-            raise config.ImplantValidationError(
-                f"Implant class {candidate.__name__!r} has unimplemented abstract methods: {abstract_methods}",
-                implant_name=name,
-                candidate=candidate,
-            )
-
-        try:
-            candidate.capabilities()
-        except (TypeError, ValueError) as error:
-            raise config.ImplantValidationError(
-                f"Implant class {candidate.__name__!r} declared invalid capabilities: {error}",
-                implant_name=name,
-                candidate=candidate,
-            ) from error
-
-        normalize_and_validate_routes(candidate.routes, owner_label=f"Implant class {candidate.__name__!r}")
+        implant_cls = self._validate_extension_contract(candidate)
+        normalize_and_validate_routes(implant_cls.routes, owner_label=f"Implant class {implant_cls.__name__!r}")
 
     def register[T: contract.ParsedArguments](
         self,
@@ -157,28 +128,13 @@ class ImplantManager(ExtensionManager[contract.ImplantExtensionType], ImplantReg
             allow_override=allow_override,
         )
 
-    def load_from_entry_points(
-        self,
-        *,
-        group: str | None = None,
-        allow_override: bool = True,
-        entry_points_loader: _ImplantEntryPointsLoader | None = None,
-    ) -> list[str]:
-        """Discover and load client implants registered via Python Entry Points."""
-
-        return super().load_from_entry_points(
-            group=group,
-            allow_override=allow_override,
-            entry_points_loader=entry_points_loader,
-        )
-
     def discover(
         self,
         search_dirs: Sequence[Path] | None = None,
         /,
         *,
         enable_entry_points: bool = True,
-        entry_points_loader: _ImplantEntryPointsLoader | None = None,
+        entry_points_loader: "_EntryPointsLoader[contract.ImplantExtensionType] | None" = None,
         user_implants_dir: Path | None = None,
     ) -> "ImplantManager":
         """Run the multi-tier implant discovery engine and return ``self``."""

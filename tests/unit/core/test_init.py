@@ -26,7 +26,6 @@ class TestCoreExports:
             "TransportManager",
             "TransportRegistry",
             "create_help_route",
-            "decode_staged_payload",
             "ensure_session_compatibility",
             "evaluate_session_compatibility",
             "find_compatible_implants",

@@ -1,6 +1,7 @@
 """Generic extension registry and multi-tier dynamic discovery manager bases."""
 
 import importlib.metadata
+import inspect
 import warnings
 from collections.abc import Iterable, Sequence
 from pathlib import Path
@@ -15,10 +16,15 @@ class _EntryPointsLoader[E: type](Protocol):
     def __call__(self, *, group: str) -> Iterable[contract.IEntryPoint[E]]: ...
 
 
-class _NamedExtension(Protocol):
-    """Minimal protocol satisfied by extension classes registered in ``ExtensionRegistry``."""
+class _ValidatableExtension(Protocol):
+    """Structural shape shared by validated implant and transport extension classes."""
 
     name: str
+    options_type: object
+    __abstractmethods__: frozenset[str]
+
+    @classmethod
+    def capabilities(cls) -> object: ...
 
 
 class ExtensionRegistry[E: type]:
@@ -110,6 +116,70 @@ class ExtensionManager[E: type](ExtensionRegistry[E]):
         """Validate that ``candidate`` conforms strictly to this manager's extension contract."""
 
         raise NotImplementedError
+
+    def _build_validation_error(
+        self,
+        message: str,
+        *,
+        extension_name: str | None = None,
+        candidate: type | None = None,
+    ) -> config.DeclusorException:
+        """Build the domain-specific validation exception for this manager."""
+
+        del extension_name, candidate
+        return self._validation_error(message)
+
+    def _validate_extension_contract(self, candidate: type, /) -> E:
+        """Validate common extension class invariants shared by implants and transports."""
+
+        if not inspect.isclass(candidate):
+            raise self._build_validation_error(f"{self._label} candidate {candidate!r} must be a class.")
+
+        if not issubclass(candidate, self._base_contract):
+            raise self._build_validation_error(
+                f"{self._label} class {candidate.__name__!r} must implement {self._base_contract.__name__!r}.",
+                candidate=candidate,
+            )
+
+        typed_ext = cast(type[_ValidatableExtension], candidate)
+        name = getattr(candidate, "name", "")
+
+        if not isinstance(name, str) or not name.strip():
+            raise self._build_validation_error(
+                f"{self._label} class {candidate.__name__!r} must define a non-empty string 'name'.",
+                candidate=candidate,
+            )
+
+        try:
+            options_type = typed_ext.options_type
+        except AttributeError:
+            options_type = None
+
+        if options_type is None:
+            raise self._build_validation_error(
+                f"{self._label} class {candidate.__name__!r} must define 'options_type'.",
+                extension_name=name,
+                candidate=candidate,
+            )
+
+        if inspect.isabstract(candidate):
+            abstract_methods = ", ".join(sorted(typed_ext.__abstractmethods__))
+            raise self._build_validation_error(
+                f"{self._label} class {candidate.__name__!r} has unimplemented abstract methods: {abstract_methods}",
+                extension_name=name,
+                candidate=candidate,
+            )
+
+        try:
+            typed_ext.capabilities()
+        except (TypeError, ValueError) as error:
+            raise self._build_validation_error(
+                f"{self._label} class {candidate.__name__!r} declared invalid capabilities: {error}",
+                extension_name=name,
+                candidate=candidate,
+            ) from error
+
+        return cast(E, candidate)
 
     def register(
         self,

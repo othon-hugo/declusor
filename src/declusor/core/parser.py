@@ -16,6 +16,9 @@ if TYPE_CHECKING:
     from .transport import TransportManager
 
 
+_FILE_OUTPUT_PREFIX: Final[str] = "file:"
+
+
 def _parse_launcher_output(value: str) -> tuple[config.LauncherOutputMode, Path | None]:
     """Normalize a launcher output value into its mode and optional path."""
 
@@ -31,11 +34,11 @@ def _parse_launcher_output(value: str) -> tuple[config.LauncherOutputMode, Path 
     if lower == config.LauncherOutputMode.SILENT.value:
         return config.LauncherOutputMode.SILENT, None
 
-    if lower in (config.LauncherOutputMode.CLIPBOARD.value, "clip"):
+    if lower == config.LauncherOutputMode.CLIPBOARD.value:
         return config.LauncherOutputMode.CLIPBOARD, None
 
-    if lower.startswith("file:"):
-        path = normalized[5:].strip()
+    if lower.startswith(_FILE_OUTPUT_PREFIX):
+        path = normalized[len(_FILE_OUTPUT_PREFIX) :].strip()
 
         if not path:
             raise ValueError("output path cannot be empty in 'file:<path>' launcher output mode")
@@ -215,8 +218,27 @@ class DeclusorParser(util.Parser):
 
             return super().__new__(cls, util.validate_timeout(parsed, allow_zero=False, label="timeout"))
 
-    class AssetsDir(Path):
+    class _DirectoryPathArg(Path):
+        """Base Path argument rejecting empty or whitespace-only directory strings."""
+
+        _empty_message: str = "directory cannot be empty"
+        """Validation message emitted when an empty directory path is provided."""
+
+        def __new__(cls, *args: str | Path) -> "DeclusorParser._DirectoryPathArg":
+            """Validate non-empty directory path arguments."""
+
+            if not args or (len(args) == 1 and not str(args[0]).strip()):
+                raise ValueError(cls._empty_message)
+
+            cleaned = tuple(str(arg).strip() if isinstance(arg, str) else arg for arg in args)
+
+            return super().__new__(cls, *cleaned)
+
+    class AssetsDir(_DirectoryPathArg):
         """Root directory containing application assets."""
+
+        _empty_message = "assets directory cannot be empty"
+        """Validation message emitted when an empty assets directory is provided."""
 
         arg_name: Final = "assets_dir"
         """CLI argument destination attribute name."""
@@ -227,18 +249,11 @@ class DeclusorParser(util.Parser):
         arg_flags: Final = ("--assets-dir",)
         """CLI flag options."""
 
-        def __new__(cls, *args: str | Path) -> "DeclusorParser.AssetsDir":
-            """Validate non-empty assets directory path."""
-
-            if not args or (len(args) == 1 and not str(args[0]).strip()):
-                raise ValueError("assets directory cannot be empty")
-
-            cleaned = tuple(str(arg).strip() if isinstance(arg, str) else arg for arg in args)
-
-            return super().__new__(cls, *cleaned)
-
-    class ImplantDir(Path):
+    class ImplantDir(_DirectoryPathArg):
         """Additional directory from which implants are discovered."""
+
+        _empty_message = "implant directory cannot be empty"
+        """Validation message emitted when an empty implant directory is provided."""
 
         arg_name: Final = "implant_dir"
         """CLI argument destination attribute name."""
@@ -249,18 +264,11 @@ class DeclusorParser(util.Parser):
         arg_flags: Final = ("--implant-dir",)
         """CLI flag options."""
 
-        def __new__(cls, *args: str | Path) -> "DeclusorParser.ImplantDir":
-            """Validate non-empty implant directory path."""
-
-            if not args or (len(args) == 1 and not str(args[0]).strip()):
-                raise ValueError("implant directory cannot be empty")
-
-            cleaned = tuple(str(arg).strip() if isinstance(arg, str) else arg for arg in args)
-
-            return super().__new__(cls, *cleaned)
-
-    class TransportDir(Path):
+    class TransportDir(_DirectoryPathArg):
         """Additional directory from which transports are discovered."""
+
+        _empty_message = "transport directory cannot be empty"
+        """Validation message emitted when an empty transport directory is provided."""
 
         arg_name: Final = "transport_dir"
         """CLI argument destination attribute name."""
@@ -270,16 +278,6 @@ class DeclusorParser(util.Parser):
 
         arg_flags: Final = ("--transport-dir",)
         """CLI flag options."""
-
-        def __new__(cls, *args: str | Path) -> "DeclusorParser.TransportDir":
-            """Validate non-empty transport directory path."""
-
-            if not args or (len(args) == 1 and not str(args[0]).strip()):
-                raise ValueError("transport directory cannot be empty")
-
-            cleaned = tuple(str(arg).strip() if isinstance(arg, str) else arg for arg in args)
-
-            return super().__new__(cls, *cleaned)
 
     class LauncherKind(str):
         """Launcher delivery kind argument definition."""
@@ -319,8 +317,8 @@ class DeclusorParser(util.Parser):
                 """Accept enum values and case-insensitive file destinations."""
 
                 match value:
-                    case str() if value.lower().startswith("file:"):
-                        return bool(value[5:].strip())
+                    case str() if value.lower().startswith(_FILE_OUTPUT_PREFIX):
+                        return bool(value[len(_FILE_OUTPUT_PREFIX) :].strip())
 
                 return super().__contains__(value)
 
@@ -412,14 +410,10 @@ class DeclusorParser(util.Parser):
             epilog=f"Examples: {name} 0.0.0.0 4444  |  {name} 0.0.0.0 4444 -i py_socket -t hmac --transport-key secret",
         )
 
-        self._is_configured = False
         self._configure_common_arguments()
 
     def _configure_common_arguments(self) -> None:
         """Configure standard positional and optional command-line flags."""
-
-        if self._is_configured:
-            return
 
         self.add_argument(
             self.Host.arg_name,
@@ -507,8 +501,6 @@ class DeclusorParser(util.Parser):
             default=None,
         )
 
-        self._is_configured = True
-
     def _build_preliminary_parser(self) -> util.Parser:
         """Build a help-free probe parser to discover extension directories and selections first."""
 
@@ -550,11 +542,37 @@ class DeclusorParser(util.Parser):
             namespace=DeclusorNamespace(),
         )
 
-        self._load_cli_implant_directory(implant_manager, preliminary_args.implant_dir)
-        self._load_cli_transport_directory(transport_manager, preliminary_args.transport_dir)
+        self._load_cli_extension_directory(
+            implant_manager,
+            preliminary_args.implant_dir,
+            plural_label="implants",
+            source_label="cli-implant-dir",
+        )
+        self._load_cli_extension_directory(
+            transport_manager,
+            preliminary_args.transport_dir,
+            plural_label="transports",
+            source_label="cli-transport-dir",
+        )
 
-        implant_cls = self._resolve_implant(implant_manager, preliminary_args.implant, allow_missing=is_help_request)
-        transport_cls = self._resolve_transport(transport_manager, preliminary_args.transport, allow_missing=is_help_request)
+        implant_cls = self._resolve_extension(
+            implant_manager,
+            preliminary_args.implant,
+            flag_label="-i/--implant",
+            preferred_default=config.DEFAULT_DECLUSOR_IMPLANT.value,
+            missing_message="No client implant available.",
+            not_found_error=config.ImplantNotFoundError,
+            allow_missing=is_help_request,
+        )
+        transport_cls = self._resolve_extension(
+            transport_manager,
+            preliminary_args.transport,
+            flag_label="-t/--transport",
+            preferred_default=config.DEFAULT_DECLUSOR_TRANSPORT.value,
+            missing_message="No wire transport available.",
+            not_found_error=config.TransportNotFoundError,
+            allow_missing=is_help_request,
+        )
 
         active_parser = DeclusorParser(name=self.prog, description=self.description or "")
         _annotate_discovered_choices(active_parser, implant_manager, transport_manager)
@@ -610,119 +628,74 @@ class DeclusorParser(util.Parser):
         except argparse.ArgumentError as error:
             raise config.ParserError(f"Conflicting extension CLI option: {error}") from error
 
-    def _load_cli_implant_directory(self, manager: "ImplantManager", implant_dir: Path | None, /) -> None:
-        """Load external implants from CLI directory if specified."""
+    @staticmethod
+    def _load_cli_extension_directory(
+        manager: "ImplantManager | TransportManager",
+        extension_dir: Path | None,
+        /,
+        *,
+        plural_label: str,
+        source_label: str,
+    ) -> None:
+        """Load external extensions from a CLI-provided directory if specified."""
 
-        if implant_dir is None:
+        if extension_dir is None:
             return
 
-        if not implant_dir.is_dir():
-            warnings.warn(f"Custom implants directory does not exist: {implant_dir}", config.DeclusorWarning, stacklevel=2)
+        if not extension_dir.is_dir():
+            warnings.warn(f"Custom {plural_label} directory does not exist: {extension_dir}", config.DeclusorWarning, stacklevel=2)
             return
 
         manager.load_from_directory(
-            implant_dir,
-            source_label="cli-implant-dir",
+            extension_dir,
+            source_label=source_label,
             allow_override=True,
         )
 
-    def _load_cli_transport_directory(self, manager: "TransportManager", transport_dir: Path | None, /) -> None:
-        """Load external transports from CLI directory if specified."""
-
-        if transport_dir is None:
-            return
-
-        if not transport_dir.is_dir():
-            warnings.warn(f"Custom transports directory does not exist: {transport_dir}", config.DeclusorWarning, stacklevel=2)
-            return
-
-        manager.load_from_directory(
-            transport_dir,
-            source_label="cli-transport-dir",
-            allow_override=True,
-        )
-
-    def _resolve_implant(
-        self,
-        manager: "ImplantManager",
-        requested_implant: object,
+    @classmethod
+    def _resolve_extension[E: type](
+        cls,
+        manager: "ImplantManager | TransportManager",
+        requested_name: object,
         /,
         *,
+        flag_label: str,
+        preferred_default: str,
+        missing_message: str,
+        not_found_error: type[config.ImplantNotFoundError | config.TransportNotFoundError],
         allow_missing: bool = False,
-    ) -> contract.ImplantExtensionType | None:
-        """Resolve and validate the target implant from available registrations."""
+    ) -> E | None:
+        """Resolve and validate the target extension from available registrations."""
 
-        available_implants = manager.names()
-        default_implant = self._determine_default_implant(available_implants)
-        implant_name = requested_implant or default_implant
+        available_names = manager.names()
+        default_name = cls._determine_default_extension(available_names, preferred_default=preferred_default)
+        extension_name = requested_name or default_name
 
-        if not implant_name:
+        if not extension_name:
             if allow_missing:
                 return None
-            raise config.ParserError("No client implant available.")
+            raise config.ParserError(missing_message)
 
-        if not isinstance(implant_name, str):
-            raise config.ParserError(f"argument -i/--implant: expected string, got {type(implant_name).__name__}")
+        if not isinstance(extension_name, str):
+            raise config.ParserError(f"argument {flag_label}: expected string, got {type(extension_name).__name__}")
 
         try:
-            return manager.get(implant_name)
-        except config.ImplantNotFoundError as error:
+            return manager.get(extension_name)  # type: ignore[return-value]
+        except not_found_error as error:
             if allow_missing:
                 return None
-            choices = ", ".join(repr(name) for name in error.available_implants)
-            raise config.ParserError(f"argument -i/--implant: invalid choice: {implant_name!r} (choose from {choices})") from error
-
-    def _resolve_transport(
-        self,
-        manager: "TransportManager",
-        requested_transport: object,
-        /,
-        *,
-        allow_missing: bool = False,
-    ) -> contract.TransportExtensionType | None:
-        """Resolve and validate the target transport from available registrations."""
-
-        available_transports = manager.names()
-        default_transport = self._determine_default_transport(available_transports)
-        transport_name = requested_transport or default_transport
-
-        if not transport_name:
-            if allow_missing:
-                return None
-            raise config.ParserError("No wire transport available.")
-
-        if not isinstance(transport_name, str):
-            raise config.ParserError(f"argument -t/--transport: expected string, got {type(transport_name).__name__}")
-
-        try:
-            return manager.get(transport_name)
-        except config.TransportNotFoundError as error:
-            if allow_missing:
-                return None
-            choices = ", ".join(repr(name) for name in error.available_transports)
-            raise config.ParserError(f"argument -t/--transport: invalid choice: {transport_name!r} (choose from {choices})") from error
+            choices = ", ".join(repr(name) for name in available_names)
+            raise config.ParserError(f"argument {flag_label}: invalid choice: {extension_name!r} (choose from {choices})") from error
 
     @staticmethod
-    def _determine_default_implant(available_implants: Sequence[str], /) -> str | None:
-        """Determine default implant identifier from available implants."""
+    def _determine_default_extension(available_names: Sequence[str], /, *, preferred_default: str) -> str | None:
+        """Determine the default extension identifier from available registrations."""
 
-        if config.DEFAULT_DECLUSOR_IMPLANT.value in available_implants:
-            return config.DEFAULT_DECLUSOR_IMPLANT.value
+        if preferred_default in available_names:
+            return preferred_default
 
-        if available_implants:
-            return available_implants[0]
-
-        return None
-
-    @staticmethod
-    def _determine_default_transport(available_transports: Sequence[str], /) -> str | None:
-        """Determine default transport identifier from available transports."""
-
-        if config.DEFAULT_DECLUSOR_TRANSPORT.value in available_transports:
-            return config.DEFAULT_DECLUSOR_TRANSPORT.value
-
-        if available_transports:
-            return available_transports[0]
+        if available_names:
+            return available_names[0]
 
         return None
 
