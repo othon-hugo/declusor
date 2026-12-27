@@ -1,6 +1,5 @@
 """Autonomous implant extension contracts, manifests, and filesystem models."""
 
-import math
 from abc import ABC, abstractmethod
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -11,6 +10,7 @@ from typing import TYPE_CHECKING, Final
 
 from declusor import config
 
+from ._validation import validate_endpoint_fields
 from .compatibility import ImplantCapabilities
 
 if TYPE_CHECKING:
@@ -77,19 +77,13 @@ class ImplantConfig[T: ParsedArguments]:
     def __post_init__(self) -> None:
         """Enforce fail-fast invariants on implant configuration fields."""
 
-        if not isinstance(self.kind, str) or not self.kind.strip():
-            raise ValueError("ImplantConfig.kind must be a non-empty string.")
-
-        if not isinstance(self.host, str) or not self.host.strip():
-            raise ValueError("ImplantConfig.host must be a non-empty string.")
-
-        if isinstance(self.port, bool) or not (config.MIN_PORT <= self.port <= config.MAX_PORT):
-            raise ValueError(f"ImplantConfig.port must be between {config.MIN_PORT} and {config.MAX_PORT}, got {self.port}.")
-
-        if self.timeout is not None and (
-            isinstance(self.timeout, bool) or not isinstance(self.timeout, (int, float)) or not math.isfinite(self.timeout) or self.timeout < 0
-        ):
-            raise ValueError(f"ImplantConfig.timeout must be finite and non-negative, got {self.timeout}.")
+        validate_endpoint_fields(
+            owner="ImplantConfig",
+            kind=self.kind,
+            host=self.host,
+            port=self.port,
+            timeout=self.timeout,
+        )
 
         if self.launcher_output_mode is config.LauncherOutputMode.FILE and self.launcher_output_path is None:
             raise ValueError("ImplantConfig.launcher_output_path must be set when launcher_output_mode is FILE.")

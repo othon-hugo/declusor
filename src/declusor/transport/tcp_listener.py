@@ -3,6 +3,7 @@
 import contextlib
 import errno
 import socket
+from collections.abc import Sequence
 
 from declusor import config, contract, util
 
@@ -41,35 +42,11 @@ class TcpListener(contract.ITransportListener):
             self._closed = True
             raise config.ConnectionError(f"Failed to bind TCP listener on {validated_host}:{validated_port}: {err}") from err
 
-        listener: socket.socket | None = None
-        last_error: OSError | None = None
-
-        for family, socket_type, protocol, _, address in addresses:
-            candidate: socket.socket | None = None
-
-            try:
-                candidate = socket.socket(family, socket_type, protocol)
-                candidate.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-                candidate.bind(address)
-                candidate.listen(backlog)
-                bound_port = int(candidate.getsockname()[1])
-
-                listener = candidate
-
-                break
-            except OSError as err:
-                last_error = err
-
-                if candidate is not None:
-                    with contextlib.suppress(OSError):
-                        candidate.close()
+        listener, bound_port = _bind_first_address(addresses, host=validated_host, port=validated_port, backlog=backlog)
 
         if listener is None:
             self._closed = True
-
-            detail = last_error or OSError("no usable address")
-            hint = _format_bind_hint(detail)
-            raise config.ConnectionError(f"Failed to bind TCP listener on {validated_host}:{validated_port}: {detail}{hint}") from detail
+            raise config.ConnectionError(f"Failed to bind TCP listener on {validated_host}:{validated_port}: no usable address")
 
         self._socket = listener
         self._bound_port = bound_port
@@ -151,6 +128,40 @@ class TcpListener(contract.ITransportListener):
 
         with contextlib.suppress(OSError):
             self._socket.close()
+
+
+def _bind_first_address(
+    addresses: Sequence[tuple[socket.AddressFamily, socket.SocketKind, int, str, object]],
+    *,
+    host: str,
+    port: int,
+    backlog: int,
+) -> tuple[socket.socket | None, int]:
+    """Attempt to bind and listen on the first usable resolved address."""
+
+    last_error: OSError | None = None
+
+    for family, socket_type, protocol, _, address in addresses:
+        candidate: socket.socket | None = None
+
+        try:
+            candidate = socket.socket(family, socket_type, protocol)
+            candidate.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            candidate.bind(address)  # type: ignore[arg-type]
+            candidate.listen(backlog)
+            return candidate, int(candidate.getsockname()[1])
+        except OSError as err:
+            last_error = err
+
+            if candidate is not None:
+                with contextlib.suppress(OSError):
+                    candidate.close()
+
+    if last_error is not None:
+        hint = _format_bind_hint(last_error)
+        raise config.ConnectionError(f"Failed to bind TCP listener on {host}:{port}: {last_error}{hint}") from last_error
+
+    return None, 0
 
 
 def _format_bind_hint(err: OSError, /) -> str:

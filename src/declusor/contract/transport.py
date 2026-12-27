@@ -1,6 +1,5 @@
 """Physical transport abstractions, stream decorators, and network listener interfaces."""
 
-import math
 from abc import ABC, abstractmethod
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -8,6 +7,7 @@ from typing import TYPE_CHECKING, Protocol, Self
 
 from declusor import config
 
+from ._validation import validate_endpoint_fields
 from .compatibility import TargetRuntimeId, TransportCapabilities
 
 if TYPE_CHECKING:
@@ -382,19 +382,13 @@ class TransportConfig[T: ParsedArguments]:
     def __post_init__(self) -> None:
         """Enforce fail-fast invariants on transport configuration fields."""
 
-        if not isinstance(self.kind, str) or not self.kind.strip():
-            raise ValueError("TransportConfig.kind must be a non-empty string.")
-
-        if not isinstance(self.host, str) or not self.host.strip():
-            raise ValueError("TransportConfig.host must be a non-empty string.")
-
-        if isinstance(self.port, bool) or not (config.MIN_PORT <= self.port <= config.MAX_PORT):
-            raise ValueError(f"TransportConfig.port must be between {config.MIN_PORT} and {config.MAX_PORT}, got {self.port}.")
-
-        if self.timeout is not None and (
-            isinstance(self.timeout, bool) or not isinstance(self.timeout, (int, float)) or not math.isfinite(self.timeout) or self.timeout < 0
-        ):
-            raise ValueError(f"TransportConfig.timeout must be finite and non-negative, got {self.timeout}.")
+        validate_endpoint_fields(
+            owner="TransportConfig",
+            kind=self.kind,
+            host=self.host,
+            port=self.port,
+            timeout=self.timeout,
+        )
 
 
 class ITransportRuntime(ABC):
