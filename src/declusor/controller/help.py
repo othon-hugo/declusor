@@ -10,6 +10,7 @@ from ._parsing import parse_typed_arguments
 
 _HELP_ROUTE: Final[str] = config.CoreRoute.HELP.value
 _NO_COMMANDS_MESSAGE: Final[str] = "No commands available."
+_CLOSE_MATCH_CUTOFF: Final[float] = 0.6
 
 
 class HelpArguments(contract.ControllerArguments, total=False):
@@ -61,7 +62,7 @@ def _render_command_help(session: contract.SessionContext, router: contract.IRou
     """Write detailed help for a single command route, or an error if unknown."""
 
     if target_route not in router.routes:
-        matches = difflib.get_close_matches(target_route, router.routes, n=1, cutoff=0.6)
+        matches = difflib.get_close_matches(target_route, router.routes, n=1, cutoff=_CLOSE_MATCH_CUTOFF)
 
         if matches:
             session.view.write_error(

@@ -17,6 +17,9 @@ _ANSI_CYAN: Final[str] = "\033[36m"
 _ANSI_GREEN: Final[str] = "\033[32m"
 _ANSI_RESET: Final[str] = "\033[0m"
 _ANSI_CLEAR_SCREEN: Final[str] = "\033[2J\033[H"
+_NO_COLOR_ENV_VAR: Final[str] = "NO_COLOR"
+_TERM_ENV_VAR: Final[str] = "TERM"
+_DUMB_TERM_VALUE: Final[str] = "dumb"
 
 
 class TerminalView(contract.IView):
@@ -100,7 +103,7 @@ class TerminalView(contract.IView):
     def _supports_color(stream: TextIO) -> bool:
         """Return True when ANSI colors should be emitted for ``stream``."""
 
-        if os.environ.get("NO_COLOR") or os.environ.get("TERM") == "dumb":
+        if os.environ.get(_NO_COLOR_ENV_VAR) or os.environ.get(_TERM_ENV_VAR) == _DUMB_TERM_VALUE:
             return False
 
         try:
@@ -141,11 +144,6 @@ class _TextStreamBinaryAdapter(io.RawIOBase):
 
         super().__init__()
         self._stream = stream
-
-    def writable(self) -> bool:
-        """Indicate this adapter accepts write calls."""
-
-        return True
 
     def write(self, data: object) -> int:
         """Decode raw bytes as UTF-8 (replacing invalid sequences) and write to the text stream."""

@@ -177,23 +177,25 @@ class LaunchShell(contract.ICommand):
                     stop_event.set()
                     break
 
-                if command_request:
-                    payload = render_encoded_command(
-                        connection.renderer,
-                        config.OperationCode.EXEC_COMMAND,
-                        command_request,
-                    )
+                if not command_request:
+                    continue
 
-                    try:
-                        connection.write(payload)
-                    except config.ConnectionClosed:
-                        stop_event.set()
-                        break
-                    except config.ConnectionError as error:
-                        if view is not None:
-                            view.write_error(error)
-                        stop_event.set()
-                        break
+                payload = render_encoded_command(
+                    connection.renderer,
+                    config.OperationCode.EXEC_COMMAND,
+                    command_request,
+                )
+
+                try:
+                    connection.write(payload)
+                except config.ConnectionClosed:
+                    stop_event.set()
+                    break
+                except config.ConnectionError as error:
+                    if view is not None:
+                        view.write_error(error)
+                    stop_event.set()
+                    break
 
         return _handle_request
 
@@ -211,17 +213,7 @@ class LaunchShell(contract.ICommand):
             with suspend_timeout(connection):
                 while not stop_event.is_set():
                     try:
-                        yielded_any = False
-
-                        for chunk in connection.read():
-                            yielded_any = True
-                            view.write_binary_data(chunk)
-
-                            if stop_event.is_set():
-                                break
-
-                        if not yielded_any:
-                            stop_event.wait(timeout=_EMPTY_READ_BACKOFF_SECONDS)
+                        yielded_any = _stream_response_chunks(connection, view, stop_event)
                     except config.ConnectionClosed:
                         stop_event.set()
                         break
@@ -230,4 +222,26 @@ class LaunchShell(contract.ICommand):
                         stop_event.set()
                         break
 
+                    if not yielded_any:
+                        stop_event.wait(timeout=_EMPTY_READ_BACKOFF_SECONDS)
+
         return _handle_response
+
+
+def _stream_response_chunks(
+    connection: contract.IConnection,
+    view: contract.IView,
+    stop_event: util.TaskEvent,
+) -> bool:
+    """Forward available chunks from ``connection`` to ``view``, returning whether any arrived."""
+
+    yielded_any = False
+
+    for chunk in connection.read():
+        yielded_any = True
+        view.write_binary_data(chunk)
+
+        if stop_event.is_set():
+            break
+
+    return yielded_any

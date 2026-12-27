@@ -25,6 +25,8 @@ _TAB_COMPLETE_BINDING: Final[str] = "tab: complete"
 _EXPLICIT_RELATIVE_PREFIXES: Final[tuple[str, str]] = ("./", "../")
 _MODULES_DIR_NAME: Final[str] = "modules"
 _HISTORY_FILE_MODE: Final[int] = 0o600
+_TOKEN_SPLIT_RE: Final[re.Pattern[str]] = re.compile(r"[ \t]+")
+_COMPLETED_FIRST_ARG_RE: Final[re.Pattern[str]] = re.compile(r"[^ \t][ \t]+")
 
 
 class SystemReadlineAdapter(contract.IReadlineAdapter):
@@ -353,7 +355,7 @@ class _LineCompleter:
         """Compute all matching route or filesystem candidates for the current cursor state."""
 
         stripped = line_buffer.lstrip()
-        tokens = re.split(r"[ \t]+", stripped, maxsplit=1)
+        tokens = _TOKEN_SPLIT_RE.split(stripped, maxsplit=1)
 
         if len(tokens) == 1:
             return [route for route in self._config.command_routes if route.startswith(text)]
@@ -364,17 +366,13 @@ class _LineCompleter:
             return []
 
         if leading_cmd == config.CoreRoute.HELP.value:
-            has_completed_first_arg = bool(re.search(r"[^ \t][ \t]+", remainder))
-
-            if has_completed_first_arg:
+            if _has_completed_first_arg(remainder):
                 return []
 
             return [route for route in self._config.command_routes if route.startswith(text)]
 
         if leading_cmd == config.OfficialRoute.DOWNLOAD.value:
-            is_second_arg = bool(re.search(r"[^ \t][ \t]+", remainder))
-
-            if is_second_arg:
+            if _has_completed_first_arg(remainder):
                 return self._complete_for_mode(config.RouteCompletionMode.HOST_PATH, text)
 
             return []
@@ -496,3 +494,9 @@ class _LineCompleter:
         files.sort()
 
         return files
+
+
+def _has_completed_first_arg(remainder: str) -> bool:
+    """Return True when at least one non-whitespace argument token is followed by a separator."""
+
+    return bool(_COMPLETED_FIRST_ARG_RE.search(remainder))
