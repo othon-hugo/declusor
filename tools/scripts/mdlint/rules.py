@@ -49,27 +49,35 @@ def check_markdown_file(md_file: Path, *, repo_root: Path = REPO_ROOT) -> list[s
         if stripped.startswith("# ") or "<h1>" in stripped.lower():
             has_h1 = True
 
-        for link_match in _LINK_RE.finditer(line):
-            target = link_match.group(1).strip().split()[0]
-
-            if target.startswith(_EXTERNAL_SCHEMES):
-                continue
-
-            path_part = target.split("#", maxsplit=1)[0]
-
-            if not path_part:
-                continue
-
-            resolved = (md_file.parent / path_part).resolve()
-
-            if not resolved.exists():
-                violations.append(f"[mdlint] Broken relative link {target!r} at {rel}:{lineno}")
+        violations.extend(_check_line_links(line, md_file=md_file, rel=rel, lineno=lineno))
 
     if in_fence:
         violations.append(f"[mdlint] Unclosed fenced code block in {rel}")
 
     if lines and not has_h1:
         violations.append(f"[mdlint] Missing top-level H1 heading in {rel}")
+
+    return violations
+
+
+def _check_line_links(line: str, *, md_file: Path, rel: Path, lineno: int) -> list[str]:
+    """Validate all relative Markdown links occurring on a single line."""
+
+    violations: list[str] = []
+
+    for link_match in _LINK_RE.finditer(line):
+        target = link_match.group(1).strip().split()[0]
+
+        if target.startswith(_EXTERNAL_SCHEMES):
+            continue
+
+        path_part = target.split("#", maxsplit=1)[0]
+
+        if not path_part:
+            continue
+
+        if not (md_file.parent / path_part).resolve().exists():
+            violations.append(f"[mdlint] Broken relative link {target!r} at {rel}:{lineno}")
 
     return violations
 

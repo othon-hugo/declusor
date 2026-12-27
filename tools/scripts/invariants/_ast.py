@@ -16,18 +16,26 @@ def extract_declusor_subpackage_imports(tree: ast.AST) -> list[tuple[str, int]]:
     found: list[tuple[str, int]] = []
 
     for node in ast.walk(tree):
-        if isinstance(node, ast.Import):
-            for alias in node.names:
-                parts = alias.name.split(".")
-                if len(parts) >= 2 and parts[0] == "declusor":
-                    found.append((parts[1], node.lineno))
-        elif isinstance(node, ast.ImportFrom) and node.module is not None:
-            parts = node.module.split(".")
-            if parts[0] == "declusor":
-                if len(parts) >= 2:
-                    found.append((parts[1], node.lineno))
-                else:
-                    for alias in node.names:
-                        found.append((alias.name, node.lineno))
+        found.extend(_extract_from_node(node))
 
     return found
+
+
+def _extract_from_node(node: ast.AST) -> list[tuple[str, int]]:
+    """Extract ``(subpackage_name, lineno)`` entries from a single import AST node."""
+
+    if isinstance(node, ast.Import):
+        return [(parts[1], node.lineno) for alias in node.names if len(parts := alias.name.split(".")) >= 2 and parts[0] == "declusor"]
+
+    if not isinstance(node, ast.ImportFrom) or node.module is None:
+        return []
+
+    parts = node.module.split(".")
+
+    if parts[0] != "declusor":
+        return []
+
+    if len(parts) >= 2:
+        return [(parts[1], node.lineno)]
+
+    return [(alias.name, node.lineno) for alias in node.names]

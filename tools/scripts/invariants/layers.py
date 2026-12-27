@@ -22,14 +22,22 @@ def check_layer_import_boundaries(src_root: Path) -> list[str]:
             continue
 
         for py_file in sorted(layer_dir.rglob("*.py")):
-            tree = parse_file_ast(py_file)
-            for imported_pkg, lineno in extract_declusor_subpackage_imports(tree):
-                if imported_pkg not in allowed:
-                    violations.append(
-                        f"[architecture] Layer '{layer_name}' cannot import 'declusor.{imported_pkg}' ({py_file.relative_to(REPO_ROOT)}:{lineno})"
-                    )
+            violations.extend(_check_file_layer_imports(py_file, layer_name=layer_name, allowed=allowed))
 
     return violations
+
+
+def _check_file_layer_imports(py_file: Path, *, layer_name: str, allowed: frozenset[str]) -> list[str]:
+    """Return violations for disallowed ``declusor.*`` imports inside a single file."""
+
+    tree = parse_file_ast(py_file)
+    rel_path = py_file.relative_to(REPO_ROOT)
+
+    return [
+        f"[architecture] Layer '{layer_name}' cannot import 'declusor.{imported_pkg}' ({rel_path}:{lineno})"
+        for imported_pkg, lineno in extract_declusor_subpackage_imports(tree)
+        if imported_pkg not in allowed
+    ]
 
 
 def check_no_self_namespace_imports(src_root: Path) -> list[str]:
@@ -44,13 +52,16 @@ def check_no_self_namespace_imports(src_root: Path) -> list[str]:
 
         own_layer = rel.parts[0]
         tree = parse_file_ast(py_file)
+        rel_path = py_file.relative_to(REPO_ROOT)
+
         for node in ast.walk(tree):
-            if isinstance(node, ast.ImportFrom) and node.level == 0 and node.module == "declusor":
-                for alias in node.names:
-                    if alias.name == own_layer:
-                        violations.append(
-                            f"[architecture] Module {py_file.relative_to(REPO_ROOT)}:{node.lineno} "
-                            f"must not import its own package namespace 'declusor.{own_layer}'"
-                        )
+            if not isinstance(node, ast.ImportFrom) or node.level != 0 or node.module != "declusor":
+                continue
+
+            for alias in node.names:
+                if alias.name == own_layer:
+                    violations.append(
+                        f"[architecture] Module {rel_path}:{node.lineno} must not import its own package namespace 'declusor.{own_layer}'"
+                    )
 
     return violations

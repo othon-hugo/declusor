@@ -17,24 +17,38 @@ def check_core_extension_isolation(roots: tuple[Path, ...]) -> list[str]:
             continue
 
         for py_file in sorted(root.rglob("*.py")):
-            tree = parse_file_ast(py_file)
-
-            for node in ast.walk(tree):
-                if isinstance(node, ast.Import):
-                    for alias in node.names:
-                        top_pkg = alias.name.split(".", maxsplit=1)[0]
-
-                        if top_pkg in FORBIDDEN_EXTENSION_IMPORTS:
-                            violations.append(
-                                f"[isolation] Forbidden extension import {alias.name!r} in {py_file.relative_to(REPO_ROOT)}:{node.lineno}"
-                            )
-                elif isinstance(node, ast.ImportFrom) and node.module is not None:
-                    top_pkg = node.module.split(".", maxsplit=1)[0]
-
-                    if top_pkg in FORBIDDEN_EXTENSION_IMPORTS:
-                        violations.append(f"[isolation] Forbidden extension import {node.module!r} in {py_file.relative_to(REPO_ROOT)}:{node.lineno}")
+            violations.extend(_check_file_extension_isolation(py_file))
 
     return violations
+
+
+def _check_file_extension_isolation(py_file: Path) -> list[str]:
+    """Return violations for any forbidden extension imports inside ``py_file``."""
+
+    tree = parse_file_ast(py_file)
+    rel_path = py_file.relative_to(REPO_ROOT)
+    violations: list[str] = []
+
+    for node in ast.walk(tree):
+        for imported_name, lineno in _iter_imported_names(node):
+            top_pkg = imported_name.split(".", maxsplit=1)[0]
+
+            if top_pkg in FORBIDDEN_EXTENSION_IMPORTS:
+                violations.append(f"[isolation] Forbidden extension import {imported_name!r} in {rel_path}:{lineno}")
+
+    return violations
+
+
+def _iter_imported_names(node: ast.AST) -> list[tuple[str, int]]:
+    """Return ``(module_name, lineno)`` pairs referenced by an import AST node."""
+
+    if isinstance(node, ast.Import):
+        return [(alias.name, node.lineno) for alias in node.names]
+
+    if isinstance(node, ast.ImportFrom) and node.module is not None:
+        return [(node.module, node.lineno)]
+
+    return []
 
 
 def check_class_based_tests(tests_root: Path) -> list[str]:

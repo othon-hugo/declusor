@@ -159,6 +159,9 @@ def render_transport_files(name: str) -> dict[str, str]:
                 if base_transport is None:
                     raise TypeError("{runtime_cls}.wrap_transport: 'base_transport' cannot be None.")
 
+                if self._config.timeout is not None:
+                    base_transport.timeout = self._config.timeout
+
                 return base_transport
 
             def render_client_connector(self, target_runtime: contract.TargetRuntimeId, /) -> str:
@@ -266,7 +269,10 @@ def render_transport_files(name: str) -> dict[str, str]:
                 if d:
                     self._s.sendall(d)
             def close(self):
-                self._s.close()
+                try:
+                    self._s.close()
+                except OSError:
+                    pass
         def _connect(sock=None):
             s = sock if sock is not None else socket.create_connection(({host}, {port}))
             return _Channel(s)
@@ -496,12 +502,6 @@ def render_implant_files(name: str) -> dict[str, str]:
                 """Return the active operation renderer."""
 
                 return self._renderer
-
-            @property
-            def processor(self) -> contract.IImplantProcessor:
-                """Return the active implant asset processor."""
-
-                return self._processor
 
             @property
             def peer_address(self) -> str:
@@ -739,13 +739,18 @@ def render_implant_files(name: str) -> dict[str, str]:
             def launcher(self) -> contract.LauncherDelivery:
                 """Return the rendered client launcher delivery envelope."""
 
-                client_path = self._implant_config.filesystem.launchers / _CLIENT_FILENAME
-                script = client_path.read_bytes()
+                kind = self._implant_config.launcher_kind
+                script = self._processor.render_launcher(
+                    self._implant_config.host,
+                    self._implant_config.port,
+                    kind=kind,
+                    client_connector=self._client_connector,
+                )
 
                 return contract.LauncherDelivery(
                     script=script,
                     wrapper_template=self.DEFAULT_WRAPPER_TEMPLATE,
-                    kind=self._implant_config.launcher_kind,
+                    kind=kind,
                 )
 
             def create_connection(self, transport: contract.ITransport, /) -> contract.IConnection:
