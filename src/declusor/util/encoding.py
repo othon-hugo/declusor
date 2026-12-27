@@ -14,7 +14,6 @@ __all__ = [
     "format_template",
     "hash_sha256",
     "quote",
-    "render_shell_wrapper",
     "xor_bytes",
 ]
 
@@ -54,29 +53,6 @@ def format_template(template_str: str, /, **kwargs: str | int) -> str:
     """
 
     return Template(template_str).safe_substitute(**kwargs)
-
-
-def render_shell_wrapper(
-    payload: str,
-    wrapper_template: str,
-    /,
-    *,
-    placeholder: str = "$DECLUSOR_SCRIPT",
-) -> str:
-    """Inject a script payload into a launcher wrapper template.
-
-    Args:
-        payload: Rendered script payload string.
-        wrapper_template: Wrapper template containing ``placeholder``.
-        placeholder: Variable placeholder name (default ``"$DECLUSOR_SCRIPT"``).
-
-    Returns:
-        Wrapped launcher command string.
-    """
-
-    key = placeholder.removeprefix("$").strip("{}")
-
-    return format_template(wrapper_template, **{key: payload})
 
 
 def convert_to_bytes(data: bytes | str, /) -> bytes:

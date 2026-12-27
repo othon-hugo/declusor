@@ -150,17 +150,6 @@ class TestDecodeHexBytes:
             encoding.decode_hex_bytes("zz")
 
 
-class TestRenderShellWrapper:
-    """Verify launcher wrapper template rendering."""
-
-    def test_render_shell_wrapper__replaces_placeholder(self) -> None:
-        """Substitute the script payload into the wrapper template."""
-
-        rendered = encoding.render_shell_wrapper("echo hi", "bash -c '$DECLUSOR_SCRIPT'")
-
-        assert rendered == "bash -c 'echo hi'"
-
-
 class TestConvertToBase64:
     """Verify Base64 encoding from string and bytes."""
 

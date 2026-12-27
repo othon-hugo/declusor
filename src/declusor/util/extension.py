@@ -5,7 +5,7 @@ import inspect
 import sys
 import threading
 import warnings
-from collections.abc import MutableMapping, MutableSequence
+from collections.abc import Iterator, MutableMapping, MutableSequence
 from pathlib import Path
 from types import ModuleType
 
@@ -38,24 +38,31 @@ def find_extension_entry(
         Path to the first matching entry file, or None if not found.
     """
 
-    candidates: list[Path] = [extension_dir / "src" / extension_dir.name / filename for filename in entry_filenames]
+    for candidate in _iter_extension_candidates(extension_dir, entry_filenames):
+        if candidate.is_file():
+            return candidate
+
+    return None
+
+
+def _iter_extension_candidates(extension_dir: Path, entry_filenames: tuple[str, ...]) -> Iterator[Path]:
+    """Yield candidate entry paths in src-layout priority order followed by flat layout."""
+
+    for filename in entry_filenames:
+        yield extension_dir / "src" / extension_dir.name / filename
 
     src_dir = extension_dir / "src"
 
     if src_dir.is_dir():
         for child in sorted(src_dir.iterdir()):
-            if child.is_dir() and not child.name.startswith((".", "_")):
-                for filename in entry_filenames:
-                    candidates.append(child / filename)
+            if not child.is_dir() or child.name.startswith((".", "_")):
+                continue
+
+            for filename in entry_filenames:
+                yield child / filename
 
     for filename in entry_filenames:
-        candidates.append(extension_dir / filename)
-
-    for candidate in candidates:
-        if candidate.is_file():
-            return candidate
-
-    return None
+        yield extension_dir / filename
 
 
 def import_extension_from_file(
@@ -106,39 +113,76 @@ def import_extension_from_file(
         loaded_ok = False
 
         try:
-            try:
-                spec = importlib.util.spec_from_file_location(
-                    full_module_name,
-                    file_path,
-                    submodule_search_locations=search_locations,
-                )
+            module = _load_candidate_module(
+                full_module_name=full_module_name,
+                file_path=file_path,
+                search_locations=search_locations,
+                registry=active_module_registry,
+            )
 
-                if not spec or not spec.loader:
-                    return None
-
-                module = importlib.util.module_from_spec(spec)
-                active_module_registry[full_module_name] = module
-                spec.loader.exec_module(module)
-            except Exception as error:
-                warnings.warn(
-                    f"Failed to import extension candidate {file_path}: {type(error).__name__}: {error}",
-                    config.DeclusorWarning,
-                    stacklevel=2,
-                )
+            if module is None:
                 return None
 
-            for _, obj in inspect.getmembers(module, inspect.isclass):
-                is_extension_module = obj.__module__ == full_module_name or obj.__module__.startswith(f"{full_module_name}.")
+            subclass = _find_extension_subclass(module, full_module_name=full_module_name, expected_type=expected_type)
 
-                if is_extension_module and issubclass(obj, expected_type) and obj is not expected_type:
-                    loaded_ok = True
-                    return obj
+            if subclass is not None:
+                loaded_ok = True
+                return subclass
         finally:
             if not loaded_ok:
                 _rollback_module_entries(active_module_registry, full_module_name, previous_module)
 
                 if added_sys_path is not None and added_sys_path in active_search_path:
                     active_search_path.remove(added_sys_path)
+
+    return None
+
+
+def _load_candidate_module(
+    *,
+    full_module_name: str,
+    file_path: Path,
+    search_locations: list[str] | None,
+    registry: MutableMapping[str, ModuleType],
+) -> ModuleType | None:
+    """Create and execute a dynamic module spec, warning and returning None on failure."""
+
+    try:
+        spec = importlib.util.spec_from_file_location(
+            full_module_name,
+            file_path,
+            submodule_search_locations=search_locations,
+        )
+
+        if not spec or not spec.loader:
+            return None
+
+        module = importlib.util.module_from_spec(spec)
+        registry[full_module_name] = module
+        spec.loader.exec_module(module)
+        return module
+    except Exception as error:
+        warnings.warn(
+            f"Failed to import extension candidate {file_path}: {type(error).__name__}: {error}",
+            config.DeclusorWarning,
+            stacklevel=3,
+        )
+        return None
+
+
+def _find_extension_subclass(
+    module: ModuleType,
+    *,
+    full_module_name: str,
+    expected_type: type[object],
+) -> type[object] | None:
+    """Return the first concrete subclass of ``expected_type`` defined within ``module``."""
+
+    for _, obj in inspect.getmembers(module, inspect.isclass):
+        is_extension_module = obj.__module__ == full_module_name or obj.__module__.startswith(f"{full_module_name}.")
+
+        if is_extension_module and issubclass(obj, expected_type) and obj is not expected_type:
+            return obj
 
     return None
 

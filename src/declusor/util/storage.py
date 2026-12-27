@@ -8,7 +8,7 @@ from typing import Final
 
 from declusor import config
 
-from .security import validate_safe_path_string
+from .security import _ASCII_CONTROL_CHAR_LIMIT, validate_safe_path_string
 
 __all__ = [
     "ensure_file_exists",
@@ -22,7 +22,6 @@ __all__ = [
 
 _ATOMIC_TEMP_PREFIX: Final[str] = ".declusor_tmp_"
 _INVALID_FILENAMES: Final[frozenset[str]] = frozenset({"", ".", ".."})
-_ASCII_CONTROL_CHAR_LIMIT: Final[int] = 32
 
 
 def load_file(filepath: str | Path, /, *, max_bytes: int = config.MAX_FILE_READ_BYTES) -> bytes:
@@ -276,6 +275,15 @@ def save_file(
             path=cleaned,
         )
 
+    resolved_path = _prepare_destination_path(cleaned, create_parents=create_parents)
+    _write_bytes_atomically(resolved_path, data)
+
+    return resolved_path
+
+
+def _prepare_destination_path(cleaned: str, /, *, create_parents: bool) -> Path:
+    """Resolve destination path, rejecting directories and ensuring parent exists."""
+
     try:
         resolved_path = Path(cleaned).resolve()
 
@@ -294,13 +302,19 @@ def save_file(
     except (OSError, ValueError) as error:
         raise config.StorageValidationError(f"could not prepare destination {cleaned!r}: {error}", path=cleaned) from error
 
+    return resolved_path
+
+
+def _write_bytes_atomically(resolved_path: Path, data: bytes, /) -> None:
+    """Write ``data`` to a sibling temp file and atomically replace ``resolved_path``."""
+
     temp_path: Path | None = None
     committed = False
 
     try:
         with tempfile.NamedTemporaryFile(
             mode="wb",
-            dir=parent_dir,
+            dir=resolved_path.parent,
             prefix=_ATOMIC_TEMP_PREFIX,
             delete=False,
         ) as temp_handle:
@@ -316,8 +330,6 @@ def save_file(
         if not committed and temp_path is not None:
             with contextlib.suppress(OSError):
                 os.unlink(temp_path)
-
-    return resolved_path
 
 
 def _validate_fallback_filename(fallback_name: str, /) -> None:

@@ -62,7 +62,6 @@ class TestUtilExports:
             "parse_command_arguments",
             "parse_status_envelope",
             "quote",
-            "render_shell_wrapper",
             "resolve_destination_path",
             "resolve_source_path",
             "save_file",
