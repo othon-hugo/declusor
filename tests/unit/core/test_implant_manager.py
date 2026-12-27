@@ -1,6 +1,6 @@
-"""Unit tests for ImplantManager in declusor.core.plugin."""
+"""Unit tests for ImplantManager in declusor.core.implant."""
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable
 from pathlib import Path
 
 import pytest
@@ -8,69 +8,34 @@ import pytest
 from declusor import config, contract, core, testing
 
 
-class DummyValidConfig(contract.ParsedArguments, total=False):
-    """Configuration options for DummyValidPlugin."""
-
-
-class DummyValidPlugin(contract.IImplantExtension[DummyValidConfig]):
-    """Compliant test plugin implementing all required IImplantExtension methods."""
+class DummyValidPlugin(testing.DummyImplant):
+    """Compliant test implant reusing DummyImplant with a minimal route map."""
 
     name = "dummy_valid"
     description = "A valid dummy implant for unit tests"
-    version = "1.0.0"
-    target_runtime = config.TargetRuntime.PYTHON.value
-    options_type = DummyValidConfig
     routes = {"eval": core.OFFICIAL_ROUTES["eval"]}
 
-    @classmethod
-    def configure_parser(cls, parser: contract.IArgumentParser, /) -> None:
-        """Register no extra parser flags."""
 
-    @classmethod
-    def extract_options(cls, raw: Mapping[str, object], /) -> DummyValidConfig:
-        """Return empty DummyValidConfig."""
+def _write_synthetic_implant(
+    tests_data_dir: Path,
+    dest_dir: Path,
+    *,
+    name: str,
+    description: str = "Synthetic drop-in implant",
+    filename: str = "implant.py",
+) -> Path:
+    """Materialize a valid drop-in implant file from the shared static fixture."""
 
-        return DummyValidConfig()
-
-    @classmethod
-    def build_config(
-        cls,
-        host: str,
-        port: int,
-        options: DummyValidConfig,
-        /,
-        filesystem: contract.ImplantFilesystem | None = None,
-        mode: config.ExecutionMode = config.DEFAULT_EXECUTION_MODE,
-    ) -> contract.ImplantConfig[DummyValidConfig]:
-        """Build ImplantConfig with default dummy filesystem."""
-
-        dummy_fs = contract.ImplantFilesystem(
-            root=Path("."),
-            assets=Path("."),
-            launchers=Path("."),
-            modules=Path("."),
-            libraries=Path("."),
-        )
-
-        return contract.ImplantConfig(
-            kind=cls.name,
-            host=host,
-            port=port,
-            options=options,
-            options_type=cls.options_type,
-            filesystem=filesystem or dummy_fs,
-            mode=mode,
-        )
-
-    @classmethod
-    def validate(cls, plugin_config: contract.ImplantConfig[DummyValidConfig], /) -> None:
-        """Accept any valid ImplantConfig."""
-
-    @classmethod
-    def build_runtime(cls, plugin_config: contract.ImplantConfig[DummyValidConfig], /, *, client_connector: str = "") -> contract.IImplantRuntime:
-        """Return a DummyImplantRuntime."""
-
-        return testing.DummyImplantRuntime()
+    template = (tests_data_dir / "implants" / "synthetic_implant" / "implant.py").read_text(encoding="utf-8")
+    source = template.replace('name = "synthetic_implant"', f"name = {name!r}", 1).replace(
+        'description = "Synthetic drop-in implant for core integration and E2E tests"',
+        f"description = {description!r}",
+        1,
+    )
+    dest_dir.mkdir(parents=True, exist_ok=True)
+    target = dest_dir / filename
+    target.write_text(source, encoding="utf-8")
+    return target
 
 
 class NotAPlugin:
@@ -371,46 +336,19 @@ class TestImplantManagerDirectoryDiscovery:
 
         assert manager.load_from_directory(tmp_path) == []
 
-    def test_load_from_directory__flat_layout_with_plugin_py__discovers_and_registers(self, tmp_path: Path) -> None:
+    def test_load_from_directory__flat_layout_with_plugin_py__discovers_and_registers(
+        self,
+        tmp_path: Path,
+        tests_data_dir: Path,
+    ) -> None:
         """Discovers a plugin package having implant.py at its root."""
 
-        plugin_dir = tmp_path / "custom_agent"
-        plugin_dir.mkdir()
-
-        code = """from collections.abc import Mapping
-from declusor import contract
-
-class CustomConfig(contract.ParsedArguments, total=False):
-    pass
-
-class CustomPlugin(contract.IImplantExtension[CustomConfig]):
-    name = "custom_agent"
-    description = "Flat layout test plugin"
-    target_runtime = "python"
-    options_type = CustomConfig
-    routes = {}
-
-    @classmethod
-    def configure_parser(cls, parser, /) -> None:
-        pass
-
-    @classmethod
-    def extract_options(cls, raw: Mapping[str, object], /) -> CustomConfig:
-        return CustomConfig()
-
-    @classmethod
-    def build_config(cls, host, port, options, /, filesystem=None, mode=None):
-        return None
-
-    @classmethod
-    def validate(cls, plugin_config, /) -> None:
-        pass
-
-    @classmethod
-    def build_runtime(cls, plugin_config, /):
-        return None
-"""
-        (plugin_dir / "implant.py").write_text(code, encoding="utf-8")
+        _write_synthetic_implant(
+            tests_data_dir,
+            tmp_path / "custom_agent",
+            name="custom_agent",
+            description="Flat layout test plugin",
+        )
 
         manager = core.ImplantManager()
         loaded = manager.load_from_directory(tmp_path)
@@ -419,46 +357,20 @@ class CustomPlugin(contract.IImplantExtension[CustomConfig]):
         assert manager.get("custom_agent").name == "custom_agent"
         assert manager.get_source("custom_agent") == "directory:custom_agent"
 
-    def test_load_from_directory__package_with_init_py__discovers_and_registers(self, tmp_path: Path) -> None:
+    def test_load_from_directory__package_with_init_py__discovers_and_registers(
+        self,
+        tmp_path: Path,
+        tests_data_dir: Path,
+    ) -> None:
         """Discovers a plugin package having __init__.py at its root."""
 
-        plugin_dir = tmp_path / "init_agent"
-        plugin_dir.mkdir()
-
-        code = """from collections.abc import Mapping
-from declusor import contract
-
-class InitConfig(contract.ParsedArguments, total=False):
-    pass
-
-class InitPlugin(contract.IImplantExtension[InitConfig]):
-    name = "init_agent"
-    description = "Init layout test plugin"
-    target_runtime = "python"
-    options_type = InitConfig
-    routes = {}
-
-    @classmethod
-    def configure_parser(cls, parser, /) -> None:
-        pass
-
-    @classmethod
-    def extract_options(cls, raw: Mapping[str, object], /) -> InitConfig:
-        return InitConfig()
-
-    @classmethod
-    def build_config(cls, host, port, options, /, filesystem=None, mode=None):
-        return None
-
-    @classmethod
-    def validate(cls, plugin_config, /) -> None:
-        pass
-
-    @classmethod
-    def build_runtime(cls, plugin_config, /):
-        return None
-"""
-        (plugin_dir / "__init__.py").write_text(code, encoding="utf-8")
+        _write_synthetic_implant(
+            tests_data_dir,
+            tmp_path / "init_agent",
+            name="init_agent",
+            description="Init layout test plugin",
+            filename="__init__.py",
+        )
 
         manager = core.ImplantManager()
         loaded = manager.load_from_directory(tmp_path)
@@ -466,47 +378,20 @@ class InitPlugin(contract.IImplantExtension[InitConfig]):
         assert "init_agent" in loaded
         assert manager.get("init_agent").name == "init_agent"
 
-    def test_load_from_directory__src_layout__discovers_and_registers(self, tmp_path: Path) -> None:
+    def test_load_from_directory__src_layout__discovers_and_registers(
+        self,
+        tmp_path: Path,
+        tests_data_dir: Path,
+    ) -> None:
         """Discovers a plugin structured using canonical src/<name>/ layout."""
 
-        plugin_root = tmp_path / "src_layout_agent"
-        src_pkg = plugin_root / "src" / "src_layout_agent"
-        src_pkg.mkdir(parents=True)
-
-        code = """from collections.abc import Mapping
-from declusor import contract
-
-class SrcConfig(contract.ParsedArguments, total=False):
-    pass
-
-class SrcPlugin(contract.IImplantExtension[SrcConfig]):
-    name = "src_layout_agent"
-    description = "Canonical src layout test plugin"
-    target_runtime = "python"
-    options_type = SrcConfig
-    routes = {}
-
-    @classmethod
-    def configure_parser(cls, parser, /) -> None:
-        pass
-
-    @classmethod
-    def extract_options(cls, raw: Mapping[str, object], /) -> SrcConfig:
-        return SrcConfig()
-
-    @classmethod
-    def build_config(cls, host, port, options, /, filesystem=None, mode=None):
-        return None
-
-    @classmethod
-    def validate(cls, plugin_config, /) -> None:
-        pass
-
-    @classmethod
-    def build_runtime(cls, plugin_config, /):
-        return None
-"""
-        (src_pkg / "__init__.py").write_text(code, encoding="utf-8")
+        _write_synthetic_implant(
+            tests_data_dir,
+            tmp_path / "src_layout_agent" / "src" / "src_layout_agent",
+            name="src_layout_agent",
+            description="Canonical src layout test plugin",
+            filename="__init__.py",
+        )
 
         manager = core.ImplantManager()
         loaded = manager.load_from_directory(tmp_path)
@@ -545,51 +430,25 @@ class BrokenPlugin(contract.IImplantExtension[contract.ParsedArguments]):
 
         assert loaded == []
 
-    def test_load_from_directory__duplicate_with_allow_override_false__skips_duplicate_silently(self, tmp_path: Path) -> None:
-        """When allow_override is False, existing plugins are preserved and duplicates skipped silently."""
+    def test_load_from_directory__duplicate_with_allow_override_false__skips_duplicate_silently(
+        self,
+        tmp_path: Path,
+        tests_data_dir: Path,
+    ) -> None:
+        """When allow_override is False, existing plugins are preserved and valid duplicates skipped."""
 
         manager = core.ImplantManager()
         manager.register(DummyValidPlugin, source="pre_existing")
 
-        dup_dir = tmp_path / "dummy_valid"
-        dup_dir.mkdir()
+        _write_synthetic_implant(
+            tests_data_dir,
+            tmp_path / "dummy_valid",
+            name="dummy_valid",
+            description="Duplicate plugin attempting to override",
+        )
 
-        code = """from collections.abc import Mapping
-from pathlib import Path
-from declusor import config, contract, testing
-
-class DupConfig(contract.ParsedArguments, total=False):
-    pass
-
-class DupPlugin(contract.IImplantExtension[DupConfig]):
-    name = "dummy_valid"
-    description = "Duplicate plugin attempting to override"
-    options_type = DupConfig
-    routes = {}
-
-    @classmethod
-    def configure_parser(cls, parser, /) -> None:
-        pass
-
-    @classmethod
-    def extract_options(cls, raw: Mapping[str, object], /) -> DupConfig:
-        return DupConfig()
-
-    @classmethod
-    def build_config(cls, host, port, options, /, filesystem=None, mode=config.DEFAULT_EXECUTION_MODE):
-        return None
-
-    @classmethod
-    def validate(cls, plugin_config, /) -> None:
-        pass
-
-    @classmethod
-    def build_runtime(cls, plugin_config, /):
-        return testing.DummyImplantRuntime()
-"""
-        (dup_dir / "implant.py").write_text(code, encoding="utf-8")
-
-        loaded = manager.load_from_directory(tmp_path, allow_override=False)
+        with pytest.warns(config.DeclusorWarning, match="already registered from pre_existing"):
+            loaded = manager.load_from_directory(tmp_path, allow_override=False)
 
         assert "dummy_valid" not in loaded
         assert manager.get("dummy_valid") is DummyValidPlugin
@@ -710,46 +569,19 @@ class TestImplantManagerDiscoveryPrecedence:
 
         assert queried is False
 
-    def test_discover__custom_search_dirs__loads_plugins_from_specified_paths(self, tmp_path: Path) -> None:
+    def test_discover__custom_search_dirs__loads_plugins_from_specified_paths(
+        self,
+        tmp_path: Path,
+        tests_data_dir: Path,
+    ) -> None:
         """Passing search_dirs to discover() loads drop-in plugins from those paths."""
 
-        custom_dir = tmp_path / "custom_dir_plugin"
-        custom_dir.mkdir()
-
-        code = """from collections.abc import Mapping
-from declusor import contract
-
-class DirConfig(contract.ParsedArguments, total=False):
-    pass
-
-class DirPlugin(contract.IImplantExtension[DirConfig]):
-    name = "cli_discovered_agent"
-    description = "CLI discovered test plugin"
-    target_runtime = "python"
-    options_type = DirConfig
-    routes = {}
-
-    @classmethod
-    def configure_parser(cls, parser, /) -> None:
-        pass
-
-    @classmethod
-    def extract_options(cls, raw: Mapping[str, object], /) -> DirConfig:
-        return DirConfig()
-
-    @classmethod
-    def build_config(cls, host, port, options, /, filesystem=None, mode=None):
-        return None
-
-    @classmethod
-    def validate(cls, plugin_config, /) -> None:
-        pass
-
-    @classmethod
-    def build_runtime(cls, plugin_config, /):
-        return None
-"""
-        (custom_dir / "implant.py").write_text(code, encoding="utf-8")
+        _write_synthetic_implant(
+            tests_data_dir,
+            tmp_path / "custom_dir_plugin",
+            name="cli_discovered_agent",
+            description="CLI discovered test plugin",
+        )
 
         manager = core.ImplantManager()
         manager.discover([tmp_path], enable_entry_points=False)
@@ -774,46 +606,19 @@ class DirPlugin(contract.IImplantExtension[DirConfig]):
 
         assert result is manager
 
-    def test_discover__custom_search_dirs_overrides_builtin_plugin(self, tmp_path: Path) -> None:
+    def test_discover__custom_search_dirs_overrides_builtin_plugin(
+        self,
+        tmp_path: Path,
+        tests_data_dir: Path,
+    ) -> None:
         """Explicit search_dirs take precedence over built-in plugins with identical names."""
 
-        custom_shell_dir = tmp_path / "shell_socket"
-        custom_shell_dir.mkdir()
-
-        code = """from collections.abc import Mapping
-from declusor import contract, testing
-
-class CustomShellConfig(contract.ParsedArguments, total=False):
-    pass
-
-class CustomShellPlugin(contract.IImplantExtension[CustomShellConfig]):
-    name = "shell_socket"
-    description = "Custom CLI shell override"
-    target_runtime = "posix_sh"
-    options_type = CustomShellConfig
-    routes = {}
-
-    @classmethod
-    def configure_parser(cls, parser, /) -> None:
-        pass
-
-    @classmethod
-    def extract_options(cls, raw: Mapping[str, object], /) -> CustomShellConfig:
-        return CustomShellConfig()
-
-    @classmethod
-    def build_config(cls, host, port, options, /, filesystem=None, mode=None):
-        return None
-
-    @classmethod
-    def validate(cls, plugin_config, /) -> None:
-        pass
-
-    @classmethod
-    def build_runtime(cls, plugin_config, /):
-        return testing.DummyImplantRuntime()
-"""
-        (custom_shell_dir / "implant.py").write_text(code, encoding="utf-8")
+        _write_synthetic_implant(
+            tests_data_dir,
+            tmp_path / "shell_socket",
+            name="shell_socket",
+            description="Custom CLI shell override",
+        )
 
         manager = core.ImplantManager()
         manager.discover([tmp_path], enable_entry_points=False)
@@ -842,6 +647,7 @@ class CustomShellPlugin(contract.IImplantExtension[CustomShellConfig]):
     def test_discover__user_dropin_overrides_entry_point(
         self,
         tmp_path: Path,
+        tests_data_dir: Path,
     ) -> None:
         """User drop-in plugins override entry-point plugins with the same identifier."""
 
@@ -855,43 +661,11 @@ class CustomShellPlugin(contract.IImplantExtension[CustomShellConfig]):
             return [entry_point]
 
         user_plugins = tmp_path / "user_plugins"
-        plugin_folder = user_plugins / "precedence_agent"
-        plugin_folder.mkdir(parents=True)
-        (plugin_folder / "implant.py").write_text(
-            """from collections.abc import Mapping
-from declusor import contract, testing
-
-class UserConfig(contract.ParsedArguments, total=False):
-    pass
-
-class UserPlugin(contract.IImplantExtension[UserConfig]):
-    name = "precedence_agent"
-    description = "User drop-in implementation"
-    target_runtime = "python"
-    options_type = UserConfig
-    routes = {}
-
-    @classmethod
-    def configure_parser(cls, parser, /) -> None:
-        pass
-
-    @classmethod
-    def extract_options(cls, raw: Mapping[str, object], /) -> UserConfig:
-        return UserConfig()
-
-    @classmethod
-    def build_config(cls, host, port, options, /, filesystem=None, mode=None):
-        return None
-
-    @classmethod
-    def validate(cls, plugin_config, /) -> None:
-        pass
-
-    @classmethod
-    def build_runtime(cls, plugin_config, /):
-        return testing.DummyImplantRuntime()
-""",
-            encoding="utf-8",
+        _write_synthetic_implant(
+            tests_data_dir,
+            user_plugins / "precedence_agent",
+            name="precedence_agent",
+            description="User drop-in implementation",
         )
 
         manager = core.ImplantManager()
@@ -900,7 +674,11 @@ class UserPlugin(contract.IImplantExtension[UserConfig]):
         assert manager.get("precedence_agent").description == "User drop-in implementation"
         assert manager.get_source("precedence_agent") == "user-dropin:precedence_agent"
 
-    def test_discover__custom_search_dirs_overrides_entry_point(self, tmp_path: Path) -> None:
+    def test_discover__custom_search_dirs_overrides_entry_point(
+        self,
+        tmp_path: Path,
+        tests_data_dir: Path,
+    ) -> None:
         """Explicit search_dirs take precedence over entry points with identical names."""
 
         class EntryPointPlugin(DummyValidPlugin):
@@ -912,43 +690,12 @@ class UserPlugin(contract.IImplantExtension[UserConfig]):
         def loader(*, group: str) -> Iterable[contract.IEntryPoint[contract.ImplantExtensionType]]:
             return [ep]
 
-        custom_dir = tmp_path / "contested_plugin"
-        custom_dir.mkdir()
-
-        code = """from collections.abc import Mapping
-from declusor import contract, testing
-
-class ContestedConfig(contract.ParsedArguments, total=False):
-    pass
-
-class ContestedPlugin(contract.IImplantExtension[ContestedConfig]):
-    name = "contested_plugin"
-    description = "CLI custom dir version"
-    target_runtime = "python"
-    options_type = ContestedConfig
-    routes = {}
-
-    @classmethod
-    def configure_parser(cls, parser, /) -> None:
-        pass
-
-    @classmethod
-    def extract_options(cls, raw: Mapping[str, object], /) -> ContestedConfig:
-        return ContestedConfig()
-
-    @classmethod
-    def build_config(cls, host, port, options, /, filesystem=None, mode=None):
-        return None
-
-    @classmethod
-    def validate(cls, plugin_config, /) -> None:
-        pass
-
-    @classmethod
-    def build_runtime(cls, plugin_config, /):
-        return testing.DummyImplantRuntime()
-"""
-        (custom_dir / "implant.py").write_text(code, encoding="utf-8")
+        _write_synthetic_implant(
+            tests_data_dir,
+            tmp_path / "contested_plugin",
+            name="contested_plugin",
+            description="CLI custom dir version",
+        )
 
         manager = core.ImplantManager()
         manager.discover([tmp_path], enable_entry_points=True, entry_points_loader=loader)
@@ -959,47 +706,17 @@ class ContestedPlugin(contract.IImplantExtension[ContestedConfig]):
     def test_discover__user_implants_dir__loads_plugins_when_directory_exists(
         self,
         tmp_path: Path,
+        tests_data_dir: Path,
     ) -> None:
         """When USER_IMPLANTS_DIR exists, drop-in plugins are loaded with 'user-dropin' source."""
 
         user_plugins = tmp_path / "user_plugins"
-        plugin_folder = user_plugins / "user_agent"
-        plugin_folder.mkdir(parents=True)
-
-        code = """from collections.abc import Mapping
-from declusor import contract, testing
-
-class UserConfig(contract.ParsedArguments, total=False):
-    pass
-
-class UserPlugin(contract.IImplantExtension[UserConfig]):
-    name = "user_agent"
-    description = "User drop-in agent"
-    target_runtime = "python"
-    options_type = UserConfig
-    routes = {}
-
-    @classmethod
-    def configure_parser(cls, parser, /) -> None:
-        pass
-
-    @classmethod
-    def extract_options(cls, raw: Mapping[str, object], /) -> UserConfig:
-        return UserConfig()
-
-    @classmethod
-    def build_config(cls, host, port, options, /, filesystem=None, mode=None):
-        return None
-
-    @classmethod
-    def validate(cls, plugin_config, /) -> None:
-        pass
-
-    @classmethod
-    def build_runtime(cls, plugin_config, /):
-        return testing.DummyImplantRuntime()
-"""
-        (plugin_folder / "implant.py").write_text(code, encoding="utf-8")
+        _write_synthetic_implant(
+            tests_data_dir,
+            user_plugins / "user_agent",
+            name="user_agent",
+            description="User drop-in agent",
+        )
 
         manager = core.ImplantManager()
         manager.discover(enable_entry_points=False, user_implants_dir=user_plugins)

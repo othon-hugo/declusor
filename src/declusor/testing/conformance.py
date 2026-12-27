@@ -34,7 +34,20 @@ def assert_conforms_to_implant[T: contract.ParsedArguments](
     assert inspect.isclass(implant_cls), f"{implant_cls!r} must be a class."
     assert issubclass(implant_cls, contract.IImplantExtension), f"{implant_cls!r} must subclass contract.IImplantExtension."
 
-    # Invariant 1: Metadata presence
+    _assert_implant_metadata_and_routes(implant_cls)
+
+    parser = util.Parser(prog="test")
+    implant_cls.configure_parser(parser)
+
+    runtime = _assert_implant_config_and_runtime(implant_cls, sample_options=sample_options, tmp_path=tmp_path)
+    _assert_implant_connection_lifecycle(runtime)
+
+
+def _assert_implant_metadata_and_routes[T: contract.ParsedArguments](
+    implant_cls: type[contract.IImplantExtension[T]],
+) -> None:
+    """Verify implant metadata attributes, capabilities, and normalized routes."""
+
     assert isinstance(implant_cls.name, str) and implant_cls.name.strip(), "implant.name must be a non-empty string."
     assert isinstance(implant_cls.description, str), "implant.description must be a string."
     assert isinstance(implant_cls.version, str), "implant.version must be a string."
@@ -65,11 +78,15 @@ def assert_conforms_to_implant[T: contract.ParsedArguments](
 
         normalized_routes.add(normalized_route)
 
-    # Invariant 2: Parser configuration
-    parser = util.Parser(prog="test")
-    implant_cls.configure_parser(parser)
 
-    # Invariant 3: Config construction via extract_options and build_config
+def _assert_implant_config_and_runtime[T: contract.ParsedArguments](
+    implant_cls: type[contract.IImplantExtension[T]],
+    *,
+    sample_options: Mapping[str, object] | None,
+    tmp_path: Path | None,
+) -> contract.IImplantRuntime:
+    """Verify implant config construction, validation, launcher delivery, and runtime creation."""
+
     options = implant_cls.extract_options(sample_options or {})
 
     if tmp_path is not None:
@@ -93,10 +110,8 @@ def assert_conforms_to_implant[T: contract.ParsedArguments](
     assert implant_config.port == 9000
     assert implant_config.options_type == implant_cls.options_type
 
-    # Invariant 4: Validation
     implant_cls.validate(implant_config)
 
-    # Invariant 5: Runtime creation & shell-safe launcher delivery
     for kind in implant_cls.supported_launcher_kinds:
         kind_config = dataclasses.replace(implant_config, launcher_kind=kind)
         implant_cls.validate(kind_config)
@@ -116,7 +131,12 @@ def assert_conforms_to_implant[T: contract.ParsedArguments](
     all_libraries = runtime.processor.load_all_libraries()
     assert isinstance(all_libraries, Mapping), "runtime.processor.load_all_libraries() must return a Mapping."
 
-    # Invariant 6: Connection instantiation and behavioral lifecycle
+    return runtime
+
+
+def _assert_implant_connection_lifecycle(runtime: contract.IImplantRuntime) -> None:
+    """Verify connection instantiation, state guards, and idempotent closure."""
+
     dummy_transport = doubles.DummyTransport()
     connection = runtime.create_connection(dummy_transport)
 
@@ -141,10 +161,8 @@ def assert_conforms_to_implant[T: contract.ParsedArguments](
     assert connection.state == contract.ConnectionState.CLOSED, f"Connection state after close() must be CLOSED, got {connection.state}."
     assert dummy_transport.is_closed, "Transport must be closed after connection.close()."
 
-    # Idempotent close
     connection.close()
 
-    # Reject operations on closed connection
     with pytest.raises(config.ConnectionClosed):
         connection.write(b"probe_after_close")
 
@@ -167,7 +185,31 @@ def assert_conforms_to_transport[T: contract.ParsedArguments](
     assert inspect.isclass(transport_cls), f"{transport_cls!r} must be a class."
     assert issubclass(transport_cls, contract.ITransportExtension), f"{transport_cls!r} must subclass contract.ITransportExtension."
 
-    # Invariant 1: Metadata presence
+    _assert_transport_metadata(transport_cls)
+
+    parser = util.Parser(prog="test")
+    transport_cls.configure_parser(parser)
+
+    options = transport_cls.extract_options(sample_options or {})
+    transport_config = transport_cls.build_config("127.0.0.1", 0, options)
+
+    assert isinstance(transport_config, contract.TransportConfig), f"build_config must return TransportConfig, got {type(transport_config)}."
+    assert transport_config.kind == transport_cls.name
+    assert transport_config.host == "127.0.0.1"
+    assert transport_config.port == 0
+    assert transport_config.options_type == transport_cls.options_type
+
+    transport_cls.validate(transport_config)
+
+    runtime = transport_cls.build_runtime(transport_config)
+    _assert_transport_runtime_and_connectors(transport_cls, runtime)
+
+
+def _assert_transport_metadata[T: contract.ParsedArguments](
+    transport_cls: type[contract.ITransportExtension[T]],
+) -> None:
+    """Verify transport extension metadata and capability descriptors."""
+
     assert isinstance(transport_cls.name, str) and transport_cls.name.strip(), "transport.name must be a non-empty string."
     assert isinstance(transport_cls.description, str), "transport.description must be a string."
     assert isinstance(transport_cls.version, str), "transport.version must be a string."
@@ -182,25 +224,13 @@ def assert_conforms_to_transport[T: contract.ParsedArguments](
     assert isinstance(capabilities, contract.TransportCapabilities)
     assert capabilities.supported_runtimes == transport_cls.supported_target_runtimes
 
-    # Invariant 2: Parser configuration
-    parser = util.Parser(prog="test")
-    transport_cls.configure_parser(parser)
 
-    # Invariant 3: Config construction via extract_options and build_config
-    options = transport_cls.extract_options(sample_options or {})
-    transport_config = transport_cls.build_config("127.0.0.1", 0, options)
+def _assert_transport_runtime_and_connectors[T: contract.ParsedArguments](
+    transport_cls: type[contract.ITransportExtension[T]],
+    runtime: contract.ITransportRuntime,
+) -> None:
+    """Verify transport runtime listener, wrapping, and connector rendering invariants."""
 
-    assert isinstance(transport_config, contract.TransportConfig), f"build_config must return TransportConfig, got {type(transport_config)}."
-    assert transport_config.kind == transport_cls.name
-    assert transport_config.host == "127.0.0.1"
-    assert transport_config.port == 0
-    assert transport_config.options_type == transport_cls.options_type
-
-    # Invariant 4: Validation
-    transport_cls.validate(transport_config)
-
-    # Invariant 5: Runtime creation, listener lifecycle, and transport wrapping
-    runtime = transport_cls.build_runtime(transport_config)
     assert isinstance(runtime, contract.ITransportRuntime), f"build_runtime must return ITransportRuntime, got {type(runtime)}."
 
     listener = runtime.create_listener()
@@ -223,7 +253,6 @@ def assert_conforms_to_transport[T: contract.ParsedArguments](
     with pytest.raises(TypeError):
         runtime.wrap_transport(None)  # type: ignore[arg-type]
 
-    # Invariant 6: Target-side client connector generation & syntax checks
     for target_runtime in transport_cls.supported_target_runtimes:
         connector = runtime.render_client_connector(target_runtime)
         assert isinstance(connector, str) and connector.strip(), f"render_client_connector({target_runtime!r}) must return a non-empty string."

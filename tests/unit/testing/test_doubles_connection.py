@@ -32,14 +32,14 @@ class TestDummyConnectionLifecycle:
             conn.handshake()
 
     def test_close_transitions_to_closed(self) -> None:
-        """Ensure close() transitions state to CLOSED and marks closed flag."""
+        """Ensure close() transitions state to CLOSED and marks is_closed flag."""
 
         conn = testing.DummyConnection()
-        assert not conn.closed
+        assert not conn.is_closed
 
         conn.close()
 
-        assert conn.closed
+        assert conn.is_closed
         assert conn.state == contract.ConnectionState.CLOSED
 
     def test_context_manager_lifecycle(self) -> None:
@@ -48,8 +48,8 @@ class TestDummyConnectionLifecycle:
         conn = testing.DummyConnection()
 
         with conn:
-            assert not conn.closed
-        assert conn.closed
+            assert not conn.is_closed
+        assert conn.is_closed
         assert conn.state == contract.ConnectionState.CLOSED
 
 

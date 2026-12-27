@@ -44,12 +44,6 @@ class DummyConnection(contract.IConnection):
         self.read_error: BaseException | None = None
 
     @property
-    def closed(self) -> bool:
-        """Return True when the connection has transitioned to CLOSED."""
-
-        return self.is_closed
-
-    @property
     def state(self) -> contract.ConnectionState:
         """Return the current connection state."""
 

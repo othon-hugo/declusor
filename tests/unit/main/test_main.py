@@ -379,7 +379,7 @@ class TestRunAgentOrchestration:
         assert exit_code == config.ExitCode.SUCCESS
         assert observed_handler_in_run and observed_handler_in_run[0] is not original_handler
         assert signal.getsignal(signal.SIGTERM) is original_handler
-        assert dummy_conn.closed is True
+        assert dummy_conn.is_closed is True
 
     def test_main__invoked_from_worker_thread__skips_sigterm_registration_without_error(self) -> None:
         """Running main.run on a non-main thread skips signal registration safely."""

@@ -4,43 +4,26 @@ import pytest
 
 from declusor import config, core, testing
 
-
-class _ShellImplant(testing.DummyImplant):
-    """Test implant targeting posix_sh."""
-
-    name = "shell_test"
-    target_runtime = config.TargetRuntime.POSIX_SH.value
-
-
-class _BinaryImplant(testing.DummyImplant):
-    """Test implant requiring a binary-safe stream."""
-
-    name = "binary_test"
-    target_runtime = config.TargetRuntime.PYTHON.value
-    requires_binary_stream = True
-
-
-class _TextOnlyTransport(testing.DummyTransportExtension):
-    """Test transport that is neither binary-safe nor socket-upgrade capable."""
-
-    name = "text_only"
-    supported_target_runtimes = frozenset({config.TargetRuntime.PYTHON.value})
-    binary_safe = False
-    supports_socket_upgrade = False
-
-
-class _PosixTransport(testing.DummyTransportExtension):
-    """Test transport supporting both python and posix_sh."""
-
-    name = "posix_ok"
-    supported_target_runtimes = frozenset({config.TargetRuntime.PYTHON.value, config.TargetRuntime.POSIX_SH.value})
-
-
-class _PythonOnlyTransport(testing.DummyTransportExtension):
-    """Test transport supporting python only."""
-
-    name = "py_only"
-    supported_target_runtimes = frozenset({config.TargetRuntime.PYTHON.value})
+_ShellImplant = testing.make_dummy_implant("shell_test", target_runtime=config.TargetRuntime.POSIX_SH.value)
+_BinaryImplant = testing.make_dummy_implant(
+    "binary_test",
+    target_runtime=config.TargetRuntime.PYTHON.value,
+    requires_binary_stream=True,
+)
+_TextOnlyTransport = testing.make_dummy_transport(
+    "text_only",
+    supported_target_runtimes=frozenset({config.TargetRuntime.PYTHON.value}),
+    binary_safe=False,
+    supports_socket_upgrade=False,
+)
+_PosixTransport = testing.make_dummy_transport(
+    "posix_ok",
+    supported_target_runtimes=frozenset({config.TargetRuntime.PYTHON.value, config.TargetRuntime.POSIX_SH.value}),
+)
+_PythonOnlyTransport = testing.make_dummy_transport(
+    "py_only",
+    supported_target_runtimes=frozenset({config.TargetRuntime.PYTHON.value}),
+)
 
 
 class TestSessionCompatibilityEvaluation:

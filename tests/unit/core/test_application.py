@@ -315,7 +315,7 @@ class TestApplicationLifecycle:
         assert active_session.transport_name == session_cfg.transport.kind
         assert any("Listening on " in msg for msg in view.info_messages)
         assert any("Session established with " in msg for msg in view.success_messages)
-        assert dummy_conn.closed is True
+        assert dummy_conn.is_closed is True
         assert listener.is_closed is True
 
     def test_application_run__delivery_modes_and_wrappers__respects_config_overrides(self, tmp_path: Path) -> None:
@@ -420,7 +420,7 @@ class TestApplicationLifecycle:
         with pytest.raises(config.ConnectionError, match="Protocol handshake timed out"):
             app.run(session_cfg)
 
-        assert dummy_conn.closed is True
+        assert dummy_conn.is_closed is True
         assert listener.is_closed is True
 
 

@@ -68,7 +68,7 @@ def make_in_memory_app() -> InMemoryAppFactory:
         router = core.Router()
         view = testing.DummyView()
         input_source = testing.DummyInputSource(inputs)
-        prompt_loop = presentation.PromptLoop(prompt_name, router=router, session=None)
+        prompt_loop = presentation.PromptLoop(prompt_name)
 
         implant_manager = core.ImplantManager()
         implant_manager.register(implant if implant is not None else testing.DummyImplant)

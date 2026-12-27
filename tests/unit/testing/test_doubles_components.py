@@ -110,7 +110,7 @@ class TestDummyImplant:
         assert testing.DummyImplant.configured_parsers == [parser]
 
     def test_options_extraction_and_config_building(self) -> None:
-        """Ensure extract_options and build_config construct valid PluginConfig."""
+        """Ensure extract_options and build_config construct valid ImplantConfig."""
 
         raw = {"sample_key": "sample_val"}
         options = testing.DummyImplant.extract_options(raw)
@@ -271,7 +271,7 @@ class TestDummyApplication:
     """Verify behavior of the DummyApplication double."""
 
     def test_run_calls_recording(self) -> None:
-        """Ensure run records PluginConfig calls."""
+        """Ensure run records SessionConfig calls."""
 
         cfg = testing.create_dummy_session_config()
         app = testing.DummyApplication()
@@ -280,7 +280,7 @@ class TestDummyApplication:
         assert app.run_calls == [cfg]
 
     def test_register_plugin(self) -> None:
-        """Ensure register_plugin adds plugin to internal PluginManager."""
+        """Ensure register adds implant to internal ImplantManager."""
 
         app = testing.DummyApplication()
         assert isinstance(app.implant_manager, core.ImplantManager)

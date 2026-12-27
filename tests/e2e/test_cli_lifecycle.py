@@ -94,7 +94,7 @@ class TestCompositionRootE2E:
         router = core.Router()
         view = testing.DummyView()
         input_source = testing.DummyInputSource(["command whoami", "exit"])
-        session_runner = presentation.PromptLoop("declusor_e2e", router=router, session=None)
+        session_runner = presentation.PromptLoop("declusor_e2e")
         _, server_tx = testing.create_memory_transport_pair()
         listener = testing.MemoryTransportListener(incoming_transports=[server_tx])
 
