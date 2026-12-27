@@ -279,37 +279,6 @@ class TestPySocketIntegration:
             proc.kill()
             proc.wait(timeout=5.0)
 
-    def test_py_socket__send_python_payload__succeeds(self) -> None:
-        """Verify send_python_payload compiles and executes code seamlessly on client."""
-
-        listener = transport.TcpListener("127.0.0.1", 0)
-        port = listener.port
-
-        runtime, _ = _build_tcp_runtime(port)
-
-        proc = self._spawn_launcher(runtime.launcher)
-        raw_transport: contract.ITransport | None = None
-
-        try:
-            raw_transport = listener.accept(timeout=5.0)
-            runtime.bootstrap_stage1(raw_transport)
-            connection = runtime.create_connection(raw_transport)
-            assert isinstance(connection, py_socket.PySocketConnection)
-            connection.handshake()
-
-            connection.send_python_payload("print('send_python_payload_verified')\n")
-
-            response = b"".join(connection.read())
-            assert b"send_python_payload_verified" in response
-
-            connection.close()
-        finally:
-            if raw_transport is not None:
-                raw_transport.close()
-            listener.close()
-            proc.kill()
-            proc.wait(timeout=5.0)
-
     def test_py_socket__executes_source_in_memory(self) -> None:
         """Verify Python source executes directly in memory over STDIN bus."""
 

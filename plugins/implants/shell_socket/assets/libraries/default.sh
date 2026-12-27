@@ -171,52 +171,15 @@ archive_dir() {
     fi
 }
 
-# Extract a compressed archive from a file path or piped stdin ('-') into a destination directory
-extract_archive() {
-    local src="$1" dest="${2:-.}"
+# Extract a gzip-compressed tar archive from a file path or stdin ('-') safely using Python
+_extract_tar_python() {
+    local src="$1" dest="$2"
 
-    mkdir -p "$dest" 2>/dev/null || return 1
-
-    if [ "$src" = "-" ]; then
-        if have tar; then
-            tar -xzf - -C "$dest" 2>/dev/null || { decompress_gzip | tar -xf - -C "$dest" 2>/dev/null; }
-        elif have python3; then
-            python3 -c '
+    python3 -c '
 import inspect, io, os, sys, tarfile
-dest = sys.argv[1]
-with tarfile.open(fileobj=io.BytesIO(sys.stdin.buffer.read()), mode="r:gz") as tar:
-    if "filter" in inspect.signature(tar.extractall).parameters:
-        tar.extractall(dest, filter="data")
-    else:
-        root = os.path.realpath(dest)
-        prefix = root + os.sep
-        safe = []
-        for m in tar.getmembers():
-            if m.isdev() or m.isfifo():
-                raise ValueError("Unsafe member")
-            tp = os.path.realpath(os.path.join(root, m.name))
-            if tp != root and not tp.startswith(prefix):
-                raise ValueError("Escaping member")
-            if m.issym() or m.islnk():
-                lb = os.path.dirname(tp) if m.issym() else root
-                lt = os.path.realpath(os.path.join(lb, m.linkname))
-                if lt != root and not lt.startswith(prefix):
-                    raise ValueError("Escaping link")
-            safe.append(m)
-        tar.extractall(root, members=safe)
-' "$dest" 2>/dev/null
-        else
-            return 1
-        fi
-    else
-        [ -f "$src" ] || return 1
-        if have tar; then
-            tar -xzf "$src" -C "$dest" 2>/dev/null || { decompress_gzip < "$src" | tar -xf - -C "$dest" 2>/dev/null; }
-        elif have python3; then
-            python3 -c '
-import inspect, os, sys, tarfile
-dest = sys.argv[2]
-with tarfile.open(sys.argv[1], "r:gz") as tar:
+src, dest = sys.argv[1], sys.argv[2]
+open_kwargs = {"fileobj": io.BytesIO(sys.stdin.buffer.read())} if src == "-" else {"name": src}
+with tarfile.open(mode="r:gz", **open_kwargs) as tar:
     if "filter" in inspect.signature(tar.extractall).parameters:
         tar.extractall(dest, filter="data")
     else:
@@ -237,6 +200,28 @@ with tarfile.open(sys.argv[1], "r:gz") as tar:
             safe.append(m)
         tar.extractall(root, members=safe)
 ' "$src" "$dest" 2>/dev/null
+}
+
+# Extract a compressed archive from a file path or piped stdin ('-') into a destination directory
+extract_archive() {
+    local src="$1" dest="${2:-.}"
+
+    mkdir -p "$dest" 2>/dev/null || return 1
+
+    if [ "$src" = "-" ]; then
+        if have tar; then
+            tar -xzf - -C "$dest" 2>/dev/null || { decompress_gzip | tar -xf - -C "$dest" 2>/dev/null; }
+        elif have python3; then
+            _extract_tar_python "-" "$dest"
+        else
+            return 1
+        fi
+    else
+        [ -f "$src" ] || return 1
+        if have tar; then
+            tar -xzf "$src" -C "$dest" 2>/dev/null || { decompress_gzip < "$src" | tar -xf - -C "$dest" 2>/dev/null; }
+        elif have python3; then
+            _extract_tar_python "$src" "$dest"
         else
             return 1
         fi

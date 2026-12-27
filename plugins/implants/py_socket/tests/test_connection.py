@@ -245,50 +245,6 @@ class TestPySocketConnectionLifecycle:
         with pytest.raises(config.ConnectionHandshakeError, match="Failed waiting for client ACK"):
             conn.handshake()
 
-    def test_send_python_payload__when_bytecode_compatible__transmits_marshaled_bytecode(
-        self,
-        dummy_file_store: testing.DummyImplantFileStore,
-    ) -> None:
-        """Verify send_python_payload transmits marshaled bytecode when connection is bytecode compatible."""
-
-        dummy_trans = testing.DummyTransport()
-        renderer = py_socket.PySocketRenderer()
-        conn = py_socket.PySocketConnection(dummy_trans, renderer, dummy_file_store)
-        conn._state = contract.ConnectionState.CONNECTED
-        conn._is_bytecode_compatible = True
-
-        conn.send_python_payload("answer = 42\n")
-
-        # Extract payload from TLV frame
-        written = dummy_trans.written_bytes
-        channel, length = struct.unpack(">BI", written[:5])
-        payload = written[5 : 5 + length]
-
-        assert channel == config.ChannelType.STDIN
-        expected_payload = util.lang.python.compile_and_serialize("answer = 42\n", "<remote>")
-        assert payload == expected_payload
-
-    def test_send_python_payload__when_incompatible__transmits_utf8_source(
-        self,
-        dummy_file_store: testing.DummyImplantFileStore,
-    ) -> None:
-        """Verify send_python_payload transmits UTF-8 source string when bytecode incompatible."""
-
-        dummy_trans = testing.DummyTransport()
-        renderer = py_socket.PySocketRenderer()
-        conn = py_socket.PySocketConnection(dummy_trans, renderer, dummy_file_store)
-        conn._state = contract.ConnectionState.CONNECTED
-        conn._is_bytecode_compatible = False
-
-        conn.send_python_payload("answer = 42\n")
-
-        written = dummy_trans.written_bytes
-        channel, length = struct.unpack(">BI", written[:5])
-        payload = written[5 : 5 + length]
-
-        assert channel == config.ChannelType.STDIN
-        assert payload == b"answer = 42\n"
-
     def test_close__repeated_calls__is_idempotent(
         self,
         dummy_file_store: testing.DummyImplantFileStore,

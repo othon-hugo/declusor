@@ -13,7 +13,6 @@ __all__ = [
 
 _FRAMING_LABEL: Final[str] = "chunked_tlv"
 _LIBRARIES_FILENAME: Final[str] = "<libraries>"
-_REMOTE_FILENAME: Final[str] = "<remote>"
 _COMMAND_WAIT_TIMEOUT_SECONDS: Final[float] = 0.1
 
 
@@ -174,24 +173,6 @@ class PySocketConnection(contract.IConnection):
 
         return libraries_source.encode("utf-8")
 
-    def send_python_payload(self, source: str, filename: str = _REMOTE_FILENAME) -> None:
-        """Send a Python payload in the negotiated encoding.
-
-        Raises:
-            config.ConnectionError: If bytecode compilation fails with ``SyntaxError``.
-        """
-
-        if self._is_bytecode_compatible:
-            try:
-                payload = util.lang.python.compile_and_serialize(source, filename)
-            except SyntaxError as error:
-                raise config.ConnectionError(f"Failed to compile Python payload ({filename}): {error}") from error
-
-            self.write(payload)
-            return
-
-        self.write(source.encode("utf-8"))
-
     def handshake(self) -> None:
         """Perform the Python agent initialization handshake.
 
@@ -268,75 +249,17 @@ class PySocketConnection(contract.IConnection):
 
         self.ensure_can_perform_io()
 
-        with self._lock:
-            has_command = self._active_commands > 0
-
-        if not has_command:
-            self._command_ready.wait(timeout=_COMMAND_WAIT_TIMEOUT_SECONDS)
-            self.ensure_can_perform_io()
-
-            with self._lock:
-                has_command = self._active_commands > 0
-
-            if not has_command:
-                return
-
-        with self._lock:
-            if self._active_commands > 0:
-                self._active_commands -= 1
-
-                if self._active_commands == 0:
-                    self._command_ready.clear()
+        if not self._acquire_active_command():
+            return
 
         has_received_frame = False
 
         while True:
-            try:
-                first_chunk = self._transport.read(util.TLV_HEADER_SIZE)
-            except config.ConnectionTimeoutError:
-                if has_received_frame:
-                    self.close()
-                else:
-                    with self._lock:
-                        self._active_commands += 1
-                        self._command_ready.set()
-                raise
-            except (config.ConnectionClosed, config.ConnectionError) as error:
-                self.close()
-                raise config.ConnectionClosed(f"Connection interrupted during read: {error}") from error
-
-            if not first_chunk:
-                self.close()
-                raise config.ConnectionClosed("Connection interrupted during read: EOF before TLV header.")
-
-            if len(first_chunk) < util.TLV_HEADER_SIZE:
-                try:
-                    header = first_chunk + self._transport.read_exact(util.TLV_HEADER_SIZE - len(first_chunk))
-                except config.ConnectionTimeoutError:
-                    self.close()
-                    raise
-                except (config.ConnectionClosed, config.ConnectionError) as error:
-                    self.close()
-                    raise config.ConnectionClosed(f"Connection interrupted during read: {error}") from error
-            else:
-                header = first_chunk
-
-            try:
-                channel, length = util.unpack_tlv_header(header, max_size=self._max_tlv_frame_size)
-            except ValueError as error:
-                self.close()
-                raise config.ConnectionClosed(str(error)) from error
+            channel, length = self._read_next_tlv_header(has_received_frame=has_received_frame)
 
             if channel == config.ChannelType.PROCESS_EXIT:
                 if length > 0:
-                    try:
-                        self._transport.read_exact(length)
-                    except config.ConnectionTimeoutError:
-                        self.close()
-                        raise
-                    except (config.ConnectionClosed, config.ConnectionError) as error:
-                        self.close()
-                        raise config.ConnectionClosed(f"Connection interrupted reading exit frame: {error}") from error
+                    self._read_frame_payload(length, error_context="reading exit frame")
 
                 return
 
@@ -345,17 +268,78 @@ class PySocketConnection(contract.IConnection):
             if length == 0:
                 continue
 
-            try:
-                payload = self._transport.read_exact(length)
-            except config.ConnectionTimeoutError:
-                self.close()
-                raise
-            except (config.ConnectionClosed, config.ConnectionError) as error:
-                self.close()
-                raise config.ConnectionClosed(f"Connection interrupted reading payload: {error}") from error
+            payload = self._read_frame_payload(length, error_context="reading payload")
 
             if channel in (config.ChannelType.STDOUT, config.ChannelType.STDERR):
                 yield payload
+
+    def _acquire_active_command(self) -> bool:
+        """Wait briefly for an active command slot and consume one if available."""
+
+        with self._lock:
+            has_command = self._active_commands > 0
+
+        if not has_command:
+            self._command_ready.wait(timeout=_COMMAND_WAIT_TIMEOUT_SECONDS)
+            self.ensure_can_perform_io()
+
+        with self._lock:
+            if self._active_commands <= 0:
+                return False
+
+            self._active_commands -= 1
+
+            if self._active_commands == 0:
+                self._command_ready.clear()
+
+        return True
+
+    def _read_next_tlv_header(self, *, has_received_frame: bool) -> tuple[int, int]:
+        """Read and unpack the next TLV header, restoring command state on boundary timeout."""
+
+        try:
+            first_chunk = self._transport.read(util.TLV_HEADER_SIZE)
+        except config.ConnectionTimeoutError:
+            if has_received_frame:
+                self.close()
+            else:
+                with self._lock:
+                    self._active_commands += 1
+                    self._command_ready.set()
+            raise
+        except (config.ConnectionClosed, config.ConnectionError) as error:
+            self.close()
+            raise config.ConnectionClosed(f"Connection interrupted during read: {error}") from error
+
+        if not first_chunk:
+            self.close()
+            raise config.ConnectionClosed("Connection interrupted during read: EOF before TLV header.")
+
+        if len(first_chunk) < util.TLV_HEADER_SIZE:
+            header = first_chunk + self._read_frame_payload(
+                util.TLV_HEADER_SIZE - len(first_chunk),
+                error_context="during read",
+            )
+        else:
+            header = first_chunk
+
+        try:
+            return util.unpack_tlv_header(header, max_size=self._max_tlv_frame_size)
+        except ValueError as error:
+            self.close()
+            raise config.ConnectionClosed(str(error)) from error
+
+    def _read_frame_payload(self, length: int, *, error_context: str) -> bytes:
+        """Read exactly ``length`` bytes, closing fail-closed on any transport error."""
+
+        try:
+            return self._transport.read_exact(length)
+        except config.ConnectionTimeoutError:
+            self.close()
+            raise
+        except (config.ConnectionClosed, config.ConnectionError) as error:
+            self.close()
+            raise config.ConnectionClosed(f"Connection interrupted {error_context}: {error}") from error
 
     def close(self) -> None:
         """Close the underlying transport idempotently."""

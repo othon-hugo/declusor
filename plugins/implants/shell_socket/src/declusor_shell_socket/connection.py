@@ -29,7 +29,6 @@ class ShellSocketConnection(contract.IConnection):
         buffer_size: int = DEFAULT_BUFFER_SIZE,
         fixed_nonce: str | None = None,
         nonce_factory: Callable[[], str] = util.generate_nonce,
-        initial_state: contract.ConnectionState = contract.ConnectionState.CREATED,
     ) -> None:
         """Initialize a new POSIX shell-socket client connection.
 
@@ -41,7 +40,6 @@ class ShellSocketConnection(contract.IConnection):
             buffer_size: Positive internal read chunk buffer size in bytes.
             fixed_nonce: Optional fixed transaction delimiter nonce.
             nonce_factory: Factory callable generating unique transaction nonces.
-            initial_state: Initial lifecycle state of the connection.
 
         Raises:
             TypeError: If any required collaborator is ``None`` or ``nonce_factory`` is not callable.
@@ -77,7 +75,7 @@ class ShellSocketConnection(contract.IConnection):
         self._nonce_ready = util.TaskEvent()
         self._lock = util.TaskLock()
 
-        self._state = initial_state
+        self._state = contract.ConnectionState.CREATED
         self._read_buffer = bytearray()
         self._pending_strip_newline = False
 
@@ -134,18 +132,6 @@ class ShellSocketConnection(contract.IConnection):
         """Set the underlying transport timeout."""
 
         self._transport.timeout = value
-
-    @property
-    def delim(self) -> bytes:
-        """Delimiter sequence marking end of output for the active command nonce."""
-
-        with self._lock:
-            nonce = self._current_nonce
-
-        if not nonce:
-            raise config.ConnectionError("No active command nonce.")
-
-        return util.format_ephemeral_delimiter(nonce)
 
     def handshake(self) -> None:
         """Perform the client initialization handshake.
@@ -215,6 +201,31 @@ class ShellSocketConnection(contract.IConnection):
 
         self.ensure_can_perform_io()
 
+        nonce = self._acquire_next_nonce()
+
+        if nonce is None:
+            return
+
+        # Compute delimiter directly from the popped local nonce to avoid write/read races.
+        delim = util.format_ephemeral_delimiter(nonce)
+
+        while True:
+            if self._consume_pending_leading_newline():
+                chunk_out, found_delim = self._drain_buffered_output(delim)
+
+                if chunk_out:
+                    yield chunk_out
+
+                if found_delim:
+                    with self._lock:
+                        self._current_nonce = self._nonce_queue[0] if self._nonce_queue else None
+                    return
+
+            self._read_buffer.extend(self._read_transport_chunk(nonce))
+
+    def _acquire_next_nonce(self) -> str | None:
+        """Wait briefly for a queued command nonce and pop the head element."""
+
         with self._lock:
             has_nonce = bool(self._nonce_queue)
 
@@ -224,7 +235,7 @@ class ShellSocketConnection(contract.IConnection):
 
         with self._lock:
             if not self._nonce_queue:
-                return
+                return None
 
             nonce = self._nonce_queue.popleft()
 
@@ -233,73 +244,98 @@ class ShellSocketConnection(contract.IConnection):
 
             self._current_nonce = nonce
 
-        # Compute delimiter directly from the popped local nonce to avoid write/read races.
-        delim = util.format_ephemeral_delimiter(nonce)
-        delim_len = len(delim)
+            return nonce
+
+    def _consume_pending_leading_newline(self) -> bool:
+        """Strip a trailing newline left over after a split EOF delimiter.
+
+        Returns False only when the buffer holds a lone ``\\r`` and must wait
+        for the next byte to distinguish ``\\r\\n`` from bare ``\\r``.
+        """
+
+        if not self._pending_strip_newline:
+            return True
+
         buffer = self._read_buffer
 
-        while True:
-            if self._pending_strip_newline:
-                if buffer:
-                    if buffer.startswith(b"\r\n"):
-                        del buffer[:2]
-                        self._pending_strip_newline = False
-                    elif buffer.startswith(b"\n"):
-                        del buffer[:1]
-                        self._pending_strip_newline = False
-                    elif buffer == b"\r":
-                        # Wait for the next byte to distinguish "\r\n" from bare "\r".
-                        pass
-                    else:
-                        self._pending_strip_newline = False
+        if not buffer:
+            return True
 
-            if not self._pending_strip_newline or len(buffer) > 1:
-                pos = buffer.find(delim)
+        if buffer.startswith(b"\r\n"):
+            del buffer[:2]
+            self._pending_strip_newline = False
+            return True
 
-                if pos != -1:
-                    if pos > 0:
-                        yield bytes(buffer[:pos])
+        if buffer.startswith(b"\n"):
+            del buffer[:1]
+            self._pending_strip_newline = False
+            return True
 
-                    del buffer[: pos + delim_len]
+        if buffer == b"\r":
+            return len(buffer) > 1
 
-                    if buffer.startswith(b"\r\n"):
-                        del buffer[:2]
-                    elif buffer.startswith(b"\n"):
-                        del buffer[:1]
-                    else:
-                        self._pending_strip_newline = True
+        self._pending_strip_newline = False
+        return True
 
-                    with self._lock:
-                        self._current_nonce = self._nonce_queue[0] if self._nonce_queue else None
-                    return
+    def _drain_buffered_output(self, delim: bytes) -> tuple[bytes, bool]:
+        """Extract safe output bytes from ``_read_buffer`` and report whether ``delim`` matched."""
 
-                keep_len = delim_len - 1
+        buffer = self._read_buffer
+        delim_len = len(delim)
+        pos = buffer.find(delim)
 
-                if len(buffer) > keep_len:
-                    safe_cutoff = len(buffer) - keep_len
-                    yield bytes(buffer[:safe_cutoff])
-                    del buffer[:safe_cutoff]
+        if pos != -1:
+            output = bytes(buffer[:pos]) if pos > 0 else b""
+            del buffer[: pos + delim_len]
+            self._strip_post_delimiter_newline()
+            return output, True
 
-            try:
-                chunk = self._transport.read(self._buffer_size)
-            except config.ConnectionTimeoutError:
-                with self._lock:
-                    self._nonce_queue.appendleft(nonce)
-                    self._current_nonce = nonce
-                    self._nonce_ready.set()
-                raise
-            except config.ConnectionClosed:
-                self.close()
-                raise
-            except config.ConnectionError as error:
-                self.close()
-                raise config.ConnectionClosed(f"Connection interrupted during read: {error}") from error
+        keep_len = delim_len - 1
 
-            if not chunk:
-                self.close()
-                raise config.ConnectionClosed("Connection closed by client during response stream.")
+        if len(buffer) <= keep_len:
+            return b"", False
 
-            buffer.extend(chunk)
+        safe_cutoff = len(buffer) - keep_len
+        output = bytes(buffer[:safe_cutoff])
+        del buffer[:safe_cutoff]
+
+        return output, False
+
+    def _strip_post_delimiter_newline(self) -> None:
+        """Consume the newline immediately following an EOF delimiter, or defer if split."""
+
+        buffer = self._read_buffer
+
+        if buffer.startswith(b"\r\n"):
+            del buffer[:2]
+        elif buffer.startswith(b"\n"):
+            del buffer[:1]
+        else:
+            self._pending_strip_newline = True
+
+    def _read_transport_chunk(self, nonce: str) -> bytes:
+        """Read one chunk from the transport, restoring ``nonce`` on timeout."""
+
+        try:
+            chunk = self._transport.read(self._buffer_size)
+        except config.ConnectionTimeoutError:
+            with self._lock:
+                self._nonce_queue.appendleft(nonce)
+                self._current_nonce = nonce
+                self._nonce_ready.set()
+            raise
+        except config.ConnectionClosed:
+            self.close()
+            raise
+        except config.ConnectionError as error:
+            self.close()
+            raise config.ConnectionClosed(f"Connection interrupted during read: {error}") from error
+
+        if not chunk:
+            self.close()
+            raise config.ConnectionClosed("Connection closed by client during response stream.")
+
+        return chunk
 
     def close(self) -> None:
         """Close the underlying transport and clear buffered state idempotently."""

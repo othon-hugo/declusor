@@ -13,6 +13,7 @@ from .renderer import ShellSocketRenderer
 _DEFAULT_ROOT = Path(__file__).resolve().parents[2]
 _CLIENT_FILENAME: Final[str] = "shell_socket_client.sh"
 _STAGER_FILENAME: Final[str] = "shell_socket_stager.sh"
+_CONNECTOR_PLACEHOLDER: Final[str] = ": # DECLUSOR_TRANSPORT_CONNECTOR"
 
 
 class ShellSocketConfig(contract.ParsedArguments, total=False):
@@ -287,9 +288,6 @@ class ShellSocketProcessor(core.AssetProcessor):
             DECLUSOR_HOST=host,
             DECLUSOR_PORT=str(port),
         )
-        with_connector = rendered.replace(": # DECLUSOR_TRANSPORT_CONNECTOR", connector).replace(
-            "# DECLUSOR_TRANSPORT_CONNECTOR",
-            connector,
-        )
+        with_connector = rendered.replace(_CONNECTOR_PLACEHOLDER, connector)
 
         return with_connector.strip().encode("utf-8").hex().encode("ascii")
