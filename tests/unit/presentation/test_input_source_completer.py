@@ -577,3 +577,55 @@ class TestTerminalInputSourceBlocklistFiltering:
         assert completer(prefix, 1) == str(tmp_path / "beta.txt")
         assert completer(prefix, 2) is None
         assert calls == 1
+
+    def test_terminal_input_source_complete_help__completes_registered_routes_once(self) -> None:
+        """help completes command route names for its first argument and stops afterward."""
+
+        readline_double = testing.DummyReadlineAdapter(line_buffer="help u")
+        source = presentation.TerminalInputSource(readline_adapter=readline_double)
+        completer = _get_configured_completer(source, ["help", "upload", "exit"])
+
+        assert completer("u", 0) == "upload"
+        assert completer("u", 1) is None
+
+        readline_double.line_buffer = "help upload "
+        assert completer("", 0) is None
+
+    def test_terminal_input_source_complete_download__completes_host_path_for_second_arg_only(
+        self,
+        tmp_path: Path,
+    ) -> None:
+        """download skips completion for remote source path and completes local destination path."""
+
+        (tmp_path / "local_dest.bin").write_bytes(b"x")
+        readline_double = testing.DummyReadlineAdapter(line_buffer="download /etc/")
+        source = presentation.TerminalInputSource(readline_adapter=readline_double, working_dir=tmp_path)
+        completer = _get_configured_completer(
+            source,
+            ["download"],
+            route_completions={"download": config.RouteCompletionMode.NONE},
+        )
+
+        assert completer("/etc/", 0) is None
+
+        readline_double.line_buffer = "download /etc/passwd "
+        assert completer("", 0) == "local_dest.bin"
+        assert completer("", 1) is None
+
+    def test_terminal_input_source_complete__tab_delimited_command__completes_argument(
+        self,
+        tmp_path: Path,
+    ) -> None:
+        """Tab-separated command and argument still trigger argument completion."""
+
+        (tmp_path / "script.sh").write_bytes(b"")
+        readline_double = testing.DummyReadlineAdapter(line_buffer="upload\t")
+        source = presentation.TerminalInputSource(readline_adapter=readline_double, working_dir=tmp_path)
+        completer = _get_configured_completer(
+            source,
+            ["upload"],
+            route_completions={"upload": config.RouteCompletionMode.HOST_PATH},
+        )
+
+        assert completer("", 0) == "script.sh"
+        assert completer("", 1) is None

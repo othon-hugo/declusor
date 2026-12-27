@@ -1,5 +1,6 @@
 """Interactive REPL prompt loop, signal trapping, and controller dispatch runner."""
 
+import difflib
 from typing import Final, Never
 
 from declusor import config, contract, util
@@ -98,6 +99,7 @@ class PromptLoop(contract.ISessionRunner):
                 if action == contract.ControllerAction.TERMINATE:
                     break
             except KeyboardInterrupt:
+                active_session.view.write_info("Command interrupted.")
                 continue
             except config.ConnectionClosed as error:
                 active_session.view.write_error(error)
@@ -139,7 +141,50 @@ class PromptLoop(contract.ISessionRunner):
             raise config.PromptError(command_line, "empty route") from error
 
         request: ControllerRequest[Never] = ControllerRequest(argument_text) if argument_text else ControllerRequest()
-        result = router.locate(route)(session, request)
+
+        try:
+            handler = router.locate(route)
+        except config.RouterError as error:
+            matches = difflib.get_close_matches(route, router.routes, n=1, cutoff=0.6)
+
+            if matches:
+                hint = f"did you mean {matches[0]!r}? Type '{config.CoreRoute.HELP.value}' to list available commands."
+            else:
+                hint = f"type '{config.CoreRoute.HELP.value}' to list available commands."
+
+            raise config.RouterError(error.route, hint) from error
+
+        try:
+            result = handler(session, request)
+        except config.ParserError as error:
+            complement = router.help(route).complement
+
+            if complement:
+                raise config.ParserError(f"{error}\n{complement}") from error
+
+            raise
+
+        try:
+            handler = router.locate(route)
+        except config.RouterError as error:
+            matches = difflib.get_close_matches(route, router.routes, n=1, cutoff=0.6)
+
+            if matches:
+                hint = f"did you mean {matches[0]!r}? Type '{config.CoreRoute.HELP.value}' to list available commands."
+            else:
+                hint = f"type '{config.CoreRoute.HELP.value}' to list available commands."
+
+            raise config.RouterError(error.route, hint) from error
+
+        try:
+            result = handler(session, request)
+        except config.ParserError as error:
+            complement = router.help(route).complement
+
+            if complement:
+                raise config.ParserError(f"{error}\n{complement}") from error
+
+            raise
 
         if result.message is not None:
             session.view.write_message(result.message)

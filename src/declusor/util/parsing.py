@@ -40,7 +40,15 @@ class Parser(ArgumentParser):
     MAX_HELP_POSITION: Final[int] = 64
     """Maximum character offset for aligning option help messages in formatting output."""
 
-    def __init__(self, /, prog: str | None = None, usage: str | None = None, description: str | None = None, add_help: bool = True) -> None:
+    def __init__(
+        self,
+        /,
+        prog: str | None = None,
+        usage: str | None = None,
+        description: str | None = None,
+        add_help: bool = True,
+        epilog: str | None = None,
+    ) -> None:
         """Initialize custom argument parser with compact help formatter.
 
         Args:
@@ -48,6 +56,7 @@ class Parser(ArgumentParser):
             usage: Explicit usage string override.
             description: Help description shown above options.
             add_help: Whether to register ``-h/--help`` options.
+            epilog: Optional footer text displayed after argument help.
         """
 
         formatter_class = self.get_formatter_class()
@@ -56,6 +65,7 @@ class Parser(ArgumentParser):
             prog=prog,
             usage=usage,
             description=description,
+            epilog=epilog,
             formatter_class=formatter_class,
             add_help=add_help,
         )

@@ -82,6 +82,8 @@ class TestSessionCompatibilityEvaluation:
         assert "posix_sh" in report.reasons[0]
         assert report.compatible_transports == ("posix_ok",)
         assert report.compatible_implants == ("binary_test",)
+        with pytest.raises(config.IncompatibleSessionError, match=r"Try '-t posix_ok' or '-i binary_test'\."):
+            report.raise_if_incompatible()
 
     def test_ensure__binary_and_staged_incompatibilities__collects_all_reasons(self) -> None:
         """Raise IncompatibleSessionError aggregating both binary-stream and staged-upgrade violations."""

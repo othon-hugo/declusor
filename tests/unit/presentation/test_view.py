@@ -444,3 +444,45 @@ class TestTerminalViewAdapterAndConcurrency:
 
         with pytest.raises(TypeError, match="positional-only"):
             view.write_binary_data(data=b"chunk")  # type: ignore[call-arg]
+
+    def test_terminal_view_ansi_colors__tty_enabled_and_disabled_by_no_color_or_dumb_term(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """TTY streams colorize status prefixes unless NO_COLOR or TERM=dumb is active."""
+
+        class _TtyTextIO(io.StringIO):
+            def isatty(self) -> bool:
+                return True
+
+        monkeypatch.delenv("NO_COLOR", raising=False)
+        monkeypatch.setenv("TERM", "xterm-256color")
+
+        out = _TtyTextIO()
+        err = _TtyTextIO()
+        view = presentation.TerminalView(stdout=out, stderr=err)
+
+        view.write_info("ready")
+        view.write_success("ok")
+        view.write_warning("warn")
+        view.write_error("fail")
+
+        assert "\033[36minfo: \033[0mready\n" in out.getvalue()
+        assert "\033[32msuccess: \033[0mok\n" in out.getvalue()
+        assert "\033[33mwarning: \033[0mwarn\n" in err.getvalue()
+        assert "\033[31merror: \033[0mfail\n" in err.getvalue()
+
+        monkeypatch.setenv("NO_COLOR", "1")
+        out_plain = _TtyTextIO()
+        err_plain = _TtyTextIO()
+        plain_view = presentation.TerminalView(stdout=out_plain, stderr=err_plain)
+        plain_view.write_info("ready")
+        plain_view.write_error("fail")
+        assert out_plain.getvalue() == "info: ready\n"
+        assert err_plain.getvalue() == "error: fail\n"
+
+        monkeypatch.delenv("NO_COLOR", raising=False)
+        monkeypatch.setenv("TERM", "dumb")
+        out_dumb = _TtyTextIO()
+        presentation.TerminalView(stdout=out_dumb).write_success("ok")
+        assert out_dumb.getvalue() == "success: ok\n"

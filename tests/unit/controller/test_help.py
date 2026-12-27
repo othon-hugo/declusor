@@ -208,6 +208,24 @@ class TestHelpControllerInvocation:
         assert "Unknown command: 'nonexistent_route'" in str(dummy_view.errors[0])
         assert "Type 'help' to list available commands." in str(dummy_view.errors[0])
 
+    def test_call_help__typo_command__suggests_closest_route(
+        self,
+        test_session: contract.SessionContext,
+        dummy_view: testing.DummyView,
+        dummy_router: testing.DummyRouter,
+    ) -> None:
+        """call_help suggests the closest registered command when the query contains a typo."""
+
+        _register_help_route(dummy_router, "upload", "Upload a local file.")
+        help_ctrl = help_module.create_help_controller(dummy_router)
+        req = testing.create_dummy_controller_request("uplaod", help_module.HelpArguments)
+
+        result = help_ctrl(test_session, req)
+
+        assert result.action == contract.ControllerAction.CONTINUE
+        assert len(dummy_view.errors) == 1
+        assert "Did you mean 'upload'?" in str(dummy_view.errors[0])
+
     def test_call_help__command_with_surrounding_whitespace__strips_target_route(
         self,
         test_session: contract.SessionContext,

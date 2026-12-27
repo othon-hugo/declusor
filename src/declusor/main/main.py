@@ -81,6 +81,7 @@ def run(
             return _dispatch_mode(args, deps, error_stream)
         except config.ParserError as error:
             print(f"parser error: {error}", file=error_stream)
+            print(f"hint: run '{config.PROJECT_NAME} --help' for usage.", file=error_stream)
             return config.ExitCode.USAGE_ERROR
         except config.IncompatibleSessionError as error:
             print(f"compatibility error: {error}", file=error_stream)
@@ -132,7 +133,12 @@ def _run_cli(
     session_runner = deps.session_runner if deps.session_runner is not None else presentation.PromptLoop(config.PROJECT_NAME)
 
     with contextlib.ExitStack() as stack:
-        input_source = deps.input_source if deps.input_source is not None else stack.enter_context(presentation.TerminalInputSource())
+        if deps.input_source is not None:
+            input_source = deps.input_source
+        else:
+            terminal_input = stack.enter_context(presentation.TerminalInputSource())
+            terminal_input.enable_history(config.USER_IMPLANTS_DIR.parent / "history")
+            input_source = terminal_input
 
         terminal_app = app.create_terminal_application(
             implant_manager=implant_manager,

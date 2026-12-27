@@ -11,7 +11,7 @@ OFFICIAL_ROUTES: contract.RouteTable = MappingProxyType(
             controller.call_load,
             contract.RouteHelp(
                 "Load a module on the remote client.",
-                "Usage: load <module>. Loads a module from the configured client module repository.",
+                "Usage: load <module>. Loads a module from the configured client module repository (e.g. load discovery/system).",
             ),
             completion_mode=config.RouteCompletionMode.MODULE_PATH,
         ),
@@ -19,28 +19,28 @@ OFFICIAL_ROUTES: contract.RouteTable = MappingProxyType(
             controller.call_command,
             contract.RouteHelp(
                 "Run a command on the remote client.",
-                "Usage: command <command line>. Executes the command and streams its output to this session.",
+                'Usage: command "<command line>". Executes the command and streams its output. Quote commands with spaces (e.g. command "ls -la").',
             ),
         ),
         config.OfficialRoute.EVAL.value: contract.RouteRegistration(
             controller.call_eval,
             contract.RouteHelp(
                 "Evaluate code in the client runtime.",
-                "Usage: eval <code>. Executes a code snippet directly in the remote agent's native runtime.",
+                'Usage: eval "<code>". Executes a code snippet in the remote agent\'s native runtime (e.g. eval "print(1 + 1)").',
             ),
         ),
         config.OfficialRoute.SHELL.value: contract.RouteRegistration(
             controller.call_shell,
             contract.RouteHelp(
                 "Start an interactive remote shell.",
-                "Opens an interactive shell over the active client connection. This command takes no arguments.",
+                "Usage: shell. Opens an interactive shell over the active client connection (press Ctrl+C or Ctrl+D to return). Takes no arguments.",
             ),
         ),
         config.OfficialRoute.UPLOAD.value: contract.RouteRegistration(
             controller.call_upload,
             contract.RouteHelp(
                 "Upload a local file to the remote client.",
-                "Usage: upload <filepath> [destination]. The destination path is optional.",
+                "Usage: upload <filepath> [destination]. Uploads a local file to the remote host (e.g. upload ./tool.sh /tmp/tool.sh).",
             ),
             completion_mode=config.RouteCompletionMode.HOST_PATH,
         ),
@@ -48,7 +48,7 @@ OFFICIAL_ROUTES: contract.RouteTable = MappingProxyType(
             controller.call_download,
             contract.RouteHelp(
                 "Download a remote file from the target to the local host.",
-                "Usage: download <filepath> [destination]. The local destination path is optional.",
+                "Usage: download <filepath> [destination]. Downloads a remote file locally (e.g. download /etc/hostname ./).",
             ),
             completion_mode=config.RouteCompletionMode.NONE,
         ),
@@ -56,7 +56,7 @@ OFFICIAL_ROUTES: contract.RouteTable = MappingProxyType(
             controller.call_execute,
             contract.RouteHelp(
                 "Execute a local script on the remote client.",
-                "Usage: execute <filepath>. The script is sent from the local system and executed remotely.",
+                "Usage: execute <filepath>. Sends and executes a local script remotely (e.g. execute ./enum.sh).",
             ),
             completion_mode=config.RouteCompletionMode.HOST_PATH,
         ),
@@ -64,7 +64,7 @@ OFFICIAL_ROUTES: contract.RouteTable = MappingProxyType(
             controller.call_info,
             contract.RouteHelp(
                 "Show active session metadata.",
-                "Displays metadata about the active session (implant, transport, state, timeout). This command takes no arguments.",
+                "Usage: info. Displays metadata about the active session (implant, transport, state, timeout). Takes no arguments.",
             ),
         ),
     }

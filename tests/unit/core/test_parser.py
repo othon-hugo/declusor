@@ -246,3 +246,22 @@ class TestDeclusorParserTwoPassParsing:
         messages = [str(warning.message) for warning in record]
         assert any("implants" in message for message in messages)
         assert any("transports" in message for message in messages)
+
+    def test_parse__help_output__lists_discovered_extensions_examples_and_file_mode(
+        self,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        """Help output includes discovered implant/transport names, file:<path> syntax, and examples."""
+
+        i_mgr, t_mgr = _make_managers()
+        parser = core.DeclusorParser(name="declusor")
+
+        with pytest.raises(SystemExit) as exc_info:
+            parser.parse(i_mgr, t_mgr, ["--help"])
+
+        assert exc_info.value.code == 0
+        output = " ".join(capsys.readouterr().out.split())
+        assert f"available: '{testing.DummyImplant.name}'" in output
+        assert f"'{_KeyedDummyTransport.name}'" in output
+        assert "file:<path>" in output
+        assert "Examples:" in output

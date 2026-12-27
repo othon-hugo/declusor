@@ -1,5 +1,6 @@
 """Interactive help controller inspecting registered routes and usage documentation."""
 
+import difflib
 from collections.abc import Callable
 from typing import Final
 
@@ -60,7 +61,15 @@ def _render_command_help(session: contract.SessionContext, router: contract.IRou
     """Write detailed help for a single command route, or an error if unknown."""
 
     if target_route not in router.routes:
-        session.view.write_error(f"Unknown command: {target_route!r}. Type '{_HELP_ROUTE}' to list available commands.")
+        matches = difflib.get_close_matches(target_route, router.routes, n=1, cutoff=0.6)
+
+        if matches:
+            session.view.write_error(
+                f"Unknown command: {target_route!r}. Did you mean {matches[0]!r}? Type '{_HELP_ROUTE}' to list available commands."
+            )
+        else:
+            session.view.write_error(f"Unknown command: {target_route!r}. Type '{_HELP_ROUTE}' to list available commands.")
+
         return
 
     route_help = router.help(target_route)

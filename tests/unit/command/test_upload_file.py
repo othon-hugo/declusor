@@ -489,3 +489,5 @@ class TestUploadFile:
         ]
         assert dummy_connection.written == [RENDERED_UPLOAD_PAYLOAD.encode("utf-8")]
         assert dummy_view.binary_data == stream_chunks
+        assert len(dummy_view.success_messages) == 1
+        assert f"Uploaded {payload_file.name!r} ({len(TEST_BINARY_CONTENT)} bytes) to {VALID_DESTINATION_PATH!r}." in dummy_view.success_messages[0]

@@ -133,6 +133,13 @@ class IncompatibleSessionError(InvalidOperation):
             implants_list = ", ".join(repr(name) for name in self.compatible_implants)
             parts.append(f"Compatible implants for {transport_name!r}: {implants_list}.")
 
+        if self.compatible_transports and self.compatible_implants:
+            parts.append(f"Try '-t {self.compatible_transports[0]}' or '-i {self.compatible_implants[0]}'.")
+        elif self.compatible_transports:
+            parts.append(f"Try '-t {self.compatible_transports[0]}'.")
+        elif self.compatible_implants:
+            parts.append(f"Try '-i {self.compatible_implants[0]}'.")
+
         super().__init__(" ".join(parts))
 
 

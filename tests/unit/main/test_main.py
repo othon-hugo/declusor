@@ -226,6 +226,7 @@ class TestRunExceptionHandling:
 
         assert exit_code == config.ExitCode.USAGE_ERROR
         assert "parser error:" in custom_err.getvalue()
+        assert "hint: run 'declusor --help' for usage." in custom_err.getvalue()
 
     def test_main__when_connection_error_raised__prints_declusor_error_and_returns_one(
         self,

@@ -1,6 +1,7 @@
 """TCP network listener implementing ITransportListener with graceful connection acceptance."""
 
 import contextlib
+import errno
 import socket
 
 from declusor import config, contract, util
@@ -67,7 +68,8 @@ class TcpListener(contract.ITransportListener):
             self._closed = True
 
             detail = last_error or OSError("no usable address")
-            raise config.ConnectionError(f"Failed to bind TCP listener on {validated_host}:{validated_port}: {detail}") from detail
+            hint = _format_bind_hint(detail)
+            raise config.ConnectionError(f"Failed to bind TCP listener on {validated_host}:{validated_port}: {detail}{hint}") from detail
 
         self._socket = listener
         self._bound_port = bound_port
@@ -149,3 +151,15 @@ class TcpListener(contract.ITransportListener):
 
         with contextlib.suppress(OSError):
             self._socket.close()
+
+
+def _format_bind_hint(err: OSError, /) -> str:
+    """Return an actionable operator hint for common TCP bind errors."""
+
+    if err.errno == errno.EADDRINUSE:
+        return " (port already in use; try another port)"
+
+    if err.errno == errno.EACCES:
+        return " (permission denied; try a port >= 1024 or elevated privileges)"
+
+    return ""

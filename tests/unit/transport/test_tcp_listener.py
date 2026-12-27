@@ -85,6 +85,7 @@ class TestTcpListenerLifecycle:
             with pytest.raises(config.ConnectionError, match=f"Failed to bind TCP listener on 127.0.0.1:{primary.port}") as exc_info:
                 transport.TcpListener("127.0.0.1", primary.port)
 
+            assert "port already in use; try another port" in str(exc_info.value)
             assert isinstance(exc_info.value.__cause__, OSError)
         finally:
             primary.close()

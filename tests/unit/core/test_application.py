@@ -313,6 +313,8 @@ class TestApplicationLifecycle:
         assert active_session.implant is dummy_runtime.processor
         assert active_session.implant_name == session_cfg.implant.kind
         assert active_session.transport_name == session_cfg.transport.kind
+        assert any("Listening on " in msg for msg in view.info_messages)
+        assert any("Session established with " in msg for msg in view.success_messages)
         assert dummy_conn.closed is True
         assert listener.is_closed is True
 

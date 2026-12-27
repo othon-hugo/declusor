@@ -25,7 +25,7 @@ def call_shell(
 
     parse_typed_arguments(req, ShellArguments)
 
-    dto = command.LaunchShellDTO()
+    dto = command.LaunchShellDTO(banner="Interactive shell started. Press Ctrl+C or Ctrl+D to return to the prompt.")
     session.execute(command.LaunchShell(dto))
 
     return contract.ControllerResult.for_continuation()

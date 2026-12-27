@@ -131,7 +131,7 @@ class DeclusorParser(util.Parser):
         arg_name: Final = "implant"
         """CLI argument destination attribute name."""
 
-        arg_help: Final = "target client implant responsible for handling remote execution"
+        arg_help: Final = f"target client implant responsible for handling remote execution (default: {config.DEFAULT_DECLUSOR_IMPLANT.value})"
         """Help description string."""
 
         arg_flags: Final = ("-i", "--implant")
@@ -171,7 +171,7 @@ class DeclusorParser(util.Parser):
         arg_name: Final = "mode"
         """CLI argument destination attribute name."""
 
-        arg_help: Final = "runtime execution mode"
+        arg_help: Final = f"runtime execution mode (default: {config.DEFAULT_EXECUTION_MODE.value})"
         """Help description string."""
 
         arg_flags: Final = ("-m", "--mode")
@@ -287,7 +287,7 @@ class DeclusorParser(util.Parser):
         arg_name: Final = "launcher_kind"
         """CLI argument destination attribute name."""
 
-        arg_help: Final = "client launcher kind"
+        arg_help: Final = f"client launcher kind (default: {config.DEFAULT_LAUNCHER_KIND.value})"
         """Help description string."""
 
         arg_flags: Final = ("-K", "--launcher-kind")
@@ -327,7 +327,9 @@ class DeclusorParser(util.Parser):
         arg_name: Final = "launcher_output"
         """CLI argument destination attribute name."""
 
-        arg_help: Final = "client launcher delivery output mode"
+        arg_help: Final = (
+            f"client launcher delivery output mode; use 'file:<path>' to save to disk (default: {config.DEFAULT_LAUNCHER_OUTPUT_MODE.value})"
+        )
         """Help description string."""
 
         arg_flags: Final = ("-O", "--launcher-output")
@@ -404,7 +406,11 @@ class DeclusorParser(util.Parser):
             description: Short description of the application.
         """
 
-        super().__init__(prog=name, description=description or None)
+        super().__init__(
+            prog=name,
+            description=description or None,
+            epilog=f"Examples: {name} 0.0.0.0 4444  |  {name} 0.0.0.0 4444 -i py_socket -t hmac --transport-key secret",
+        )
 
         self._is_configured = False
         self._configure_common_arguments()
@@ -551,6 +557,7 @@ class DeclusorParser(util.Parser):
         transport_cls = self._resolve_transport(transport_manager, preliminary_args.transport, allow_missing=is_help_request)
 
         active_parser = DeclusorParser(name=self.prog, description=self.description or "")
+        _annotate_discovered_choices(active_parser, implant_manager, transport_manager)
         self._attach_extension_parsers(active_parser, implant_cls, transport_cls)
 
         args = active_parser.parse_args(argv_list, namespace=DeclusorNamespace())
@@ -783,6 +790,29 @@ class DeclusorParser(util.Parser):
             options,
             timeout=args.timeout,
         )
+
+
+def _annotate_discovered_choices(
+    parser: DeclusorParser,
+    implant_manager: "ImplantManager",
+    transport_manager: "TransportManager",
+    /,
+) -> None:
+    """Append discovered implant and transport names to CLI help text when available."""
+
+    available_implants = implant_manager.names()
+    available_transports = transport_manager.names()
+
+    for action in parser._actions:
+        if action.dest == DeclusorParser.Implant.arg_name and available_implants:
+            choices = util.format_choices(available_implants)
+            action.help = (
+                "target client implant responsible for handling remote execution "
+                f"(available: {choices}; default: {config.DEFAULT_DECLUSOR_IMPLANT.value!r})"
+            )
+        elif action.dest == DeclusorParser.Transport.arg_name and available_transports:
+            choices = util.format_choices(available_transports)
+            action.help = f"wire transport protocol for the connection (available: {choices}; default: {config.DEFAULT_DECLUSOR_TRANSPORT.value!r})"
 
 
 def _has_help_flag(argv: Sequence[str]) -> bool:

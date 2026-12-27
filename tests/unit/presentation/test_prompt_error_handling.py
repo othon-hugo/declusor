@@ -89,6 +89,7 @@ class TestPromptLoopKeyboardInterrupt:
 
         assert dummy_view.errors == []
         assert dummy_router.locate_calls == ["interrupt_cmd", "exit"]
+        assert "Command interrupted." in dummy_view.info_messages
 
 
 class TestPromptLoopConnectionClosed:
@@ -213,6 +214,56 @@ class TestPromptLoopDeclusorException:
 
         assert dummy_view.errors == [parser_exc]
         assert dummy_router.locate_calls == ["parse_err_cmd", "exit"]
+
+    def test_prompt_loop_unknown_route__suggests_closest_registered_command(
+        self,
+        dummy_router: testing.DummyRouter,
+        test_session: contract.SessionContext,
+        dummy_input_source: testing.DummyInputSource,
+        dummy_view: testing.DummyView,
+    ) -> None:
+        """Unknown route resembling a registered command emits a 'did you mean' hint."""
+
+        dummy_input_source.feed_inputs("uplaod", "exit")
+        dummy_router.connect("upload", contract.RouteRegistration(_terminate_controller))
+        dummy_router.connect("exit", contract.RouteRegistration(_terminate_controller))
+
+        prompt = presentation.PromptLoop("test_cli", router=dummy_router, session=test_session)
+        prompt.run()
+
+        assert len(dummy_view.errors) == 1
+        assert isinstance(dummy_view.errors[0], config.RouterError)
+        assert "did you mean 'upload'?" in str(dummy_view.errors[0])
+
+    def test_prompt_loop_parser_error__with_route_complement__appends_usage_hint(
+        self,
+        dummy_router: testing.DummyRouter,
+        test_session: contract.SessionContext,
+        dummy_input_source: testing.DummyInputSource,
+        dummy_view: testing.DummyView,
+    ) -> None:
+        """ParserError raised by a route with help complement appends its usage guidance."""
+
+        dummy_input_source.feed_inputs("upload", "exit")
+
+        def failing_upload(
+            session: contract.SessionContext,
+            req: contract.IControllerRequest[contract.ControllerArguments],
+        ) -> contract.ControllerResult:
+            raise config.ParserError("missing filepath")
+
+        dummy_router.connect(
+            "upload",
+            contract.RouteRegistration(failing_upload, contract.RouteHelp("Upload file.", "Usage: upload <filepath> [destination].")),
+        )
+        dummy_router.connect("exit", contract.RouteRegistration(_terminate_controller))
+
+        prompt = presentation.PromptLoop("test_cli", router=dummy_router, session=test_session)
+        prompt.run()
+
+        assert len(dummy_view.errors) == 1
+        assert "missing filepath" in str(dummy_view.errors[0])
+        assert "Usage: upload <filepath> [destination]." in str(dummy_view.errors[0])
 
     def test_prompt_loop_invalid_operation__writes_error_and_continues_loop(
         self,

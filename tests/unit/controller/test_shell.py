@@ -77,6 +77,7 @@ class TestShellController:
 
         assert result.action == contract.ControllerAction.CONTINUE
         assert "[keyboard interrupt received]" in dummy_view.messages
+        assert any("Press Ctrl+C or Ctrl+D to return" in msg for msg in dummy_view.messages)
 
     def test_call_shell__interactive_input__transmits_rendered_commands_over_connection(
         self,

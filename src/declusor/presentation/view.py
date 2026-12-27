@@ -1,6 +1,7 @@
 """Terminal view implementations and thread-safe console output formatters."""
 
 import io
+import os
 import sys
 from typing import BinaryIO, Final, TextIO, cast
 
@@ -10,6 +11,11 @@ _ERROR_PREFIX: Final[str] = "error: "
 _WARNING_PREFIX: Final[str] = "warning: "
 _INFO_PREFIX: Final[str] = "info: "
 _SUCCESS_PREFIX: Final[str] = "success: "
+_ANSI_RED: Final[str] = "\033[31m"
+_ANSI_YELLOW: Final[str] = "\033[33m"
+_ANSI_CYAN: Final[str] = "\033[36m"
+_ANSI_GREEN: Final[str] = "\033[32m"
+_ANSI_RESET: Final[str] = "\033[0m"
 _ANSI_CLEAR_SCREEN: Final[str] = "\033[2J\033[H"
 
 
@@ -45,25 +51,29 @@ class TerminalView(contract.IView):
         """Display an error message to standard error with 'error: ' prefix."""
 
         with self._lock:
-            self._write_line(self._stderr, f"{_ERROR_PREFIX}{message}")
+            prefix = self._format_prefix(self._stderr, _ERROR_PREFIX, _ANSI_RED)
+            self._write_line(self._stderr, f"{prefix}{message}")
 
     def write_warning(self, message: str | BaseException, /) -> None:
         """Display a warning message to standard error with 'warning: ' prefix."""
 
         with self._lock:
-            self._write_line(self._stderr, f"{_WARNING_PREFIX}{message}")
+            prefix = self._format_prefix(self._stderr, _WARNING_PREFIX, _ANSI_YELLOW)
+            self._write_line(self._stderr, f"{prefix}{message}")
 
     def write_info(self, message: str, /) -> None:
         """Display an informational notice to standard output with 'info: ' prefix."""
 
         with self._lock:
-            self._write_line(self._stdout, f"{_INFO_PREFIX}{message}")
+            prefix = self._format_prefix(self._stdout, _INFO_PREFIX, _ANSI_CYAN)
+            self._write_line(self._stdout, f"{prefix}{message}")
 
     def write_success(self, message: str, /) -> None:
         """Display a success notice to standard output with 'success: ' prefix."""
 
         with self._lock:
-            self._write_line(self._stdout, f"{_SUCCESS_PREFIX}{message}")
+            prefix = self._format_prefix(self._stdout, _SUCCESS_PREFIX, _ANSI_GREEN)
+            self._write_line(self._stdout, f"{prefix}{message}")
 
     def write_binary_data(self, data: bytes, /) -> None:
         """Write raw binary data to standard output buffer."""
@@ -85,6 +95,27 @@ class TerminalView(contract.IView):
 
         stream.write(f"{text}\n")
         stream.flush()
+
+    @staticmethod
+    def _supports_color(stream: TextIO) -> bool:
+        """Return True when ANSI colors should be emitted for ``stream``."""
+
+        if os.environ.get("NO_COLOR") or os.environ.get("TERM") == "dumb":
+            return False
+
+        try:
+            return bool(stream.isatty())
+        except (AttributeError, OSError):
+            return False
+
+    @classmethod
+    def _format_prefix(cls, stream: TextIO, prefix: str, color: str) -> str:
+        """Wrap ``prefix`` with ANSI color codes only on color-capable TTY streams."""
+
+        if cls._supports_color(stream):
+            return f"{color}{prefix}{_ANSI_RESET}"
+
+        return prefix
 
     @staticmethod
     def _resolve_binary_buffer(*, buffer: BinaryIO | None, stdout: TextIO | None) -> BinaryIO:

@@ -3,6 +3,7 @@
 import atexit
 import glob
 import os
+import re
 import warnings
 from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass
@@ -351,14 +352,31 @@ class _LineCompleter:
     def _compute_matches(self, line_buffer: str, text: str) -> list[str]:
         """Compute all matching route or filesystem candidates for the current cursor state."""
 
-        tokens = line_buffer.lstrip().split(" ", 1)
+        stripped = line_buffer.lstrip()
+        tokens = re.split(r"[ \t]+", stripped, maxsplit=1)
 
         if len(tokens) == 1:
             return [route for route in self._config.command_routes if route.startswith(text)]
 
-        leading_cmd = tokens[0]
+        leading_cmd, remainder = tokens[0], tokens[1]
 
         if leading_cmd not in self._config.command_routes:
+            return []
+
+        if leading_cmd == config.CoreRoute.HELP.value:
+            has_completed_first_arg = bool(re.search(r"[^ \t][ \t]+", remainder))
+
+            if has_completed_first_arg:
+                return []
+
+            return [route for route in self._config.command_routes if route.startswith(text)]
+
+        if leading_cmd == config.OfficialRoute.DOWNLOAD.value:
+            is_second_arg = bool(re.search(r"[^ \t][ \t]+", remainder))
+
+            if is_second_arg:
+                return self._complete_for_mode(config.RouteCompletionMode.HOST_PATH, text)
+
             return []
 
         mode = self._resolve_completion_mode(leading_cmd)

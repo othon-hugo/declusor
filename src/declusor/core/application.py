@@ -158,14 +158,24 @@ class Application:
 
         active_listener = self._transport_listener if self._transport_listener is not None else transport_runtime.create_listener()
 
+        is_silent = implant_config.launcher_output_mode is config.LauncherOutputMode.SILENT
+
         with active_listener as listener:
             self._deliver_launcher(implant_runtime, implant_config)
+
+            if not is_silent:
+                self._view.write_info(
+                    f"Listening on {listener.local_endpoint} ({implant_config.kind}/{transport_config.kind}, "
+                    f"{implant_config.launcher_kind.value}). Waiting for connection..."
+                )
+
             session_timeout = transport_config.timeout if transport_config.timeout is not None else implant_config.timeout
             self._accept_and_run_session(
                 listener,
                 transport_runtime,
                 implant_runtime,
                 timeout=session_timeout,
+                announce_connection=not is_silent,
                 session_metadata=contract.SessionMetadata(
                     implant_name=implant_config.kind,
                     transport_name=transport_config.kind,
@@ -225,6 +235,7 @@ class Application:
         /,
         *,
         timeout: float | None = None,
+        announce_connection: bool = False,
         session_metadata: contract.SessionMetadata | None = None,
     ) -> None:
         """Accept one incoming transport, apply the configured transport runtime, and run the session."""
@@ -251,6 +262,9 @@ class Application:
 
         with connection:
             connection.handshake()
+
+            if announce_connection:
+                self._view.write_success(f"Session established with {connection.peer_address}. Type 'help' for available commands.")
 
             metadata = dataclasses.replace(session_metadata, started_at=datetime.now(UTC)) if session_metadata is not None else None
             session = contract.SessionContext(
