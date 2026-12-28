@@ -261,11 +261,13 @@ class PySocketProcessor(core.AssetProcessor):
         if kind is config.LauncherKind.STAGED:
             return self._render_staged_launcher(validated_host, validated_port)
 
+        connector = client_connector.strip() if client_connector else _build_default_python_connector(validated_host, validated_port)
+
         return self._render_stageless_launcher(
             validated_host,
             validated_port,
             acknowledge=acknowledge,
-            connector_code=client_connector.strip() if client_connector else "",
+            connector_code=connector,
         )
 
     def _render_staged_launcher(self, host: str, port: int) -> bytes:
@@ -321,3 +323,37 @@ class PySocketProcessor(core.AssetProcessor):
         sanitized = util.lang.python.sanitize_source(with_connector)
 
         return sanitized.encode("utf-8").hex().encode("ascii")
+
+
+def _build_default_python_connector(host: str, port: int, /) -> str:
+    """Build a plain-TCP Python 3.6+ fallback connector matching the transport contract."""
+
+    host_literal = json.dumps(host)
+
+    return (
+        "import socket\n"
+        "def _re(s, n):\n"
+        "    b = bytearray()\n"
+        "    while len(b) < n:\n"
+        "        c = s.recv(n - len(b))\n"
+        "        if not c:\n"
+        "            return None\n"
+        "        b.extend(c)\n"
+        "    return bytes(b)\n"
+        "class _TcpChannel:\n"
+        "    def __init__(self, s):\n"
+        "        self._s = s\n"
+        "    def read_exact(self, n):\n"
+        "        return _re(self._s, n)\n"
+        "    def write(self, d):\n"
+        "        if d:\n"
+        "            self._s.sendall(d)\n"
+        "    def close(self):\n"
+        "        try:\n"
+        "            self._s.close()\n"
+        "        except OSError:\n"
+        "            pass\n"
+        "def _connect(sock=None):\n"
+        f"    s = sock if sock is not None else socket.create_connection(({host_literal}, {port}))\n"
+        "    return _TcpChannel(s)"
+    )

@@ -621,3 +621,72 @@ class TestPySocketConnectionIO:
             list(mid_conn.read())
 
         assert mid_conn.is_closed
+
+    def test_init__bool_max_tlv_frame_size__raises_type_error(
+        self,
+        dummy_file_store: testing.DummyImplantFileStore,
+    ) -> None:
+        """Reject boolean max_tlv_frame_size fail-fast with TypeError."""
+
+        with pytest.raises(TypeError, match="integer"):
+            py_socket.PySocketConnection(
+                testing.DummyTransport(),
+                py_socket.PySocketRenderer(),
+                dummy_file_store,
+                max_tlv_frame_size=True,
+            )
+
+    def test_handshake__oversized_metadata_frame__closes_and_raises(
+        self,
+        dummy_file_store: testing.DummyImplantFileStore,
+    ) -> None:
+        """Metadata TLV frames larger than 64 KiB are rejected fail-closed during handshake."""
+
+        dummy_trans = testing.DummyTransport()
+        dummy_trans.push_incoming(struct.pack(">BI", config.ChannelType.STDOUT, 70000))
+        conn = py_socket.PySocketConnection(dummy_trans, py_socket.PySocketRenderer(), dummy_file_store)
+
+        with pytest.raises(config.ConnectionHandshakeError):
+            conn.handshake()
+
+        assert conn.is_closed
+
+    def test_handshake__deeply_nested_metadata_json__closes_and_raises(
+        self,
+        dummy_file_store: testing.DummyImplantFileStore,
+    ) -> None:
+        """Deeply nested JSON triggering RecursionError closes connection and raises ConnectionHandshakeError."""
+
+        payload = b"[" * 2000 + b"]" * 2000
+        dummy_trans = testing.DummyTransport()
+        dummy_trans.push_incoming(struct.pack(">BI", config.ChannelType.STDOUT, len(payload)) + payload)
+        conn = py_socket.PySocketConnection(dummy_trans, py_socket.PySocketRenderer(), dummy_file_store)
+
+        with pytest.raises(config.ConnectionHandshakeError):
+            conn.handshake()
+
+        assert conn.is_closed
+
+    def test_metadata__strips_terminal_control_sequences(
+        self,
+        dummy_file_store: testing.DummyImplantFileStore,
+    ) -> None:
+        """Untrusted client metadata strips ANSI/OSC-52 escape sequences before display."""
+
+        dummy_trans = testing.DummyTransport()
+        meta_json = json.dumps(
+            {
+                "implementation": "CPython\x1b]52;c;ZXZpbA==\x07",
+                "version": ["3\x9b31m", 12, 0],
+                "magic": "00000000",
+            }
+        ).encode("utf-8")
+        ack = b"\xab" * 32
+        dummy_trans.push_incoming(struct.pack(">BI", config.ChannelType.STDOUT, len(meta_json)) + meta_json + ack)
+        conn = py_socket.PySocketConnection(dummy_trans, py_socket.PySocketRenderer(), dummy_file_store, expected_ack=ack)
+        conn.handshake()
+
+        py_runtime = conn.metadata["Python Runtime"]
+        assert "\x1b" not in py_runtime
+        assert "\x07" not in py_runtime
+        assert "\x9b" not in py_runtime

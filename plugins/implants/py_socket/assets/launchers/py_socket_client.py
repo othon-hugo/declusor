@@ -123,9 +123,8 @@ def main() -> None:
         try:
             libraries_code = _compile_or_unmarshal(libraries_bytes, "<libraries>")
             exec(libraries_code, SESSION_SCOPE)
-        except (Exception, SystemExit) as exc:
-            err_msg = f"[py_socket library error] {type(exc).__name__}: {exc}\n"
-            sys.stderr.write(err_msg)
+        except (Exception, SystemExit):
+            return
 
         chan.write(ACK)
 

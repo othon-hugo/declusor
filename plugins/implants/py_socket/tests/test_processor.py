@@ -371,3 +371,61 @@ class TestPySocketProcessor:
         for asset_file in sorted(py_root.rglob("*.py")):
             tree = ast.parse(asset_file.read_text(encoding="utf-8"), filename=str(asset_file), feature_version=(3, 6))
             _check_ast_tree(tree, asset_file)
+
+    def test_render_launcher__empty_connector__synthesizes_default_tcp_connector(self) -> None:
+        """When client_connector is omitted, rendered stageless launcher still defines a runnable _connect()."""
+
+        implant = py_socket.PySocketImplant
+        filesystem = implant.build_config("127.0.0.1", 9000, implant.extract_options({})).filesystem
+        processor = py_socket.PySocketProcessor(filesystem)
+
+        rendered = processor.render_launcher("127.0.0.1", 9000, acknowledge=b"\x01\x02", client_connector="")
+        decoded = bytes.fromhex(rendered.decode("ascii")).decode("utf-8")
+
+        assert "def _connect(" in decoded
+
+    def test_render_launcher__stager_rejects_zero_length_and_client_aborts_on_library_error(self) -> None:
+        """Stager rejects length <= 0 and client closes without sending ACK if library execution fails."""
+
+        implant = py_socket.PySocketImplant
+        filesystem = implant.build_config("127.0.0.1", 9000, implant.extract_options({})).filesystem
+        processor = py_socket.PySocketProcessor(filesystem)
+
+        stager = processor.render_launcher("127.0.0.1", 9000, kind=config.LauncherKind.STAGED).decode("utf-8")
+        assert "ln<=0" in stager
+        assert "'" not in stager
+        assert "\n" not in stager
+
+        rendered = processor.render_launcher("127.0.0.1", 9000, acknowledge=b"\xaa" * 32, kind=config.LauncherKind.STAGELESS)
+        source = bytes.fromhex(rendered.decode("ascii")).decode("utf-8")
+        namespace: dict[str, object] = {"__name__": "test_lib_fail"}
+        exec(compile(source, "<generated-client>", "exec"), namespace)
+
+        class _FakeChan:
+            def __init__(self, frames: list[bytes]) -> None:
+                self._buf = bytearray(b"".join(frames))
+                self.written = bytearray()
+                self.closed = False
+
+            def read_exact(self, n: int) -> bytes | None:
+                if len(self._buf) < n:
+                    return None
+                out = bytes(self._buf[:n])
+                del self._buf[:n]
+                return out
+
+            def write(self, data: bytes) -> None:
+                self.written.extend(data)
+
+            def close(self) -> None:
+                self.closed = True
+
+        bad_lib = b"raise RuntimeError('lib boom')"
+        bad_frame = struct.pack(">BI", int(config.ChannelType.STDIN), len(bad_lib)) + bad_lib
+        chan = _FakeChan([bad_frame])
+        namespace["_chan"] = chan
+        main_fn = cast(Callable[[], None], namespace["main"])
+        main_fn()
+
+        assert chan.closed is True
+        assert (b"\xaa" * 32) not in chan.written

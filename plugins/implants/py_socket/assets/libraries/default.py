@@ -146,17 +146,31 @@ def _resolve_writable_dir() -> str:
 
 
 def store_file(data: bytes, target_path: str = "") -> str:
-    """Write raw bytes to a target file or ephemeral location and return its path."""
+    """Write raw bytes to a target file or ephemeral location with mode 0600 and return its path."""
 
-    if not target_path:
-        content_hash = hash_value(data)
-        target_path = os.path.join(_resolve_writable_dir(), content_hash)
+    created_temp = ""
 
     try:
-        with open(target_path, "wb") as fh:
+        if not target_path:
+            fd, created_temp = tempfile.mkstemp(prefix=".declusor_", dir=_resolve_writable_dir())
+            with os.fdopen(fd, "wb") as fh:
+                fh.write(data)
+            return created_temp
+
+        if os.path.islink(target_path):
+            raise OSError("Refusing to write through symlink: {}".format(target_path))
+
+        flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_NOFOLLOW", 0)
+        fd = os.open(target_path, flags, 0o600)
+        with os.fdopen(fd, "wb") as fh:
             fh.write(data)
+        with suppress(OSError):
+            os.chmod(target_path, 0o600)
         return target_path
     except OSError as exc:
+        if created_temp:
+            with suppress(OSError):
+                os.remove(created_temp)
         print("[py_socket error] {}: {}".format(type(exc).__name__, exc), file=sys.stderr)
         return ""
 
@@ -235,11 +249,14 @@ def _extract_tar_safely(tar: tarfile.TarFile, dest_dir: str) -> None:
 
     real_root = os.path.realpath(dest_dir)
     root_prefix = real_root + os.sep
-    safe_members: List[tarfile.TarInfo] = []
 
     for member in tar.getmembers():
         if member.isdev() or member.isfifo():
             raise ValueError("Unsafe device or FIFO archive member: {}".format(member.name))
+
+        norm_parts = member.name.replace("\\", "/").split("/")
+        if os.path.isabs(member.name) or ".." in norm_parts:
+            raise ValueError("Archive member escapes destination directory: {}".format(member.name))
 
         target_path = os.path.realpath(os.path.join(real_root, member.name))
 
@@ -253,9 +270,7 @@ def _extract_tar_safely(tar: tarfile.TarFile, dest_dir: str) -> None:
             if link_target != real_root and not link_target.startswith(root_prefix):
                 raise ValueError("Archive link escapes destination directory: {}".format(member.name))
 
-        safe_members.append(member)
-
-    tar.extractall(real_root, members=safe_members)
+        tar.extract(member, real_root)
 
 
 def extract_archive(source: Union[bytes, str], dest_dir: str = ".") -> str:
@@ -407,6 +422,9 @@ def _stream_process_output(proc: "subprocess.Popen[bytes]", output_buffer: Optio
     finally:
         if proc.stdout is not None:
             proc.stdout.close()
+        if proc.poll() is None:
+            with suppress(OSError):
+                proc.kill()
         proc.wait()
 
 

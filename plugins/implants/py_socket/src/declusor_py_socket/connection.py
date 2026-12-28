@@ -14,6 +14,7 @@ __all__ = [
 _FRAMING_LABEL: Final[str] = "chunked_tlv"
 _LIBRARIES_FILENAME: Final[str] = "<libraries>"
 _COMMAND_WAIT_TIMEOUT_SECONDS: Final[float] = 0.1
+_MAX_METADATA_FRAME_SIZE: Final[int] = 65536
 
 
 class PySocketConnection(contract.IConnection):
@@ -56,6 +57,9 @@ class PySocketConnection(contract.IConnection):
 
         if not expected_ack:
             raise ValueError("PySocketConnection: 'expected_ack' cannot be empty.")
+
+        if isinstance(max_tlv_frame_size, bool) or not isinstance(max_tlv_frame_size, int):
+            raise TypeError(f"max_tlv_frame_size must be an integer, got {type(max_tlv_frame_size).__name__}.")
 
         if max_tlv_frame_size <= 0:
             raise ValueError(f"max_tlv_frame_size must be positive, got {max_tlv_frame_size}.")
@@ -128,11 +132,12 @@ class PySocketConnection(contract.IConnection):
         }
 
         if self._client_runtime is not None:
-            implementation = str(self._client_runtime.get("implementation", "Python"))
+            raw_implementation = str(self._client_runtime.get("implementation", "Python"))
+            implementation = util.sanitize_terminal_text(raw_implementation) or "Python"
             raw_version = self._client_runtime.get("version")
 
             if isinstance(raw_version, list) and raw_version:
-                version_str = ".".join(str(part) for part in raw_version)
+                version_str = ".".join(util.sanitize_terminal_text(str(part)) for part in raw_version)
                 info["Python Runtime"] = f"{implementation} {version_str}"
             else:
                 info["Python Runtime"] = implementation
@@ -358,8 +363,9 @@ class PySocketConnection(contract.IConnection):
         """Read and parse the client runtime metadata TLV frame."""
 
         try:
+            metadata_limit = min(self._max_tlv_frame_size, _MAX_METADATA_FRAME_SIZE)
             header = self._transport.read_exact(util.TLV_HEADER_SIZE)
-            channel, length = util.unpack_tlv_header(header, max_size=self._max_tlv_frame_size)
+            channel, length = util.unpack_tlv_header(header, max_size=metadata_limit)
 
             if channel != int(config.ChannelType.STDOUT):
                 raise ValueError(f"Expected STDOUT metadata channel ({int(config.ChannelType.STDOUT)}), got {channel}.")
@@ -382,7 +388,7 @@ class PySocketConnection(contract.IConnection):
                 "Failed reading client runtime metadata during handshake.",
                 expected_ack=self._expected_ack,
             ) from error
-        except (json.JSONDecodeError, UnicodeDecodeError, TypeError, ValueError) as error:
+        except (json.JSONDecodeError, UnicodeDecodeError, TypeError, ValueError, RecursionError, KeyError) as error:
             self.close()
             raise config.ConnectionHandshakeError(
                 "Invalid client runtime metadata during handshake.",

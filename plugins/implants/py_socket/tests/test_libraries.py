@@ -341,3 +341,83 @@ class TestPySocketStdHelpersUtilities:
         cmd = [sys.executable, "-c", "import sys; print('partial_out'); sys.exit(1)"]
         assert std_helpers.run_command(cmd) == "partial_out"
         assert std_helpers.run_command(cmd, require_zero_exit=True) == ""
+
+    def test_store_file__enforces_0600_unique_ephemeral_and_rejects_symlinks(self, tmp_path: Path) -> None:
+        """store_file sets mode 0600, creates unique ephemeral names, and refuses symlinks."""
+
+        target = tmp_path / "secret.bin"
+        stored = std_helpers.store_file(b"data", str(target))
+        assert stored == str(target)
+        assert (target.stat().st_mode & 0o777) == 0o600
+
+        victim = tmp_path / "victim.bin"
+        victim.write_bytes(b"keep")
+        symlink = tmp_path / "link.bin"
+        symlink.symlink_to(victim)
+        assert std_helpers.store_file(b"evil", str(symlink)) == ""
+        assert victim.read_bytes() == b"keep"
+
+        eph1 = std_helpers.store_file(b"same-bytes")
+        eph2 = std_helpers.store_file(b"same-bytes")
+        try:
+            assert eph1 != eph2
+            assert (Path(eph1).stat().st_mode & 0o777) == 0o600
+        finally:
+            std_helpers.remove_file(eph1)
+            std_helpers.remove_file(eph2)
+
+    def test_extract_tar_safely__fallback_blocks_traversal_and_symlink_chain(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """Manual tar fallback blocks '../' members and multi-step symlink escapes."""
+
+        import inspect
+        import tarfile
+
+        real_sig = inspect.signature
+        monkeypatch.setattr(inspect, "signature", lambda _fn: real_sig(lambda *_a, **_kw: None))
+
+        outside = tmp_path / "outside"
+        outside.mkdir()
+        dest = tmp_path / "dest"
+        dest.mkdir()
+
+        buf = io.BytesIO()
+        with tarfile.open(fileobj=buf, mode="w:gz") as tar:
+            sym = tarfile.TarInfo("sub")
+            sym.type = tarfile.SYMTYPE
+            sym.linkname = str(outside)
+            tar.addfile(sym)
+
+            esc = tarfile.TarInfo("sub/pwn.txt")
+            data = b"pwned"
+            esc.size = len(data)
+            tar.addfile(esc, io.BytesIO(data))
+
+        assert std_helpers.extract_archive(buf.getvalue(), str(dest)) == ""
+        assert not (outside / "pwn.txt").exists()
+
+    def test_stream_process_output__kills_child_when_send_frame_raises(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """Subprocess is killed instead of hanging when streaming output raises."""
+
+        import subprocess
+        import time
+
+        def boom(_ch: int, _data: bytes) -> None:
+            raise RuntimeError("broken pipe")
+
+        monkeypatch.setitem(std_helpers.__dict__, "_send_frame", boom)
+        proc = subprocess.Popen(
+            [sys.executable, "-c", "import time; print('x' * 5000, flush=True); time.sleep(30)"],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+        )
+
+        start = time.monotonic()
+        with pytest.raises(RuntimeError, match="broken pipe"):
+            std_helpers._stream_process_output(proc)
+
+        assert time.monotonic() - start < 5.0
+        assert proc.poll() is not None
