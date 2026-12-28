@@ -66,5 +66,9 @@ class XorTransport(contract.ITransportLayer):
             return
 
         encrypted = util.xor_bytes(data, self._key, offset=self._write_offset)
-        self._transport.write(encrypted)
+        try:
+            self._transport.write(encrypted)
+        except (config.ConnectionTimeoutError, config.ConnectionClosed, config.ConnectionError):
+            self.close()
+            raise
         self._write_offset = (self._write_offset + len(data)) % len(self._key)

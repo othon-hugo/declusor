@@ -159,7 +159,11 @@ class HmacTransport(contract.ITransportLayer):
 
             chunk = data[offset : offset + config.MAX_TLV_FRAME_SIZE]
             header = self._FRAME_HEADER.pack(self._FRAME_MAGIC, self._send_counter, len(chunk))
-            self._transport.write(header + chunk + self._send_label_tag(header, chunk))
+            try:
+                self._transport.write(header + chunk + self._send_label_tag(header, chunk))
+            except (config.ConnectionTimeoutError, config.ConnectionClosed, config.ConnectionError):
+                self.close()
+                raise
             self._send_counter += 1
 
     def close(self) -> None:

@@ -277,3 +277,15 @@ class TestXorTransportEndToEnd:
         assert node_a.read(4) == b"ECHO"
         assert node_a._read_offset == 4
         assert node_a._write_offset == 5
+
+    def test_xor_transport_write__transport_write_timeout__closes_transport_fail_closed(self) -> None:
+        """Timeout or error during XOR write closes the transport to prevent keystream desync."""
+
+        raw = testing.DummyTransport()
+        raw.simulate_error_on_next_write(config.ConnectionTimeoutError("xor write timeout"))
+        xor_trans = XorTransport(raw, b"secret-key")
+
+        with pytest.raises(config.ConnectionTimeoutError, match="xor write timeout"):
+            xor_trans.write(b"payload")
+
+        assert xor_trans.is_closed

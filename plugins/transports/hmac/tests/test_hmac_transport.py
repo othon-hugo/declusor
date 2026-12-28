@@ -306,3 +306,23 @@ class TestHmacTransport:
         finally:
             initiator.close()
             responder.close()
+
+    def test_write__transport_write_timeout__closes_transport_fail_closed(self) -> None:
+        """Timeout or error during outbound HMAC frame write closes the transport fail-closed."""
+
+        initiator, responder, raw_initiator, _ = _establish_pair()
+
+        try:
+
+            def fail_write(_data: bytes) -> None:
+                raise config.ConnectionTimeoutError("outbound write timeout")
+
+            raw_initiator.write = fail_write  # type: ignore[method-assign]
+
+            with pytest.raises(config.ConnectionTimeoutError, match="outbound write timeout"):
+                initiator.write(b"payload")
+
+            assert initiator.is_closed
+        finally:
+            initiator.close()
+            responder.close()

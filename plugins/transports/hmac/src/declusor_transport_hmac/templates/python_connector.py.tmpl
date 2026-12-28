@@ -91,10 +91,17 @@ class _HmacChannel:
             pass
 def _connect(sock=None):
     s = sock if sock is not None else socket.create_connection(({host}, {port}))
-    c = _HmacChannel(s, bytes.fromhex("{key_hex}"))
+    c = None
     try:
+        c = _HmacChannel(s, bytes.fromhex("{key_hex}"))
         c.establish()
     except BaseException:
-        c.close()
+        if c is not None:
+            c.close()
+        else:
+            try:
+                s.close()
+            except OSError:
+                pass
         raise
     return c
