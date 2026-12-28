@@ -8,7 +8,7 @@ from typing import Final
 
 from declusor import config
 
-from .security import _ASCII_CONTROL_CHAR_LIMIT, validate_safe_path_string
+from .security import _has_control_chars, validate_safe_path_string
 
 __all__ = [
     "ensure_file_exists",
@@ -39,6 +39,9 @@ def load_file(filepath: str | Path, /, *, max_bytes: int = config.MAX_FILE_READ_
         config.StorageValidationError: If the file does not exist, is not a file,
             exceeds ``max_bytes``, or cannot be read.
     """
+
+    if isinstance(max_bytes, bool) or not isinstance(max_bytes, int):
+        raise TypeError(f"max_bytes must be an integer, got {type(max_bytes).__name__}.")
 
     if max_bytes <= 0:
         raise ValueError(f"max_bytes must be positive, got {max_bytes}.")
@@ -264,6 +267,9 @@ def save_file(
             payload exceeds ``max_bytes``, or an OS I/O error occurs.
     """
 
+    if isinstance(max_bytes, bool) or not isinstance(max_bytes, int):
+        raise TypeError(f"max_bytes must be an integer, got {type(max_bytes).__name__}.")
+
     if max_bytes <= 0:
         raise ValueError(f"max_bytes must be positive, got {max_bytes}.")
 
@@ -340,7 +346,7 @@ def _validate_fallback_filename(fallback_name: str, /) -> None:
         or "/" in fallback_name
         or "\\" in fallback_name
         or "\x00" in fallback_name
-        or any(ord(char) < _ASCII_CONTROL_CHAR_LIMIT for char in fallback_name)
+        or _has_control_chars(fallback_name)
     ):
         raise ValueError("Cannot derive a valid local filename from source path.")
 
@@ -348,9 +354,21 @@ def _validate_fallback_filename(fallback_name: str, /) -> None:
 def _sanitize_storage_path(filepath: str | Path) -> str:
     """Validate a raw path object or string and raise StorageValidationError on violation."""
 
-    raw_text = str(filepath)
+    if not isinstance(filepath, (str, os.PathLike)):
+        raise config.StorageValidationError(
+            f"File path must be a string or PathLike, got {type(filepath).__name__}.",
+            path=None,
+        )
+
+    raw_text = os.fspath(filepath)
+
+    if not isinstance(raw_text, str):
+        raise config.StorageValidationError(
+            f"File path must be a string or PathLike, got {type(raw_text).__name__}.",
+            path=None,
+        )
 
     try:
         return validate_safe_path_string(raw_text, label="File path")
     except (TypeError, ValueError) as error:
-        raise config.StorageValidationError(str(error), path=filepath if "\0" in raw_text else None) from error
+        raise config.StorageValidationError(str(error), path=filepath if raw_text.strip() else None) from error

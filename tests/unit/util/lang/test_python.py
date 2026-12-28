@@ -260,3 +260,40 @@ class TestSanitizeSourceEmptyBodies:
 
         assert "Doc." not in sanitized
         compile(sanitized, "<sanitized>", "exec")
+
+    def test_sanitize_source__compound_blocks_with_only_assert_or_annotation__compile_cleanly(self) -> None:
+        """Stripping assert/annotations from compound block bodies inserts pass to keep valid syntax."""
+
+        source = (
+            "def f(x):\n"
+            "    if x:\n"
+            "        assert x > 0\n"
+            "    for i in range(1):\n"
+            "        a: int\n"
+            "    while False:\n"
+            "        assert False\n"
+            "    with open('x'):\n"
+            "        b: str\n"
+            "    try:\n"
+            "        assert True\n"
+            "    except Exception:\n"
+            "        c: float\n"
+            "    finally:\n"
+            "        assert True\n"
+            "    match x:\n"
+            "        case 1:\n"
+            "            assert True\n"
+        )
+
+        sanitized = lang.python.sanitize_source(source)
+
+        compile(sanitized, "<sanitized>", "exec")
+
+    def test_check_bytecode_compatibility__malformed_types__returns_false_without_raising(self) -> None:
+        """Malformed metadata field types return False instead of raising TypeError or KeyError."""
+
+        magic = importlib.util.MAGIC_NUMBER
+
+        assert lang.python.check_bytecode_compatibility(magic, {"a": 1, "b": 2}) is False  # type: ignore[arg-type]
+        assert lang.python.check_bytecode_compatibility(magic, [True, 12]) is False
+        assert lang.python.check_bytecode_compatibility(magic, [3, 12], client_implementation=None) is False  # type: ignore[arg-type]

@@ -120,6 +120,9 @@ class TaskPool:
             ValueError: If ``max_size`` is not positive.
         """
 
+        if isinstance(max_size, bool) or not isinstance(max_size, int):
+            raise TypeError(f"max_size must be an integer, got {type(max_size).__name__}.")
+
         if max_size <= 0:
             raise ValueError(f"max_size must be positive, got {max_size}.")
 

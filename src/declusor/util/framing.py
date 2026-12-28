@@ -72,6 +72,9 @@ def pack_tlv_frame(
     if not isinstance(payload, bytes):
         raise TypeError(f"TLV payload must be bytes, got {type(payload).__name__}.")
 
+    if isinstance(max_size, bool) or not isinstance(max_size, int):
+        raise TypeError(f"max_size must be an integer, got {type(max_size).__name__}.")
+
     if max_size <= 0:
         raise ValueError(f"max_size must be positive, got {max_size}.")
 
@@ -102,6 +105,9 @@ def unpack_tlv_header(
         ValueError: If ``header`` length is invalid, ``max_size`` is non-positive,
             or declared payload length exceeds ``max_size``.
     """
+
+    if isinstance(max_size, bool) or not isinstance(max_size, int):
+        raise TypeError(f"max_size must be an integer, got {type(max_size).__name__}.")
 
     if max_size <= 0:
         raise ValueError(f"max_size must be positive, got {max_size}.")
@@ -138,6 +144,9 @@ def pack_length_prefixed(
 
     if not isinstance(payload, bytes):
         raise TypeError(f"Length-prefixed payload must be bytes, got {type(payload).__name__}.")
+
+    if isinstance(max_size, bool) or not isinstance(max_size, int):
+        raise TypeError(f"max_size must be an integer, got {type(max_size).__name__}.")
 
     if max_size <= 0:
         raise ValueError(f"max_size must be positive, got {max_size}.")

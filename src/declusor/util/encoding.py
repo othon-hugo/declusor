@@ -133,6 +133,9 @@ def encoded_base64_length(decoded_bytes: int, /) -> int:
         ValueError: If ``decoded_bytes`` is negative.
     """
 
+    if isinstance(decoded_bytes, bool) or not isinstance(decoded_bytes, int):
+        raise TypeError(f"decoded_bytes must be an integer, got {type(decoded_bytes).__name__}.")
+
     if decoded_bytes < 0:
         raise ValueError(f"decoded_bytes must be non-negative, got {decoded_bytes}.")
 
@@ -175,6 +178,9 @@ def xor_bytes(data: bytes, key: bytes, offset: int = 0) -> bytes:
 
     if not key:
         raise ValueError("XOR key cannot be empty.")
+
+    if isinstance(offset, bool) or not isinstance(offset, int):
+        raise TypeError(f"offset must be an integer, got {type(offset).__name__}.")
 
     if offset < 0:
         raise ValueError("Offset cannot be negative.")

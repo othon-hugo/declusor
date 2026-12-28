@@ -326,3 +326,41 @@ class TestSourceLoadingAndAtomicSave:
 
         assert target.read_bytes() == b"original"
         assert [p.name for p in tmp_path.iterdir()] == ["existing.bin"]
+
+    def test_sanitize_storage_path__none_and_non_pathlike__raises_without_coercing(self) -> None:
+        """Reject None and non-PathLike inputs directly instead of converting them to string names."""
+
+        with pytest.raises(config.StorageValidationError, match="string or PathLike") as exc_info:
+            storage.load_file(None)  # type: ignore[arg-type]
+
+        assert exc_info.value.path is None
+
+        with pytest.raises(config.StorageValidationError, match="string or PathLike"):
+            storage.save_file(123, b"data")  # type: ignore[arg-type]
+
+    def test_sanitize_storage_path__control_chars__preserves_error_path(self) -> None:
+        """Attach offending non-empty control-char paths on StorageValidationError."""
+
+        bad_path = "/tmp/evil\nfile.bin"
+
+        with pytest.raises(config.StorageValidationError, match="control characters") as exc_info:
+            storage.ensure_file_exists(bad_path)
+
+        assert exc_info.value.path == Path(bad_path)
+
+        with pytest.raises(config.StorageValidationError, match="File path cannot be empty") as empty_exc:
+            storage.ensure_file_exists("   ")
+
+        assert empty_exc.value.path is None
+
+    def test_load_and_save_file__bool_max_bytes__raises_type_error(self, tmp_path: Path) -> None:
+        """Reject bool max_bytes with TypeError instead of treating True as 1 byte."""
+
+        src = tmp_path / "src.bin"
+        src.write_bytes(b"ok")
+
+        with pytest.raises(TypeError, match="integer"):
+            storage.load_file(src, max_bytes=True)
+
+        with pytest.raises(TypeError, match="integer"):
+            storage.save_file(tmp_path / "dst.bin", b"ok", max_bytes=True)

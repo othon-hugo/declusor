@@ -520,3 +520,9 @@ class TestTaskPoolLifecycleAndDeadlines:
         gen.close()
         assert finished.is_set()
         assert all(not thread.is_alive() for thread in pool._threads)
+
+    def test_task_pool_init__bool_max_size__raises_type_error(self) -> None:
+        """Reject bool max_size with TypeError."""
+
+        with pytest.raises(TypeError, match="integer"):
+            concurrency.TaskPool(max_size=True)

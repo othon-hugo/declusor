@@ -136,7 +136,7 @@ def check_bytecode_compatibility(
         True if bytecode compiled on the host can safely execute on client.
     """
 
-    if client_implementation != platform.python_implementation():
+    if not isinstance(client_implementation, str) or client_implementation != platform.python_implementation():
         return False
 
     if isinstance(client_magic, str):
@@ -152,10 +152,15 @@ def check_bytecode_compatibility(
     if magic_bytes != importlib.util.MAGIC_NUMBER:
         return False
 
-    if len(client_version) < _MIN_VERSION_COMPONENTS:
+    if not isinstance(client_version, (list, tuple)) or len(client_version) < _MIN_VERSION_COMPONENTS:
         return False
 
-    return tuple(client_version[:_MIN_VERSION_COMPONENTS]) == sys.version_info[:_MIN_VERSION_COMPONENTS]
+    major_minor = client_version[:_MIN_VERSION_COMPONENTS]
+
+    if any(isinstance(part, bool) or not isinstance(part, int) for part in major_minor):
+        return False
+
+    return tuple(major_minor) == sys.version_info[:_MIN_VERSION_COMPONENTS]
 
 
 class NativeSourceSanitizer(ast.NodeTransformer):
@@ -210,6 +215,94 @@ class NativeSourceSanitizer(ast.NodeTransformer):
         self.generic_visit(node)
         self._strip_docstring(node.body)
         self._ensure_non_empty_body(node.body)
+
+        return node
+
+    def visit_If(self, node: ast.If) -> ast.If:
+        """Visit if statement and ensure its primary body remains non-empty."""
+
+        self.generic_visit(node)
+        self._ensure_non_empty_body(node.body)
+
+        return node
+
+    def visit_For(self, node: ast.For) -> ast.For:
+        """Visit for loop and ensure its body remains non-empty."""
+
+        self.generic_visit(node)
+        self._ensure_non_empty_body(node.body)
+
+        return node
+
+    def visit_AsyncFor(self, node: ast.AsyncFor) -> ast.AsyncFor:
+        """Visit async for loop and ensure its body remains non-empty."""
+
+        self.generic_visit(node)
+        self._ensure_non_empty_body(node.body)
+
+        return node
+
+    def visit_While(self, node: ast.While) -> ast.While:
+        """Visit while loop and ensure its body remains non-empty."""
+
+        self.generic_visit(node)
+        self._ensure_non_empty_body(node.body)
+
+        return node
+
+    def visit_With(self, node: ast.With) -> ast.With:
+        """Visit with block and ensure its body remains non-empty."""
+
+        self.generic_visit(node)
+        self._ensure_non_empty_body(node.body)
+
+        return node
+
+    def visit_AsyncWith(self, node: ast.AsyncWith) -> ast.AsyncWith:
+        """Visit async with block and ensure its body remains non-empty."""
+
+        self.generic_visit(node)
+        self._ensure_non_empty_body(node.body)
+
+        return node
+
+    def visit_ExceptHandler(self, node: ast.ExceptHandler) -> ast.ExceptHandler:
+        """Visit except handler and ensure its body remains non-empty."""
+
+        self.generic_visit(node)
+        self._ensure_non_empty_body(node.body)
+
+        return node
+
+    def visit_match_case(self, node: ast.match_case) -> ast.match_case:
+        """Visit match case branch and ensure its body remains non-empty."""
+
+        self.generic_visit(node)
+        self._ensure_non_empty_body(node.body)
+
+        return node
+
+    def visit_Try(self, node: ast.Try) -> ast.Try:
+        """Visit try statement and preserve non-empty try and finally bodies."""
+
+        had_finalbody = bool(node.finalbody)
+        self.generic_visit(node)
+        self._ensure_non_empty_body(node.body)
+
+        if had_finalbody:
+            self._ensure_non_empty_body(node.finalbody)
+
+        return node
+
+    def visit_TryStar(self, node: ast.TryStar) -> ast.TryStar:
+        """Visit try* statement and preserve non-empty try and finally bodies."""
+
+        had_finalbody = bool(node.finalbody)
+        self.generic_visit(node)
+        self._ensure_non_empty_body(node.body)
+
+        if had_finalbody:
+            self._ensure_non_empty_body(node.finalbody)
 
         return node
 

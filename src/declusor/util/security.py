@@ -14,6 +14,7 @@ __all__ = [
     "compute_hmac_sha256",
     "constant_time_equals",
     "generate_nonce",
+    "sanitize_terminal_text",
     "validate_file_extension",
     "validate_file_relative",
     "validate_host",
@@ -25,7 +26,37 @@ __all__ = [
 ]
 
 _ASCII_CONTROL_CHAR_LIMIT: Final[int] = 32
+_ASCII_DEL_CHAR: Final[int] = 0x7F
+_C1_CONTROL_CHAR_LIMIT: Final[int] = 0x9F
 _FORBIDDEN_HOST_CHARS: Final[frozenset[str]] = frozenset("\"'$`\\;/&|<>(){}")
+
+
+def _has_control_chars(text: str, /) -> bool:
+    """Return True when ``text`` contains ASCII C0, DEL, or Unicode C1 control characters."""
+
+    return any(ord(char) < _ASCII_CONTROL_CHAR_LIMIT or _ASCII_DEL_CHAR <= ord(char) <= _C1_CONTROL_CHAR_LIMIT for char in text)
+
+
+def _has_non_c0_control_chars(text: str, /) -> bool:
+    """Return True when ``text`` contains DEL (0x7F) or Unicode C1 control characters (0x80-0x9F)."""
+
+    return any(_ASCII_DEL_CHAR <= ord(char) <= _C1_CONTROL_CHAR_LIMIT for char in text)
+
+
+def sanitize_terminal_text(text: str, /) -> str:
+    """Strip ASCII C0, DEL, and Unicode C1 control characters from untrusted terminal text.
+
+    Prevents untrusted remote errors or metadata from injecting ANSI/CSI/OSC-52
+    terminal escape sequences into operator consoles.
+
+    Args:
+        text: Raw untrusted text string.
+
+    Returns:
+        Text with control characters removed.
+    """
+
+    return "".join(char for char in text if not (ord(char) < _ASCII_CONTROL_CHAR_LIMIT or _ASCII_DEL_CHAR <= ord(char) <= _C1_CONTROL_CHAR_LIMIT))
 
 
 def validate_non_empty_string(value: str, /, *, label: str = "Value") -> str:
@@ -74,7 +105,7 @@ def validate_safe_path_string(raw_path: str, /, *, label: str = "Path") -> str:
     if "\0" in cleaned:
         raise ValueError(f"{label} cannot contain null bytes.")
 
-    if any(ord(char) < _ASCII_CONTROL_CHAR_LIMIT for char in cleaned):
+    if _has_control_chars(cleaned) or _has_non_c0_control_chars(raw_path):
         raise ValueError(f"{label} cannot contain control characters or newlines.")
 
     return cleaned
@@ -98,7 +129,7 @@ def validate_host(host: str, /, *, label: str = "Host") -> str:
 
     cleaned = validate_non_empty_string(host, label=label)
 
-    if any(char.isspace() or ord(char) < _ASCII_CONTROL_CHAR_LIMIT for char in cleaned):
+    if any(char.isspace() for char in cleaned) or _has_control_chars(cleaned) or _has_non_c0_control_chars(host):
         raise ValueError(f"{label} cannot contain whitespace or control characters.")
 
     if any(char in _FORBIDDEN_HOST_CHARS for char in cleaned):
@@ -284,8 +315,12 @@ def generate_nonce(nbytes: int = config.DEFAULT_NONCE_BYTES) -> str:
         Hexadecimal string token.
 
     Raises:
+        TypeError: If ``nbytes`` is a ``bool`` or not an integer.
         ValueError: If ``nbytes`` is not positive.
     """
+
+    if isinstance(nbytes, bool) or not isinstance(nbytes, int):
+        raise TypeError(f"nbytes must be an integer, got {type(nbytes).__name__}.")
 
     if nbytes <= 0:
         raise ValueError(f"nbytes must be positive, got {nbytes}.")

@@ -351,3 +351,12 @@ class TestXorBytes:
         chunk3 = encoding.xor_bytes(full_payload[77:], key, offset=77)
 
         assert chunk1 + chunk2 + chunk3 == contiguous
+
+    def test_encoding__bool_numeric_arguments__raises_type_error(self) -> None:
+        """Reject bool decoded_bytes and bool XOR offsets with TypeError."""
+
+        with pytest.raises(TypeError, match="integer"):
+            encoding.encoded_base64_length(True)
+
+        with pytest.raises(TypeError, match="integer"):
+            encoding.xor_bytes(b"data", b"key", offset=True)

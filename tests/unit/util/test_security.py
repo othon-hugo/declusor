@@ -320,3 +320,38 @@ class TestNetworkAndCryptoValidators:
 
         with pytest.raises(ValueError, match="HMAC key cannot be empty"):
             security.compute_hmac_sha256(b"", b"data")
+
+    def test_validate_safe_path_and_host__del_and_c1_control_chars__raises_value_error(self) -> None:
+        """Reject ASCII DEL (0x7F) and Unicode C1 control chars (0x80-0x9F) in paths and hosts."""
+
+        for bad in ("/tmp/a\x7fb", "/tmp/a\x85b", "/tmp/a\x9b[31mb"):
+            with pytest.raises(ValueError, match="control characters"):
+                security.validate_safe_path_string(bad)
+
+        for bad_host in ("host\x7f", "host\x85", "host\x9b"):
+            with pytest.raises(ValueError, match="control characters"):
+                security.validate_host(bad_host)
+
+    def test_generate_nonce__bool_or_non_int__raises_type_error(self) -> None:
+        """Reject bool and non-integer nbytes values with TypeError."""
+
+        with pytest.raises(TypeError, match="integer"):
+            security.generate_nonce(True)
+
+        with pytest.raises(TypeError, match="integer"):
+            security.generate_nonce(16.0)  # type: ignore[arg-type]
+
+    def test_sanitize_terminal_text__strips_ansi_osc52_and_c1_controls(self) -> None:
+        """Strip ASCII and C1 control bytes so untrusted text cannot inject terminal escape sequences."""
+
+        raw = "ok\x1b]52;c;ZXZpbA==\x07\x9b31merr\x7f\r\n"
+        cleaned = security.sanitize_terminal_text(raw)
+
+        assert "\x1b" not in cleaned
+        assert "\x07" not in cleaned
+        assert "\x9b" not in cleaned
+        assert "\x7f" not in cleaned
+        assert "\r" not in cleaned
+        assert "\n" not in cleaned
+        assert "ok" in cleaned
+        assert "err" in cleaned

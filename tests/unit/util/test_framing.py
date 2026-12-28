@@ -106,3 +106,15 @@ class TestLengthPrefixAndDelimiter:
 
         with pytest.raises(ValueError, match="null"):
             util.validate_null_free(b"echo\x00ok", label="Command")
+
+    def test_framing__bool_max_size__raises_type_error(self) -> None:
+        """Reject boolean max_size across TLV and length-prefixed framing helpers."""
+
+        with pytest.raises(TypeError, match="integer"):
+            util.pack_tlv_frame(1, b"x", max_size=True)
+
+        with pytest.raises(TypeError, match="integer"):
+            util.unpack_tlv_header(b"\x01\x00\x00\x00\x01", max_size=True)
+
+        with pytest.raises(TypeError, match="integer"):
+            util.pack_length_prefixed(b"x", max_size=True)

@@ -64,6 +64,7 @@ class TestUtilExports:
             "quote",
             "resolve_destination_path",
             "resolve_source_path",
+            "sanitize_terminal_text",
             "save_file",
             "split_command_line",
             "unpack_tlv_header",
