@@ -728,3 +728,46 @@ class TestLaunchShell:
         finally:
             command._stop_event.set()
             command.read_response(test_session)
+
+    def test_launch_shell_read_response__wedged_reader_past_shutdown_timeout__closes_connection(
+        self,
+        dummy_view: testing.DummyView,
+        dummy_file_store: testing.DummyImplantFileStore,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """If the output streamer stays blocked past shutdown timeout, LaunchShell closes the connection to unblock it."""
+
+        import threading
+
+        monkeypatch.setattr(config, "SHELL_SHUTDOWN_TIMEOUT_SECONDS", 0.05)
+
+        class WedgedConnection(testing.DummyConnection):
+            def __init__(self) -> None:
+                super().__init__(initial_state=contract.ConnectionState.CONNECTED)
+                self._release = threading.Event()
+
+            def read(self) -> Generator[bytes, None, None]:
+                self._release.wait(timeout=5.0)
+                if False:
+                    yield b""
+
+            def close(self) -> None:
+                self._release.set()
+                super().close()
+
+        conn = WedgedConnection()
+        input_source = testing.DummyInputSource([])
+        input_source.input_exception = KeyboardInterrupt()
+        session = contract.SessionContext(
+            connection=conn,
+            view=dummy_view,
+            input_source=input_source,
+            implant_processor=dummy_file_store,
+        )
+
+        command = LaunchShell(LaunchShellDTO())
+        command.send_request(session)
+        command.read_response(session)
+
+        assert conn.is_closed is True
+        assert all(not thread.is_alive() for thread in command._task_pool._threads)

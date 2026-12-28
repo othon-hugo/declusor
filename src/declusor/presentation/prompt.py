@@ -9,6 +9,8 @@ from .request import ControllerRequest
 
 _PROMPT_TEMPLATE: Final[str] = "[{name}] "
 _ASCII_CONTROL_CHAR_LIMIT: Final[int] = 32
+_ASCII_DEL_CHAR: Final[int] = 0x7F
+_C1_CONTROL_CHAR_LIMIT: Final[int] = 0x9F
 _CLOSE_MATCH_CUTOFF: Final[float] = 0.6
 
 
@@ -44,7 +46,7 @@ class PromptLoop(contract.ISessionRunner):
 
         cleaned_name = util.validate_non_empty_string(name, label="Prompt name")
 
-        if any(ord(char) < _ASCII_CONTROL_CHAR_LIMIT for char in cleaned_name):
+        if any(ord(char) < _ASCII_CONTROL_CHAR_LIMIT or _ASCII_DEL_CHAR <= ord(char) <= _C1_CONTROL_CHAR_LIMIT for char in name):
             raise ValueError("Prompt name cannot contain control characters.")
 
         self._prompt = _PROMPT_TEMPLATE.format(name=cleaned_name)

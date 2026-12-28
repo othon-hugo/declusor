@@ -203,6 +203,30 @@ class TestDownloadFileExecution:
         with pytest.raises(ValueError, match="max_bytes must be positive"):
             DownloadFile(dto, max_bytes=0)
 
+        with pytest.raises(TypeError, match="integer"):
+            DownloadFile(dto, max_bytes=True)
+
+    def test_download_file_read_response__remote_err_with_ansi_escapes__sanitizes_command_error(
+        self,
+        tmp_path: Path,
+        test_session: contract.SessionContext,
+        dummy_connection: testing.DummyConnection,
+    ) -> None:
+        """DownloadFile strips terminal control characters from remote ERR: payloads."""
+
+        dest = tmp_path / "should_not_exist.bin"
+        dummy_connection.incoming_chunks = [b"ERR:denied\x1b]52;c;ZXZpbA==\x07\x9b31m!\n"]
+
+        dto = DownloadFileDTO(source_path=VALID_REMOTE_PATH, destination_path=dest)
+
+        with pytest.raises(config.CommandError, match="denied") as exc_info:
+            DownloadFile(dto).read_response(test_session)
+
+        assert "\x1b" not in str(exc_info.value)
+        assert "\x07" not in str(exc_info.value)
+        assert "\x9b" not in str(exc_info.value)
+        assert not dest.exists()
+
     def test_download_file_lifecycle__valid_binary_payload__writes_exact_bytes_without_view_binary_leak(
         self,
         tmp_path: Path,

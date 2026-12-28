@@ -98,6 +98,9 @@ class BaseFileCommand[T: "ExecuteFileDTO | UploadFileDTO"](BaseStreamCommand):
         if dto is None:
             raise TypeError("BaseFileCommand: 'dto' cannot be None.")
 
+        if isinstance(max_bytes, bool) or not isinstance(max_bytes, int):
+            raise TypeError(f"max_bytes must be an integer, got {type(max_bytes).__name__}.")
+
         if max_bytes <= 0:
             raise ValueError(f"max_bytes must be positive, got {max_bytes}.")
 

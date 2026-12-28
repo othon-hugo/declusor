@@ -225,6 +225,9 @@ class TerminalInputSource(contract.IInputSource):
         except (TypeError, ValueError) as error:
             raise config.StorageValidationError(str(error), path=history_file) from error
 
+        if history_file.is_symlink():
+            raise config.StorageValidationError(f"History path {history_file!r} cannot be a symlink.", path=history_file)
+
         if history_file.exists() and history_file.is_dir():
             raise config.StorageValidationError(f"History path {history_file!r} is a directory.", path=history_file)
 
@@ -281,9 +284,15 @@ class TerminalInputSource(contract.IInputSource):
             return
 
         try:
-            self._history_file.parent.mkdir(parents=True, exist_ok=True)
+            self._history_file.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+
+            if self._history_file.is_symlink():
+                raise OSError(f"Refusing to write history through symlink: {self._history_file}")
+
             if not self._history_file.exists():
-                os.close(os.open(self._history_file, os.O_CREAT | os.O_WRONLY, _HISTORY_FILE_MODE))
+                open_flags = os.O_CREAT | os.O_WRONLY | getattr(os, "O_NOFOLLOW", 0)
+                os.close(os.open(self._history_file, open_flags, _HISTORY_FILE_MODE))
+
             self._readline.write_history_file(str(self._history_file))
             os.chmod(self._history_file, _HISTORY_FILE_MODE)
         except OSError as error:

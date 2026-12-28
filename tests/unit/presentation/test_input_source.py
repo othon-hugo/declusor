@@ -292,6 +292,47 @@ class TestTerminalInputSourceHistory:
             dummy_readline.write_error = None
             source.close()
 
+    def test_terminal_input_source_enable_history__symlink_path__raises_storage_validation_error(
+        self,
+        tmp_path: Path,
+    ) -> None:
+        """enable_history rejects live and dangling symlinks to prevent clobbering arbitrary files."""
+
+        target = tmp_path / "victim.txt"
+        target.write_text("original", encoding="utf-8")
+        live_link = tmp_path / "live_history"
+        live_link.symlink_to(target)
+        dangling_link = tmp_path / "dangling_history"
+        dangling_link.symlink_to(tmp_path / "missing_victim.txt")
+
+        dummy_readline = testing.DummyReadlineAdapter()
+
+        with presentation.TerminalInputSource(readline_adapter=dummy_readline) as source:
+            with pytest.raises(config.StorageValidationError, match="symlink"):
+                source.enable_history(live_link)
+
+            with pytest.raises(config.StorageValidationError, match="symlink"):
+                source.enable_history(dangling_link)
+
+    def test_terminal_input_source_save_history__symlink_substituted_after_enable__refuses_write(
+        self,
+        tmp_path: Path,
+    ) -> None:
+        """_save_history refuses to write through a symlink substituted after enable_history."""
+
+        history_file = tmp_path / ".hist"
+        victim = tmp_path / "victim.txt"
+        victim.write_text("keep", encoding="utf-8")
+        dummy_readline = testing.DummyReadlineAdapter()
+
+        with presentation.TerminalInputSource(readline_adapter=dummy_readline) as source:
+            source.enable_history(history_file)
+            history_file.symlink_to(victim)
+            source._save_history()
+
+        assert dummy_readline.written_paths == []
+        assert victim.read_text(encoding="utf-8") == "keep"
+
 
 class TestTerminalInputSourceConfiguration:
     """Tests verifying configuration and blocklist properties of TerminalInputSource."""

@@ -92,6 +92,9 @@ class DownloadFile(BaseRenderedCommand):
         if dto is None:
             raise TypeError("DownloadFile: 'dto' cannot be None.")
 
+        if isinstance(max_bytes, bool) or not isinstance(max_bytes, int):
+            raise TypeError(f"max_bytes must be an integer, got {type(max_bytes).__name__}.")
+
         if max_bytes <= 0:
             raise ValueError(f"max_bytes must be positive, got {max_bytes}.")
 
@@ -117,7 +120,8 @@ class DownloadFile(BaseRenderedCommand):
             raise config.CommandError(str(error), command_name=_COMMAND_NAME) from error
 
         if not is_ok:
-            raise config.CommandError(payload or _DEFAULT_READ_ERROR, command_name=_COMMAND_NAME)
+            sanitized_reason = util.sanitize_terminal_text(payload)
+            raise config.CommandError(sanitized_reason or _DEFAULT_READ_ERROR, command_name=_COMMAND_NAME)
 
         decoded_bytes = _decode_strict_base64(payload)
         saved_path = util.save_file(self._dto.destination_path, decoded_bytes, max_bytes=self._max_bytes)

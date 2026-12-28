@@ -2,10 +2,19 @@
 
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Final
 
-from declusor import config, contract
+from declusor import config, contract, util
 
-from .base import BaseFileCommand, resolve_local_source_path, validate_command_path
+from .base import BaseFileCommand, resolve_local_source_path, suspend_timeout, validate_command_path
+
+_MAX_INSPECTED_RESPONSE_BYTES: Final[int] = 8192
+_REMOTE_ERROR_MARKERS: Final[tuple[str, ...]] = (
+    "[py_socket error]",
+    "[shell_socket error]",
+    "ERR:",
+)
+_UPLOAD_COMMAND_NAME: Final[str] = config.OfficialRoute.UPLOAD.value
 
 
 @dataclass(frozen=True, init=False)
@@ -48,9 +57,22 @@ class UploadFile(BaseFileCommand[UploadFileDTO]):
         self._uploaded_size: int | None = None
 
     def read_response(self, session: contract.SessionContext, /) -> None:
-        """Stream remote upload response and confirm the transferred byte count."""
+        """Stream remote upload response, fail on remote error markers, and confirm transferred size."""
 
-        super().read_response(session)
+        captured = bytearray()
+
+        with suspend_timeout(session.connection):
+            for data in session.connection.read():
+                session.view.write_binary_data(data)
+
+                if len(captured) < _MAX_INSPECTED_RESPONSE_BYTES:
+                    remaining = _MAX_INSPECTED_RESPONSE_BYTES - len(captured)
+                    captured.extend(data[:remaining])
+
+        error_detail = _extract_remote_upload_error(bytes(captured))
+
+        if error_detail is not None:
+            raise config.CommandError(error_detail, command_name=_UPLOAD_COMMAND_NAME)
 
         if self._uploaded_size is not None:
             size = self._uploaded_size
@@ -80,3 +102,22 @@ class UploadFile(BaseFileCommand[UploadFileDTO]):
             return (self._dto.destination_path,)
 
         return ()
+
+
+def _extract_remote_upload_error(raw_response: bytes, /) -> str | None:
+    """Return a sanitized error message if remote upload output contains a failure marker."""
+
+    if not raw_response:
+        return None
+
+    decoded = raw_response.decode("utf-8", errors="replace")
+
+    for line in decoded.splitlines():
+        stripped = line.strip()
+
+        for marker in _REMOTE_ERROR_MARKERS:
+            if stripped.startswith(marker):
+                sanitized = util.sanitize_terminal_text(stripped)
+                return sanitized or "Remote file upload failed."
+
+    return None

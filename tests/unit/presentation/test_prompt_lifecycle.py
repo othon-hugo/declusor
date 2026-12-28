@@ -74,6 +74,13 @@ class TestPromptLoopInitialization:
         with pytest.raises(AttributeError):
             prompt.session = test_session  # type: ignore[misc]
 
+    @pytest.mark.parametrize("bad_name", ["cli\x7f", "cli\x85", "cli\x9b[31m"])
+    def test_prompt_loop_init__del_or_c1_control_chars__raises_value_error(self, bad_name: str) -> None:
+        """PromptLoop rejects ASCII DEL and Unicode C1 control characters in prompt name."""
+
+        with pytest.raises(ValueError, match="control characters"):
+            presentation.PromptLoop(bad_name)
+
 
 class TestPromptLoopInvariants:
     """Tests verifying fail-fast invariant checks when PromptLoop dependencies are missing."""

@@ -1,5 +1,6 @@
 """Interactive reverse shell streaming command and session launch DTO."""
 
+import contextlib
 from dataclasses import dataclass
 from enum import Enum
 from typing import Final
@@ -120,7 +121,7 @@ class LaunchShell(contract.ICommand):
         """
 
         if session.input is None:
-            self._shutdown_tasks()
+            self._shutdown_tasks(session.connection)
             raise config.InvalidOperation(_MISSING_INPUT_MESSAGE)
 
         input_forwarder = self._create_shell_input_handler(
@@ -137,7 +138,7 @@ class LaunchShell(contract.ICommand):
         except EOFError:
             session.view.write_message(_TERMINATED_MESSAGE)
         finally:
-            self._shutdown_tasks()
+            self._shutdown_tasks(session.connection)
 
         for error in self._task_pool.errors:
             session.view.write_error(error)
@@ -149,11 +150,19 @@ class LaunchShell(contract.ICommand):
             view.write_message(self._dto.banner)
             self._banner_written = True
 
-    def _shutdown_tasks(self) -> None:
-        """Signal and drain background shell streaming threads."""
+    def _shutdown_tasks(self, connection: contract.IConnection | None = None) -> None:
+        """Signal and drain background shell streaming threads, closing wedged connections."""
 
         for _ in self._task_pool.return_all(config.SHELL_SHUTDOWN_TIMEOUT_SECONDS):
             pass
+
+        timed_out = any(isinstance(err, TimeoutError) for err in self._task_pool.errors) or self._task_pool.is_running
+
+        if timed_out and connection is not None:
+            with contextlib.suppress(config.DeclusorException, OSError):
+                connection.close()
+
+            self._task_pool.wait_all(timeout=0.5)
 
         self._state = _ShellState.STOPPED
 

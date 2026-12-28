@@ -491,3 +491,45 @@ class TestUploadFile:
         assert dummy_view.binary_data == stream_chunks
         assert len(dummy_view.success_messages) == 1
         assert f"Uploaded {payload_file.name!r} ({len(TEST_BINARY_CONTENT)} bytes) to {VALID_DESTINATION_PATH!r}." in dummy_view.success_messages[0]
+
+    @pytest.mark.parametrize(
+        "error_chunk",
+        [
+            b"[py_socket error] PermissionError: denied\x1b]52;c;ZXZpbA==\x07\n",
+            b"[shell_socket error] failed to store file: /root/x\n",
+            b"ERR:permission denied\n",
+        ],
+    )
+    def test_upload_file_read_response__remote_failure_marker__raises_sanitized_command_error(
+        self,
+        tmp_path: Path,
+        test_session: contract.SessionContext,
+        dummy_connection: testing.DummyConnection,
+        dummy_view: testing.DummyView,
+        error_chunk: bytes,
+    ) -> None:
+        """UploadFile raises sanitized CommandError and emits no success banner when remote storage fails."""
+
+        payload_file = tmp_path / "payload.bin"
+        payload_file.write_bytes(TEST_BINARY_CONTENT)
+        dummy_connection.incoming_chunks = [error_chunk]
+
+        dto = UploadFileDTO(source_path=payload_file, destination_path="/root/x")
+        command = UploadFile(dto)
+
+        with pytest.raises(config.CommandError) as exc_info:
+            command.read_response(test_session)
+
+        assert "\x1b" not in str(exc_info.value)
+        assert "\x07" not in str(exc_info.value)
+        assert dummy_view.success_messages == []
+
+    def test_upload_file_init__bool_max_bytes_on_base_file_command__raises_type_error(self, tmp_path: Path) -> None:
+        """BaseFileCommand rejects boolean max_bytes values with TypeError."""
+
+        payload_file = tmp_path / "payload.bin"
+        payload_file.write_bytes(TEST_BINARY_CONTENT)
+        dto = UploadFileDTO(source_path=payload_file)
+
+        with pytest.raises(TypeError, match="integer"):
+            BaseFileCommand(dto, opcode=config.OperationCode.STORE_FILE, max_bytes=True)
