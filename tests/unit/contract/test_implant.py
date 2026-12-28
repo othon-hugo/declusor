@@ -106,6 +106,26 @@ class TestImplantConfig:
                 timeout=bad_timeout,
             )
 
+    @pytest.mark.parametrize("bad_port", [4444.5, True, "4444"])
+    def test_implant_config_init__non_int_port__raises_value_error(
+        self,
+        tmp_path: Path,
+        bad_port: object,
+    ) -> None:
+        """Verify ImplantConfig rejects float, bool, and string port values."""
+
+        fs = contract.ImplantFilesystem.from_root(tmp_path)
+
+        with pytest.raises(ValueError, match="ImplantConfig.port must be between"):
+            contract.ImplantConfig(
+                kind="dummy",
+                host="127.0.0.1",
+                port=bad_port,  # type: ignore[arg-type]
+                options=contract.ParsedArguments(),
+                options_type=contract.ParsedArguments,
+                filesystem=fs,
+            )
+
 
 class TestLauncherDelivery:
     """Tests for LauncherDelivery."""

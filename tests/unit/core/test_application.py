@@ -685,3 +685,57 @@ class TestApplicationTransportComposition:
             client.close()
             testing.DummyImplant.reset()
             testing.DummyTransportExtension.reset()
+
+    def test_application_run__wrapper_close_fails_on_establish_error__still_closes_raw_transport(
+        self,
+        tmp_path: Path,
+    ) -> None:
+        """If active_transport.close() fails during establish error cleanup, raw incoming_transport is still closed."""
+
+        listener = testing.MemoryTransportListener()
+        client = listener.create_client()
+        captured_raw: list[contract.ITransport] = []
+
+        class _BrokenCloseLayer(testing.DummyTransportLayer):
+            def establish(self) -> None:
+                raise config.ConnectionError("establish boom")
+
+            def close(self) -> None:
+                raise RuntimeError("wrapper close failed")
+
+        class _CapturingWrapper(testing.DummyTransportRuntime):
+            def wrap_transport(self, transport: contract.ITransport, /) -> contract.ITransport:
+                captured_raw.append(transport)
+                return _BrokenCloseLayer(transport)
+
+        testing.DummyImplant.reset()
+        testing.DummyTransportExtension.reset()
+        testing.DummyTransportExtension.runtime_instance = _CapturingWrapper(listener_factory=lambda: listener)
+
+        try:
+            i_mgr, t_mgr = _make_managers(testing.DummyImplant)
+            view = testing.DummyView()
+            app = core.Application(
+                core.Router(),
+                view,
+                implant_manager=i_mgr,
+                transport_manager=t_mgr,
+                session_runner=testing.DummySessionRunner(),
+                launcher_renderer=core.LauncherRenderer(view),
+                input_source=testing.DummyInputSource(),
+                transport_listener=listener,
+            )
+            session_cfg = testing.create_dummy_session_config(
+                filesystem=contract.ImplantFilesystem.from_root(tmp_path),
+            )
+
+            with pytest.raises(config.ConnectionError, match="establish boom"):
+                app.run(session_cfg)
+
+            assert len(captured_raw) == 1
+            assert captured_raw[0].is_closed is True
+            assert listener.is_closed is True
+        finally:
+            client.close()
+            testing.DummyImplant.reset()
+            testing.DummyTransportExtension.reset()

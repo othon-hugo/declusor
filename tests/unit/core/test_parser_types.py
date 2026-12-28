@@ -35,6 +35,8 @@ class TestDeclusorParserHostAndPort:
             core.DeclusorParser.Port("invalid_port")
         with pytest.raises(TypeError, match="got bool"):
             core.DeclusorParser.Port(True)
+        with pytest.raises(TypeError, match="got float"):
+            core.DeclusorParser.Port(4444.5)  # type: ignore[arg-type]
 
 
 class TestDeclusorParserExtensionSelectors:
@@ -75,6 +77,10 @@ class TestDeclusorParserExtensionSelectors:
             core.DeclusorParser.ImplantDir("")
         with pytest.raises(ValueError, match="transport directory cannot be empty"):
             core.DeclusorParser.TransportDir("")
+        with pytest.raises(ValueError, match="null bytes"):
+            core.DeclusorParser.AssetsDir("/tmp/bad\x00dir")
+        with pytest.raises(ValueError, match="control characters"):
+            core.DeclusorParser.ImplantDir("/tmp/bad\ndir")
 
 
 class TestDeclusorParserOperationalOptions:
@@ -92,6 +98,8 @@ class TestDeclusorParserOperationalOptions:
             core.DeclusorParser.Timeout(-1.5)
         with pytest.raises(ValueError, match="invalid timeout"):
             core.DeclusorParser.Timeout("abc")
+        with pytest.raises(ValueError, match="invalid timeout"):
+            core.DeclusorParser.Timeout(True)
 
     def test_execution_mode_and_launcher_kind__normalize_case(self) -> None:
         """ExecutionMode and LauncherKind normalize case-insensitive inputs."""
@@ -116,9 +124,12 @@ class TestDeclusorParserOperationalOptions:
         )
         assert "file:/tmp/out.sh" in core.DeclusorParser.LauncherOutput.arg_choices
         assert "file:   " not in core.DeclusorParser.LauncherOutput.arg_choices
+        assert "file:/tmp/bad\x00.sh" not in core.DeclusorParser.LauncherOutput.arg_choices
 
         with pytest.raises(ValueError):
             core.DeclusorParser.parse_launcher_output("file:")
+        with pytest.raises(ValueError, match="null bytes"):
+            core.DeclusorParser.parse_launcher_output("file:/tmp/bad\x00.sh")
         with pytest.raises(ValueError):
             core.DeclusorParser.parse_launcher_output("unknown")
 
@@ -129,3 +140,5 @@ class TestDeclusorParserOperationalOptions:
 
         with pytest.raises(ValueError, match="launcher wrapper cannot be empty"):
             core.DeclusorParser.LauncherWrapper("")
+        with pytest.raises(ValueError, match="launcher wrapper cannot be empty"):
+            core.DeclusorParser.LauncherWrapper("   \t ")

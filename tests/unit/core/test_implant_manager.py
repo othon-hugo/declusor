@@ -731,3 +731,30 @@ class TestImplantManagerDiscoveryPrecedence:
 
         with pytest.raises(TypeError, match="positional-only"):
             manager.discover(search_dirs=[Path(".")])  # type: ignore[call-arg]
+
+    def test_load_from_directory__invalid_higher_tier_same_dirname__preserves_lower_tier_module(
+        self,
+        tmp_path: Path,
+        tests_data_dir: Path,
+    ) -> None:
+        """A failed higher-tier override sharing a directory name must not overwrite the lower-tier sys.modules entry."""
+
+        import sys
+
+        lower_dir = tmp_path / "lower"
+        upper_dir = tmp_path / "upper"
+        _write_synthetic_implant(tests_data_dir, lower_dir / "shared_agent", name="shared_agent", description="lower")
+        upper_pkg = upper_dir / "shared_agent"
+        upper_pkg.mkdir(parents=True)
+        (upper_pkg / "implant.py").write_text("raise RuntimeError('broken override')\n", encoding="utf-8")
+
+        manager = core.ImplantManager()
+        manager.load_from_directory(lower_dir, source_label="built-in")
+        surviving_cls = manager.get("shared_agent")
+        original_module = sys.modules[surviving_cls.__module__]
+
+        with pytest.warns(config.DeclusorWarning):
+            manager.load_from_directory(upper_dir, source_label="custom-cli")
+
+        assert manager.get("shared_agent") is surviving_cls
+        assert sys.modules[surviving_cls.__module__] is original_module

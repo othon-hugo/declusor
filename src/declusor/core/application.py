@@ -258,6 +258,10 @@ class Application:
         except BaseException:
             with contextlib.suppress(Exception):
                 active_transport.close()
+
+            if incoming_transport is not active_transport:
+                with contextlib.suppress(Exception):
+                    incoming_transport.close()
             raise
 
         with connection:

@@ -43,7 +43,9 @@ def _parse_launcher_output(value: str) -> tuple[config.LauncherOutputMode, Path 
         if not path:
             raise ValueError("output path cannot be empty in 'file:<path>' launcher output mode")
 
-        return config.LauncherOutputMode.FILE, Path(path)
+        clean_path = util.validate_safe_path_string(path, label="output path")
+
+        return config.LauncherOutputMode.FILE, Path(clean_path)
 
     valid = (
         f"{config.LauncherOutputMode.TERMINAL.value!r}, "
@@ -123,8 +125,8 @@ class DeclusorParser(util.Parser):
         def __new__(cls, value: int | str) -> "DeclusorParser.Port":
             """Validate TCP port range invariant between 0 and 65535."""
 
-            if isinstance(value, bool):
-                raise TypeError("port must be an integer, got bool.")
+            if isinstance(value, (bool, float)):
+                raise TypeError(f"port must be an integer, got {type(value).__name__}.")
 
             return super().__new__(cls, util.validate_port(int(value), label="port"))
 
@@ -211,6 +213,9 @@ class DeclusorParser(util.Parser):
         def __new__(cls, value: float | str) -> "DeclusorParser.Timeout":
             """Validate timeout value invariant to ensure a positive finite float."""
 
+            if isinstance(value, bool):
+                raise ValueError(f"invalid timeout value: {value!r}")
+
             try:
                 parsed = float(value)
             except (TypeError, ValueError) as error:
@@ -230,7 +235,7 @@ class DeclusorParser(util.Parser):
             if not args or (len(args) == 1 and not str(args[0]).strip()):
                 raise ValueError(cls._empty_message)
 
-            cleaned = tuple(str(arg).strip() if isinstance(arg, str) else arg for arg in args)
+            cleaned = tuple(util.validate_safe_path_string(str(arg), label="directory") for arg in args)
 
             return super().__new__(cls, *cleaned)
 
@@ -318,7 +323,16 @@ class DeclusorParser(util.Parser):
 
                 match value:
                     case str() if value.lower().startswith(_FILE_OUTPUT_PREFIX):
-                        return bool(value[len(_FILE_OUTPUT_PREFIX) :].strip())
+                        raw_path = value[len(_FILE_OUTPUT_PREFIX) :].strip()
+
+                        if not raw_path:
+                            return False
+
+                        try:
+                            util.validate_safe_path_string(raw_path, label="output path")
+                            return True
+                        except ValueError:
+                            return False
 
                 return super().__contains__(value)
 
@@ -362,7 +376,7 @@ class DeclusorParser(util.Parser):
         def __new__(cls, value: str) -> "DeclusorParser.LauncherWrapper":
             """Validate launcher wrapper template invariant."""
 
-            if not value:
+            if not value or not value.strip():
                 raise ValueError("launcher wrapper cannot be empty")
 
             return super().__new__(cls, value)

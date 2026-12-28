@@ -2,6 +2,7 @@
 
 import importlib.metadata
 import inspect
+import re
 import warnings
 from collections.abc import Iterable, Sequence
 from pathlib import Path
@@ -250,8 +251,9 @@ class ExtensionManager[E: type](ExtensionRegistry[E]):
             if not entry_file:
                 continue
 
+            module_key = re.sub(r"\W+", "_", f"{source_label}_{item.name}")
             candidate = util.import_extension_from_file(
-                item.name,
+                module_key,
                 entry_file,
                 self._base_contract,
                 module_prefix=self._module_prefix,
