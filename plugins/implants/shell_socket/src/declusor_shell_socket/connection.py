@@ -10,6 +10,7 @@ from declusor import config, contract, util
 _FRAMING_LABEL: Final[str] = "ephemeral_envelope"
 _NONCE_WAIT_TIMEOUT_SECONDS: Final[float] = 0.1
 _NULL_DELIMITER: Final[bytes] = b"\x00"
+_MAX_HANDSHAKE_RESPONSE_BYTES: Final[int] = 65536
 
 
 class ShellSocketConnection(contract.IConnection):
@@ -154,9 +155,16 @@ class ShellSocketConnection(contract.IConnection):
 
         try:
             self.write(libraries_payload)
+            received_bytes = 0
 
-            for _ in self.read():
-                pass
+            for chunk in self.read():
+                received_bytes += len(chunk)
+
+                if received_bytes > _MAX_HANDSHAKE_RESPONSE_BYTES:
+                    self.close()
+                    raise config.ConnectionHandshakeError("Handshake response exceeded maximum allowed size.")
+        except config.ConnectionHandshakeError:
+            raise
         except (config.ConnectionClosed, config.ConnectionTimeoutError, config.ConnectionError) as error:
             self.close()
             raise config.ConnectionHandshakeError("Failed waiting for client handshake envelope.") from error

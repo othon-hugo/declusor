@@ -185,10 +185,12 @@ with tarfile.open(mode="r:gz", **open_kwargs) as tar:
     else:
         root = os.path.realpath(dest)
         prefix = root + os.sep
-        safe = []
         for m in tar.getmembers():
             if m.isdev() or m.isfifo():
                 raise ValueError("Unsafe member")
+            parts = m.name.replace("\\", "/").split("/")
+            if os.path.isabs(m.name) or ".." in parts:
+                raise ValueError("Escaping member")
             tp = os.path.realpath(os.path.join(root, m.name))
             if tp != root and not tp.startswith(prefix):
                 raise ValueError("Escaping member")
@@ -197,9 +199,43 @@ with tarfile.open(mode="r:gz", **open_kwargs) as tar:
                 lt = os.path.realpath(os.path.join(lb, m.linkname))
                 if lt != root and not lt.startswith(prefix):
                     raise ValueError("Escaping link")
-            safe.append(m)
-        tar.extractall(root, members=safe)
+            tar.extract(m, root)
 ' "$src" "$dest" 2>/dev/null
+}
+
+# Validate and extract a gzip-compressed tar archive via CLI tar without unsafe paths or links
+_extract_tar_cli() {
+    local src="$1" dest="$2"
+    local archive="$src"
+    local tmp_archive=""
+
+    if [ "$src" = "-" ]; then
+        local target_dir
+        target_dir="$(_resolve_writable_dir)"
+        tmp_archive="$(umask 077 && mktemp "$target_dir/.declusor_tar.XXXXXX" 2>/dev/null)" || return 1
+        cat > "$tmp_archive" 2>/dev/null || { rm -f -- "$tmp_archive"; return 1; }
+        archive="$tmp_archive"
+    fi
+
+    local entry_list=""
+    local detail_list=""
+    entry_list="$(tar -tzf "$archive" 2>/dev/null)" || { [ -n "$tmp_archive" ] && rm -f -- "$tmp_archive"; return 1; }
+    detail_list="$(tar -tvzf "$archive" 2>/dev/null)" || { [ -n "$tmp_archive" ] && rm -f -- "$tmp_archive"; return 1; }
+
+    if printf '%s\n' "$entry_list" | grep -Eq '(^/|(^|/)\.\.(/|$))'; then
+        [ -n "$tmp_archive" ] && rm -f -- "$tmp_archive"
+        return 1
+    fi
+
+    if printf '%s\n' "$detail_list" | grep -Eq '^[lhbcp]'; then
+        [ -n "$tmp_archive" ] && rm -f -- "$tmp_archive"
+        return 1
+    fi
+
+    local rc=0
+    tar -xzf "$archive" -C "$dest" 2>/dev/null || { decompress_gzip < "$archive" | tar -xf - -C "$dest" 2>/dev/null; } || rc=$?
+    [ -n "$tmp_archive" ] && rm -f -- "$tmp_archive"
+    return $rc
 }
 
 # Extract a compressed archive from a file path or piped stdin ('-') into a destination directory
@@ -208,23 +244,16 @@ extract_archive() {
 
     mkdir -p "$dest" 2>/dev/null || return 1
 
-    if [ "$src" = "-" ]; then
-        if have tar; then
-            tar -xzf - -C "$dest" 2>/dev/null || { decompress_gzip | tar -xf - -C "$dest" 2>/dev/null; }
-        elif have python3; then
-            _extract_tar_python "-" "$dest"
-        else
-            return 1
-        fi
+    if [ "$src" != "-" ] && [ ! -f "$src" ]; then
+        return 1
+    fi
+
+    if have python3; then
+        _extract_tar_python "$src" "$dest"
+    elif have tar; then
+        _extract_tar_cli "$src" "$dest"
     else
-        [ -f "$src" ] || return 1
-        if have tar; then
-            tar -xzf "$src" -C "$dest" 2>/dev/null || { decompress_gzip < "$src" | tar -xf - -C "$dest" 2>/dev/null; }
-        elif have python3; then
-            _extract_tar_python "$src" "$dest"
-        else
-            return 1
-        fi
+        return 1
     fi
 }
 
@@ -248,25 +277,46 @@ _resolve_writable_dir() {
 mktemp_dir() {
     local base_dir target_dir
     base_dir="$(_resolve_writable_dir)"
-    target_dir="$(mktemp -d "$base_dir/.declusor.XXXXXX" 2>/dev/null)"
+    target_dir="$(umask 077 && mktemp -d "$base_dir/.declusor.XXXXXX" 2>/dev/null)"
     if [ -z "$target_dir" ] || [ ! -d "$target_dir" ]; then
         target_dir="$base_dir/.declusor_$$_$(date +%s 2>/dev/null || echo 0)"
-        mkdir -p "$target_dir" 2>/dev/null || return 1
+        (umask 077 && mkdir -m 700 -- "$target_dir" 2>/dev/null) || return 1
     fi
     printf '%s\n' "$target_dir"
 }
 
-# Write piped stdin data to a target file or ephemeral location and output its path
+# Write piped stdin data to a target file or ephemeral location with mode 0600 and output its path
 store_file() {
     local target="${1:-}"
+    local created_temp=0
 
     if [ -z "$target" ]; then
         local target_dir
         target_dir="$(_resolve_writable_dir)"
-        target="$(mktemp "$target_dir/declusor.XXXXXX" 2>/dev/null || echo "$target_dir/declusor_$$.temp")"
+        target="$(umask 077 && mktemp "$target_dir/declusor.XXXXXX" 2>/dev/null)"
+        if [ -n "$target" ]; then
+            created_temp=1
+        else
+            target="$target_dir/declusor_$$.temp"
+            if ! (umask 077 && set -C && : > "$target") 2>/dev/null; then
+                printf '[shell_socket error] failed to store file: %s\n' "$target" >&2
+                return 1
+            fi
+            created_temp=1
+        fi
+    elif [ -L "$target" ]; then
+        printf '[shell_socket error] refusing to write through symlink: %s\n' "$target" >&2
+        return 1
     fi
 
-    cat > "$target" 2>/dev/null && printf '%s\n' "$target"
+    if ! (umask 077 && cat > "$target") 2>/dev/null; then
+        [ "$created_temp" -eq 1 ] && rm -f -- "$target"
+        printf '[shell_socket error] failed to store file: %s\n' "$target" >&2
+        return 1
+    fi
+
+    chmod 600 -- "$target" 2>/dev/null || true
+    printf '%s\n' "$target"
 }
 
 # Read a bounded target file and emit a framed Base64 envelope ('OK:<b64>' or 'ERR:<reason>')

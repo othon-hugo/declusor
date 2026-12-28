@@ -233,3 +233,52 @@ class TestShellSocketStdHelpersInspection:
         found = [line.strip() for line in proc.stdout.splitlines() if line.strip()]
         assert str(shallow) in found
         assert str(deep) not in found
+
+    def test_store_file__enforces_0600_rejects_symlinks_and_reports_errors(self, tmp_path: Path) -> None:
+        """store_file sets mode 0600, rejects symlinks, and emits stderr diagnostics on failure."""
+
+        dest = tmp_path / "out.txt"
+        ok = _run_in_std(f'printf "secret" | store_file "{dest}"')
+        assert ok.returncode == 0
+        assert (dest.stat().st_mode & 0o777) == 0o600
+
+        victim = tmp_path / "victim.txt"
+        victim.write_text("keep")
+        link = tmp_path / "link.txt"
+        link.symlink_to(victim)
+        blocked = _run_in_std(f'printf "evil" | store_file "{link}"')
+        assert blocked.returncode != 0
+        assert "[shell_socket error]" in blocked.stderr
+        assert victim.read_text() == "keep"
+
+        missing = _run_in_std(f'printf "x" | store_file "{tmp_path / "no_such_dir" / "out.txt"}"')
+        assert missing.returncode != 0
+        assert "[shell_socket error]" in missing.stderr
+
+    def test_extract_archive__blocks_tar_slip_with_and_without_python(self, tmp_path: Path) -> None:
+        """extract_archive rejects '../' traversal archives both with python3 and in pure-tar fallback mode."""
+
+        import io
+        import tarfile
+
+        outside = tmp_path / "outside"
+        outside.mkdir()
+        dest = tmp_path / "dest"
+        dest.mkdir()
+        archive = tmp_path / "evil.tar.gz"
+
+        buf = io.BytesIO()
+        with tarfile.open(fileobj=buf, mode="w:gz") as tar:
+            info = tarfile.TarInfo("../outside/escaped.txt")
+            data = b"pwned"
+            info.size = len(data)
+            tar.addfile(info, io.BytesIO(data))
+        archive.write_bytes(buf.getvalue())
+
+        proc_py = _run_in_std(f'extract_archive "{archive}" "{dest}"')
+        assert proc_py.returncode != 0
+        assert not (outside / "escaped.txt").exists()
+
+        proc_tar_only = _run_in_std(f'have() {{ [ "$1" != "python3" ] && command -v "$1" >/dev/null 2>&1; }}\nextract_archive "{archive}" "{dest}"')
+        assert proc_tar_only.returncode != 0
+        assert not (outside / "escaped.txt").exists()

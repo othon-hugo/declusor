@@ -503,3 +503,18 @@ class TestShellSocketConnectionIO:
 
         with pytest.raises(config.ConnectionClosed, match="Connection interrupted during read"):
             list(conn.read())
+
+    def test_handshake__oversized_response_without_delimiter__closes_and_raises(
+        self,
+        make_shell_connection: ShellConnectionFactory,
+    ) -> None:
+        """Handshake aborts with ConnectionHandshakeError and closes when response exceeds 64 KiB."""
+
+        trans = testing.DummyTransport()
+        conn, _ = make_shell_connection(trans, default_nonce="hs_nonce", connected=False)
+        trans.push_incoming(b"A" * 70000)
+
+        with pytest.raises(config.ConnectionHandshakeError, match="maximum allowed size"):
+            conn.handshake()
+
+        assert conn.is_closed
