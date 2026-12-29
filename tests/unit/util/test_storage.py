@@ -419,3 +419,33 @@ class TestSourceLoadingAndAtomicSave:
 
         with pytest.raises(TypeError, match="integer"):
             storage.save_file(tmp_path / "dst.bin", b"ok", max_bytes=True)
+
+    def test_storage_tilde_paths__expands_user_home_for_load_resolve_and_save(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """Storage helpers expand leading '~' paths without creating literal '~' directories or bypassing symlink guards."""
+
+        monkeypatch.setenv("HOME", str(tmp_path))
+
+        sample = tmp_path / "sample.txt"
+        sample.write_text("home-data", encoding="utf-8")
+        downloads = tmp_path / "downloads"
+        downloads.mkdir()
+        other_base = tmp_path / "other"
+        other_base.mkdir()
+
+        assert storage.ensure_file_exists("~/sample.txt") == sample.resolve()
+        assert storage.resolve_source_path("~/sample.txt", base_dir=other_base) == sample.resolve()
+        assert storage.resolve_destination_path("~/downloads", fallback_name="out.bin") == (downloads / "out.bin").resolve()
+
+        saved = storage.save_file("~/nested/launcher.sh", b"echo ok", create_parents=True)
+        assert saved == (tmp_path / "nested" / "launcher.sh").resolve()
+        assert saved.read_bytes() == b"echo ok"
+        assert not (Path.cwd() / "~").exists()
+
+        live_link = tmp_path / "live_link.bin"
+        live_link.symlink_to(sample)
+        with pytest.raises(config.StorageValidationError, match="symlink"):
+            storage.save_file("~/live_link.bin", b"overwrite")

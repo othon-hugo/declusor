@@ -121,13 +121,15 @@ def ensure_file_exists(filepath: str | Path, /) -> Path:
     cleaned = _sanitize_storage_path(filepath)
 
     try:
-        resolved_path = Path(cleaned).resolve()
+        resolved_path = _expand_user_path(cleaned).resolve()
 
         if not resolved_path.exists():
             raise config.StorageValidationError(f"file {resolved_path.name!r} does not exist", path=resolved_path)
 
         if not resolved_path.is_file():
             raise config.StorageValidationError(f"{resolved_path.name!r} is not a file", path=resolved_path)
+    except config.StorageValidationError:
+        raise
     except (OSError, ValueError) as error:
         raise config.StorageValidationError(f"invalid file path {cleaned!r}: {error}", path=cleaned) from error
 
@@ -149,10 +151,10 @@ def resolve_source_path(source_path: str | Path, /, *, base_dir: Path | None = N
     """
 
     cleaned = _sanitize_storage_path(source_path)
-    candidate = Path(cleaned)
+    candidate = _expand_user_path(cleaned)
 
     if base_dir is not None and not candidate.is_absolute():
-        candidate = base_dir / candidate
+        candidate = _expand_user_path(base_dir) / candidate
 
     return ensure_file_exists(candidate)
 
@@ -201,14 +203,14 @@ def resolve_destination_path(
     if destination_path is None:
         _validate_fallback_filename(fallback_name)
 
-        anchor = base_dir if base_dir is not None else Path.cwd()
+        anchor = _expand_user_path(base_dir) if base_dir is not None else Path.cwd()
         candidate = anchor / fallback_name
     else:
         cleaned = _sanitize_storage_path(destination_path)
-        candidate = Path(cleaned)
+        candidate = _expand_user_path(cleaned)
 
         if base_dir is not None and not candidate.is_absolute():
-            candidate = base_dir / candidate
+            candidate = _expand_user_path(base_dir) / candidate
 
         try:
             if candidate.is_symlink():
@@ -287,11 +289,20 @@ def _prepare_destination_path(cleaned: str, /, *, create_parents: bool) -> Path:
     """Resolve destination path, rejecting symlinks and directories and ensuring parent exists."""
 
     try:
-        return _resolve_non_symlink_destination(Path(cleaned), create_parents=create_parents)
+        return _resolve_non_symlink_destination(_expand_user_path(cleaned), create_parents=create_parents)
     except config.StorageValidationError:
         raise
     except (OSError, ValueError) as error:
         raise config.StorageValidationError(f"could not prepare destination {cleaned!r}: {error}", path=cleaned) from error
+
+
+def _expand_user_path(path_value: str | Path, /) -> Path:
+    """Expand leading '~' user home prefixes, translating RuntimeError to StorageValidationError."""
+
+    try:
+        return Path(path_value).expanduser()
+    except RuntimeError as error:
+        raise config.StorageValidationError(f"could not resolve home directory for {str(path_value)!r}: {error}", path=path_value) from error
 
 
 def _resolve_non_symlink_destination(candidate: Path, *, create_parents: bool = False) -> Path:

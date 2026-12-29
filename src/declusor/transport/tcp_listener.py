@@ -43,7 +43,8 @@ class TcpListener(contract.ITransportListener):
             addresses = socket.getaddrinfo(str(validated_host), int(validated_port), type=socket.SOCK_STREAM, flags=socket.AI_PASSIVE)
         except OSError as err:
             self._closed = True
-            raise config.ConnectionError(f"Failed to bind TCP listener on {validated_host}:{validated_port}: {err}") from err
+            hint = " (hostname could not be resolved; check the host or IP address)" if isinstance(err, socket.gaierror) else ""
+            raise config.ConnectionError(f"Failed to bind TCP listener on {validated_host}:{validated_port}: {err}{hint}") from err
 
         listener, bound_port = _bind_first_address(addresses, host=validated_host, port=validated_port, backlog=backlog)
 
@@ -178,7 +179,10 @@ def _format_bind_hint(err: OSError, /) -> str:
     if err.errno == errno.EADDRINUSE:
         return " (port already in use; try another port)"
 
-    if err.errno == errno.EACCES:
+    if err.errno in (errno.EACCES, errno.EPERM):
         return " (permission denied; try a port >= 1024 or elevated privileges)"
+
+    if err.errno == errno.EADDRNOTAVAIL:
+        return " (address not available on any local interface; check the IP or bind 0.0.0.0)"
 
     return ""

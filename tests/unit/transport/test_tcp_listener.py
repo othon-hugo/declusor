@@ -135,6 +135,35 @@ class TestTcpListenerLifecycle:
 
         assert isinstance(exc_info.value.__cause__, OSError)
 
+    def test_format_bind_hint__eperm_and_eaddrnotavail__returns_actionable_guidance(self) -> None:
+        """Bind hints provide actionable advice for EPERM and EADDRNOTAVAIL socket failures."""
+
+        import errno
+
+        from declusor.transport import tcp_listener as listener_module
+
+        eperm_hint = listener_module._format_bind_hint(OSError(errno.EPERM, "Operation not permitted"))
+        assert "permission denied" in eperm_hint
+        assert ">= 1024" in eperm_hint
+
+        unavail_hint = listener_module._format_bind_hint(OSError(errno.EADDRNOTAVAIL, "Cannot assign requested address"))
+        assert "address not available" in unavail_hint
+        assert "0.0.0.0" in unavail_hint
+
+    def test_tcp_listener_init__gaierror_unresolvable_host__includes_resolution_hint(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """DNS resolution failures include an actionable hostname resolution hint."""
+
+        def fail_getaddrinfo(*args: object, **kwargs: object) -> list[object]:
+            raise socket.gaierror(-2, "Name or service not known")
+
+        monkeypatch.setattr(socket, "getaddrinfo", fail_getaddrinfo)
+
+        with pytest.raises(config.ConnectionError, match="hostname could not be resolved"):
+            transport.TcpListener("nonexistent.invalid", 4444)
+
     def test_tcp_listener_properties__bound_listener__returns_host_port_and_endpoint(self, tcp_listener: transport.TcpListener) -> None:
         """Verify host, port, and local_endpoint properties return accurate descriptions."""
 
