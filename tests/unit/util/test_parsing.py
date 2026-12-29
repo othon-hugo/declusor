@@ -232,6 +232,16 @@ class TestParseCommandArguments:
         with pytest.raises(config.ParserError, match="the following arguments are required: second"):
             parsing.parse_command_arguments("first_only", definitions)
 
+    def test_parse_command_arguments__leading_dash_positional_values__parses_as_values(self) -> None:
+        """Verify positional arguments starting with '-' are parsed as literal values rather than options."""
+
+        assert parsing.parse_command_arguments("-x", {"code": str}) == ({"code": "-x"}, [])
+        assert parsing.parse_command_arguments("-report.txt --dest-file", {"filepath": str, "destination": str | None}) == (
+            {"filepath": "-report.txt", "destination": "--dest-file"},
+            [],
+        )
+        assert parsing.parse_command_arguments("-42", {"offset": int}) == ({"offset": -42}, [])
+
 
 class TestParseStatusEnvelope:
     """Tests for parse_status_envelope."""

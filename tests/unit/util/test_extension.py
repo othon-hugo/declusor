@@ -1,5 +1,6 @@
 """Unit tests verifying plugin entry discovery and dynamic loading."""
 
+import os
 import sys
 from pathlib import Path
 from types import ModuleType
@@ -137,6 +138,20 @@ class TestFindPluginEntry:
         """Verify find_plugin_entry returns None when target directory does not exist."""
 
         assert extension.find_extension_entry(tmp_path / "does_not_exist") is None
+
+    @pytest.mark.skipif(os.geteuid() == 0, reason="root bypasses chmod 000 permission checks")
+    def test_find_plugin_entry__unreadable_directory_or_src__returns_none_without_raising(self, tmp_path: Path) -> None:
+        """Unreadable src/ subdirectories return None instead of raising PermissionError."""
+
+        plugin_dir = tmp_path / "locked_plugin"
+        src_dir = plugin_dir / "src"
+        src_dir.mkdir(parents=True)
+        os.chmod(src_dir, 0o000)
+
+        try:
+            assert extension.find_extension_entry(plugin_dir) is None
+        finally:
+            os.chmod(src_dir, 0o700)
 
 
 class TestImportPluginFromFile:

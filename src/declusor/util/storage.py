@@ -211,7 +211,12 @@ def resolve_destination_path(
             candidate = base_dir / candidate
 
         try:
+            if candidate.is_symlink():
+                raise config.StorageValidationError(f"Destination path {candidate!r} cannot be a symlink.", path=candidate)
+
             is_existing_dir = candidate.exists() and candidate.is_dir()
+        except config.StorageValidationError:
+            raise
         except (OSError, ValueError) as error:
             raise config.StorageValidationError(f"invalid destination path {cleaned!r}: {error}", path=cleaned) from error
 
@@ -221,20 +226,11 @@ def resolve_destination_path(
             candidate = candidate / fallback_name
 
     try:
-        resolved = candidate.resolve()
-
-        if not resolved.parent.exists() or not resolved.parent.is_dir():
-            raise config.StorageValidationError(
-                f"parent directory {str(resolved.parent)!r} does not exist",
-                path=resolved,
-            )
-
-        if resolved.exists() and resolved.is_dir():
-            raise config.StorageValidationError(f"{resolved.name!r} is a directory", path=resolved)
+        return _resolve_non_symlink_destination(candidate, create_parents=False)
+    except config.StorageValidationError:
+        raise
     except (OSError, ValueError) as error:
         raise config.StorageValidationError(f"invalid destination path {candidate!r}: {error}", path=candidate) from error
-
-    return resolved
 
 
 def save_file(
@@ -288,27 +284,47 @@ def save_file(
 
 
 def _prepare_destination_path(cleaned: str, /, *, create_parents: bool) -> Path:
-    """Resolve destination path, rejecting directories and ensuring parent exists."""
+    """Resolve destination path, rejecting symlinks and directories and ensuring parent exists."""
 
     try:
-        resolved_path = Path(cleaned).resolve()
-
-        if resolved_path.exists() and resolved_path.is_dir():
-            raise config.StorageValidationError(f"{resolved_path.name!r} is a directory", path=resolved_path)
-
-        parent_dir = resolved_path.parent
-
-        if create_parents:
-            parent_dir.mkdir(parents=True, exist_ok=True)
-        elif not parent_dir.exists() or not parent_dir.is_dir():
-            raise config.StorageValidationError(
-                f"parent directory {str(parent_dir)!r} does not exist",
-                path=resolved_path,
-            )
+        return _resolve_non_symlink_destination(Path(cleaned), create_parents=create_parents)
+    except config.StorageValidationError:
+        raise
     except (OSError, ValueError) as error:
         raise config.StorageValidationError(f"could not prepare destination {cleaned!r}: {error}", path=cleaned) from error
 
-    return resolved_path
+
+def _resolve_non_symlink_destination(candidate: Path, *, create_parents: bool = False) -> Path:
+    """Validate destination path without following terminal symlinks."""
+
+    if candidate.is_symlink():
+        raise config.StorageValidationError(f"Destination path {candidate!r} cannot be a symlink.", path=candidate)
+
+    if candidate.exists() and candidate.is_dir():
+        resolved_dir = candidate.resolve()
+        raise config.StorageValidationError(f"{resolved_dir.name!r} is a directory", path=resolved_dir)
+
+    raw_parent = candidate.parent
+
+    if create_parents:
+        raw_parent.mkdir(parents=True, exist_ok=True)
+    elif not raw_parent.exists() or not raw_parent.is_dir():
+        resolved_missing = raw_parent.resolve()
+        raise config.StorageValidationError(
+            f"parent directory {str(resolved_missing)!r} does not exist",
+            path=resolved_missing / candidate.name,
+        )
+
+    resolved_parent = raw_parent.resolve()
+    resolved_target = resolved_parent / candidate.name
+
+    if resolved_target.is_symlink():
+        raise config.StorageValidationError(f"Destination path {resolved_target!r} cannot be a symlink.", path=resolved_target)
+
+    if resolved_target.exists() and resolved_target.is_dir():
+        raise config.StorageValidationError(f"{resolved_target.name!r} is a directory", path=resolved_target)
+
+    return resolved_target
 
 
 def _write_bytes_atomically(resolved_path: Path, data: bytes, /) -> None:
@@ -327,6 +343,9 @@ def _write_bytes_atomically(resolved_path: Path, data: bytes, /) -> None:
             temp_path = Path(temp_handle.name)
             temp_handle.write(data)
             temp_handle.flush()
+
+        if resolved_path.is_symlink():
+            raise OSError(f"Refusing to write through symlink: {resolved_path}")
 
         os.replace(temp_path, resolved_path)
         committed = True

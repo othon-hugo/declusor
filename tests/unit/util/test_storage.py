@@ -208,6 +208,32 @@ class TestSaveFile:
         with pytest.raises(ValueError, match="max_bytes must be positive"):
             storage.save_file(tmp_path / "out.bin", b"data", max_bytes=0)
 
+    def test_save_file__live_or_dangling_symlink_target__raises_storage_validation_error(self, tmp_path: Path) -> None:
+        """save_file refuses live and dangling symlinks and writes regular files with mode 0600."""
+
+        victim = tmp_path / "victim.txt"
+        victim.write_bytes(b"keep")
+
+        live_link = tmp_path / "live.bin"
+        live_link.symlink_to(victim)
+
+        missing_target = tmp_path / "missing_target.txt"
+        dangling_link = tmp_path / "dangling.bin"
+        dangling_link.symlink_to(missing_target)
+
+        with pytest.raises(config.StorageValidationError, match="symlink"):
+            storage.save_file(live_link, b"overwrite")
+
+        with pytest.raises(config.StorageValidationError, match="symlink"):
+            storage.save_file(dangling_link, b"overwrite")
+
+        assert victim.read_bytes() == b"keep"
+        assert not missing_target.exists()
+
+        regular = tmp_path / "regular.bin"
+        saved = storage.save_file(regular, b"private")
+        assert (saved.stat().st_mode & 0o777) == 0o600
+
 
 class TestExtractFilenameAndResolveDestination:
     """Tests for extract_filename and resolve_destination_path."""
@@ -252,6 +278,35 @@ class TestExtractFilenameAndResolveDestination:
 
         with pytest.raises(ValueError, match="Cannot derive a valid local filename"):
             storage.resolve_destination_path(sub_dir, fallback_name="..", base_dir=tmp_path)
+
+    def test_resolve_destination_path__symlink_file_or_fallback_collision__raises_storage_validation_error(
+        self,
+        tmp_path: Path,
+    ) -> None:
+        """resolve_destination_path rejects live, dangling, and fallback-colliding symlinks."""
+
+        victim = tmp_path / "victim.txt"
+        victim.write_bytes(b"keep")
+
+        live_link = tmp_path / "live.bin"
+        live_link.symlink_to(victim)
+
+        dangling_link = tmp_path / "dangling.bin"
+        dangling_link.symlink_to(tmp_path / "missing_target.txt")
+
+        sub_dir = tmp_path / "downloads"
+        sub_dir.mkdir()
+        fallback_link = sub_dir / "archive.bin"
+        fallback_link.symlink_to(victim)
+
+        with pytest.raises(config.StorageValidationError, match="symlink"):
+            storage.resolve_destination_path(live_link, fallback_name="a.bin", base_dir=tmp_path)
+
+        with pytest.raises(config.StorageValidationError, match="symlink"):
+            storage.resolve_destination_path(dangling_link, fallback_name="a.bin", base_dir=tmp_path)
+
+        with pytest.raises(config.StorageValidationError, match="symlink"):
+            storage.resolve_destination_path(sub_dir, fallback_name="archive.bin", base_dir=tmp_path)
 
 
 class TestSourceLoadingAndAtomicSave:

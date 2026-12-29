@@ -39,8 +39,11 @@ def find_extension_entry(
     """
 
     for candidate in _iter_extension_candidates(extension_dir, entry_filenames):
-        if candidate.is_file():
-            return candidate
+        try:
+            if candidate.is_file():
+                return candidate
+        except OSError:
+            continue
 
     return None
 
@@ -53,13 +56,21 @@ def _iter_extension_candidates(extension_dir: Path, entry_filenames: tuple[str, 
 
     src_dir = extension_dir / "src"
 
-    if src_dir.is_dir():
-        for child in sorted(src_dir.iterdir()):
+    try:
+        is_src_dir = src_dir.is_dir()
+        src_children = sorted(src_dir.iterdir()) if is_src_dir else []
+    except OSError:
+        src_children = []
+
+    for child in src_children:
+        try:
             if not child.is_dir() or child.name.startswith((".", "_")):
                 continue
+        except OSError:
+            continue
 
-            for filename in entry_filenames:
-                yield child / filename
+        for filename in entry_filenames:
+            yield child / filename
 
     for filename in entry_filenames:
         yield extension_dir / filename

@@ -20,6 +20,7 @@ __all__ = [
 ]
 
 _UNION_TYPES: Final = (Union, types.UnionType)
+_POSITIONAL_ONLY_PREFIX_CHAR: Final[str] = "\uffff"
 
 type SupportedType = type[str] | type[int]
 """Primitive types accepted as command-line arguments."""
@@ -48,6 +49,7 @@ class Parser(ArgumentParser):
         description: str | None = None,
         add_help: bool = True,
         epilog: str | None = None,
+        prefix_chars: str = "-",
     ) -> None:
         """Initialize custom argument parser with compact help formatter.
 
@@ -57,6 +59,7 @@ class Parser(ArgumentParser):
             description: Help description shown above options.
             add_help: Whether to register ``-h/--help`` options.
             epilog: Optional footer text displayed after argument help.
+            prefix_chars: Characters prefixing optional arguments.
         """
 
         formatter_class = self.get_formatter_class()
@@ -68,6 +71,7 @@ class Parser(ArgumentParser):
             epilog=epilog,
             formatter_class=formatter_class,
             add_help=add_help,
+            prefix_chars=prefix_chars,
         )
 
     def error(self, message: str) -> NoReturn:
@@ -197,7 +201,7 @@ def build_command_parser(definitions: ArgumentDefinitions) -> Parser:
         config.InvalidOperation: If an argument type is not supported.
     """
 
-    parser = Parser(add_help=False)
+    parser = Parser(add_help=False, prefix_chars=_POSITIONAL_ONLY_PREFIX_CHAR)
 
     for arg_name, raw_type in definitions.items():
         origin: object = get_origin(raw_type)
