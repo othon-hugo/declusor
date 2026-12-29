@@ -54,6 +54,43 @@ class TestTcpListenerLifecycle:
         with pytest.raises(ValueError, match="Backlog must be positive"):
             transport.TcpListener("127.0.0.1", 0, backlog)
 
+    @pytest.mark.parametrize("backlog", [True, False, 1.5, "5"])
+    def test_tcp_listener_init__non_integer_or_bool_backlog__raises_type_error(self, backlog: object) -> None:
+        """Reject boolean and non-integer backlog values before opening a socket."""
+
+        with pytest.raises(TypeError, match="Backlog must be an integer"):
+            transport.TcpListener("127.0.0.1", 0, backlog)  # type: ignore[arg-type]
+
+    def test_bind_first_address__non_os_error_after_socket_creation__closes_candidate_socket(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """Non-OSError exceptions after socket creation must still close the candidate socket."""
+
+        from declusor.transport import tcp_listener as listener_module
+
+        created: list[socket.socket] = []
+        real_socket = socket.socket
+
+        def tracking_socket(
+            family: socket.AddressFamily | int = -1,
+            type: socket.SocketKind | int = -1,
+            proto: int = -1,
+            fileno: int | None = None,
+        ) -> socket.socket:
+            sock = real_socket(family, type, proto, fileno)
+            created.append(sock)
+            return sock
+
+        monkeypatch.setattr(socket, "socket", tracking_socket)
+        addresses = socket.getaddrinfo("127.0.0.1", 0, type=socket.SOCK_STREAM, flags=socket.AI_PASSIVE)
+
+        with pytest.raises(OverflowError):
+            listener_module._bind_first_address(addresses, host="127.0.0.1", port=0, backlog=2**100)
+
+        assert created
+        assert all(sock.fileno() == -1 for sock in created)
+
     def test_tcp_listener_init__ephemeral_port__binds_and_retrieves_assigned_port(self, tcp_listener: transport.TcpListener) -> None:
         """Verify binding with port=0 assigns an active OS ephemeral port."""
 

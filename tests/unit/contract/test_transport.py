@@ -101,6 +101,17 @@ class TestITransport:
         with pytest.raises(TypeError, match="positional-only"):
             transport.read_exact(count=5)  # type: ignore[call-arg]
 
+    def test_transport_read_exact__invalid_max_bytes__raises_type_or_value_error(self) -> None:
+        """Reject boolean max_bytes with TypeError and negative max_bytes with ValueError."""
+
+        transport = DummyTransport()
+
+        with pytest.raises(TypeError, match="integer"):
+            transport.read_exact(1, max_bytes=True)
+
+        with pytest.raises(ValueError, match="non-negative"):
+            transport.read_exact(0, max_bytes=-1)
+
 
 class TestITransportListener:
     """Test suite for ITransportListener base contract and lifecycle."""

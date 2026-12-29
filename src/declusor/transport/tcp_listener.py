@@ -30,7 +30,10 @@ class TcpListener(contract.ITransportListener):
         validated_host = util.validate_host(host, label="Host")
         validated_port = util.validate_port(port, label="Port")
 
-        if isinstance(backlog, bool) or backlog <= 0:
+        if isinstance(backlog, bool) or not isinstance(backlog, int):
+            raise TypeError(f"Backlog must be an integer, got {type(backlog).__name__}.")
+
+        if backlog <= 0:
             raise ValueError(f"Backlog must be positive, got {backlog}.")
 
         self._host = validated_host
@@ -156,6 +159,11 @@ def _bind_first_address(
             if candidate is not None:
                 with contextlib.suppress(OSError):
                     candidate.close()
+        except BaseException:
+            if candidate is not None:
+                with contextlib.suppress(OSError):
+                    candidate.close()
+            raise
 
     if last_error is not None:
         hint = _format_bind_hint(last_error)

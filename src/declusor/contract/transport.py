@@ -160,6 +160,13 @@ class ITransport(ABC):
         if count < 0:
             raise ValueError(f"Count must be non-negative, got {count}.")
 
+        if max_bytes is not None:
+            if isinstance(max_bytes, bool) or not isinstance(max_bytes, int):
+                raise TypeError(f"max_bytes must be an integer, got {type(max_bytes).__name__}.")
+
+            if max_bytes < 0:
+                raise ValueError(f"max_bytes must be non-negative, got {max_bytes}.")
+
         if max_bytes is not None and count > max_bytes:
             raise ValueError(f"Count ({count} bytes) exceeds maximum limit ({max_bytes} bytes).")
 
