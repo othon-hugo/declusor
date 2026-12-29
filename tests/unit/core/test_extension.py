@@ -1,5 +1,6 @@
 """Unit tests for the generic extension registry and multi-tier discovery base."""
 
+import os
 from pathlib import Path
 
 import pytest
@@ -91,3 +92,22 @@ class TestExtensionManager:
 
         with pytest.warns(config.DeclusorWarning, match="does not exist"):
             manager._discover_tiers([missing], enable_entry_points=False, user_dir=tmp_path / "no_user")
+
+    @pytest.mark.skipif(os.geteuid() == 0, reason="root bypasses chmod 000 permission checks")
+    def test_load_from_directory__unreadable_sibling_subdirectory__warns_and_continues(self, tmp_path: Path) -> None:
+        """Unreadable sibling subdirectories emit a warning instead of crashing discovery."""
+
+        locked_dir = tmp_path / "locked_ext"
+        locked_src = locked_dir / "src"
+        locked_src.mkdir(parents=True)
+        os.chmod(locked_dir, 0o000)
+
+        manager = _SampleManager()
+
+        try:
+            with pytest.warns(config.DeclusorWarning):
+                loaded = manager.load_from_directory(tmp_path, source_label="test")
+        finally:
+            os.chmod(locked_dir, 0o700)
+
+        assert loaded == []

@@ -82,6 +82,32 @@ class TestPluginSupportHelpers:
         with pytest.raises(config.ParserError, match="Stager launcher file does not exist"):
             core.validate_implant_launchers(cfg, client_filename="client.py", stager_filename="stager.py")
 
+    def test_validate_implant_launchers__symlink_escaping_launchers_dir__raises_parser_error(self, tmp_path: Path) -> None:
+        """Validation rejects client and stager symlinks escaping the launchers directory."""
+
+        outside = tmp_path / "outside.py"
+        outside.write_text("# secret", encoding="utf-8")
+
+        assets_root = tmp_path / "assets"
+        assets_root.mkdir()
+        fs = contract.ImplantFilesystem.from_root(assets_root)
+        fs.launchers.mkdir(parents=True, exist_ok=True)
+        (fs.launchers / "client.py").symlink_to(outside)
+        (fs.launchers / "stager.py").write_text("# stager", encoding="utf-8")
+
+        cfg = testing.create_dummy_implant_config(filesystem=fs, launcher_kind=config.LauncherKind.STAGED)
+
+        with pytest.raises(config.ParserError, match="escapes launchers directory"):
+            core.validate_implant_launchers(cfg, client_filename="client.py", stager_filename="stager.py")
+
+        (fs.launchers / "client.py").unlink()
+        (fs.launchers / "client.py").write_text("# client", encoding="utf-8")
+        (fs.launchers / "stager.py").unlink()
+        (fs.launchers / "stager.py").symlink_to(outside)
+
+        with pytest.raises(config.ParserError, match="escapes launchers directory"):
+            core.validate_implant_launchers(cfg, client_filename="client.py", stager_filename="stager.py")
+
 
 class TestAssetProcessor:
     """Tests for core.AssetProcessor discovery, containment, and loading."""
@@ -121,6 +147,26 @@ class TestAssetProcessor:
 
         with pytest.raises(config.StorageValidationError, match="escapes module directory"):
             processor.load_module(outside)
+
+    def test_asset_processor__load_launcher_text__loads_contained_and_rejects_escape(self, tmp_path: Path) -> None:
+        """load_launcher_text reads contained launcher files and rejects symlinks escaping launchers/."""
+
+        assets_root = tmp_path / "assets"
+        assets_root.mkdir(parents=True, exist_ok=True)
+        fs = contract.ImplantFilesystem.from_root(assets_root)
+        fs.launchers.mkdir(parents=True, exist_ok=True)
+        (fs.launchers / "client.py").write_text("print('ok')", encoding="utf-8")
+
+        outside = tmp_path / "outside.py"
+        outside.write_text("secret", encoding="utf-8")
+        (fs.launchers / "escaped.py").symlink_to(outside)
+
+        processor = _SampleAssetProcessor(fs, library_extensions=(".py",), module_extensions=(".py",))
+
+        assert processor.load_launcher_text("client.py") == "print('ok')"
+
+        with pytest.raises(config.StorageValidationError, match="escapes launcher directory"):
+            processor.load_launcher_text("escaped.py")
 
 
 class TestBaseOperationRenderer:

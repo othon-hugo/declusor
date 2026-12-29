@@ -523,6 +523,17 @@ class DeclusorParser(util.Parser):
         probe.add_argument(*self.Transport.arg_flags, type=self.Transport, default=None)
         probe.add_argument(*self.ImplantDir.arg_flags, type=self.ImplantDir, default=None)
         probe.add_argument(*self.TransportDir.arg_flags, type=self.TransportDir, default=None)
+
+        for arg_cls in (
+            self.ExecutionMode,
+            self.Timeout,
+            self.LauncherOutput,
+            self.LauncherKind,
+            self.LauncherWrapper,
+            self.AssetsDir,
+        ):
+            probe.add_argument(*arg_cls.arg_flags, dest=arg_cls.arg_name, default=None)
+
         return probe
 
     def parse(

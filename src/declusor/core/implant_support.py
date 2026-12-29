@@ -16,18 +16,25 @@ def validate_implant_launchers(
     client_filename: str,
     stager_filename: str,
 ) -> None:
-    """Verify required client and stager launcher templates exist on disk."""
+    """Verify required client and stager launcher templates exist and stay inside launchers/."""
 
-    launcher_file = implant_config.filesystem.launchers / client_filename
+    launchers_dir = implant_config.filesystem.launchers
+    launcher_file = launchers_dir / client_filename
 
     if not launcher_file.is_file():
         raise config.ParserError(f"Client launcher file does not exist: {launcher_file}")
 
+    if not util.validate_file_relative(launcher_file, launchers_dir):
+        raise config.ParserError(f"Client launcher file escapes launchers directory: {launcher_file}")
+
     if implant_config.launcher_kind is config.LauncherKind.STAGED:
-        stager_file = implant_config.filesystem.launchers / stager_filename
+        stager_file = launchers_dir / stager_filename
 
         if not stager_file.is_file():
             raise config.ParserError(f"Stager launcher file does not exist: {stager_file}")
+
+        if not util.validate_file_relative(stager_file, launchers_dir):
+            raise config.ParserError(f"Stager launcher file escapes launchers directory: {stager_file}")
 
 
 class AssetProcessor(contract.IImplantProcessor):
@@ -115,6 +122,20 @@ class AssetProcessor(contract.IImplantProcessor):
                 libraries[rel_key] = self.load_library(item)
 
         return libraries
+
+    def load_launcher_text(self, launcher_filename: str, /) -> str:
+        """Validate path containment and return the UTF-8 text of a launcher template."""
+
+        clean_name = util.validate_safe_path_string(launcher_filename, label="Launcher filename")
+        resolved = util.ensure_file_exists(self._filesystem.launchers / clean_name)
+
+        if not util.validate_file_relative(resolved, self._filesystem.launchers):
+            raise config.StorageValidationError(
+                f"Launcher path {launcher_filename!r} escapes launcher directory.",
+                path=resolved,
+            )
+
+        return util.load_text_file(resolved)
 
     def load_module(self, module_path: Path | str, /) -> bytes:
         """Validate path containment and return the raw bytes of a module file."""

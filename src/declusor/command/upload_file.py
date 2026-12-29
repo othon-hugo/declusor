@@ -54,7 +54,6 @@ class UploadFile(BaseFileCommand[UploadFileDTO]):
         """Initialize UploadFile with validated parameters."""
 
         super().__init__(dto, opcode=config.OperationCode.STORE_FILE)
-        self._uploaded_size: int | None = None
 
     def read_response(self, session: contract.SessionContext, /) -> None:
         """Stream remote upload response, fail on remote error markers, and confirm transferred size."""
@@ -74,8 +73,8 @@ class UploadFile(BaseFileCommand[UploadFileDTO]):
         if error_detail is not None:
             raise config.CommandError(error_detail, command_name=_UPLOAD_COMMAND_NAME)
 
-        if self._uploaded_size is not None:
-            size = self._uploaded_size
+        if self._last_loaded_size is not None:
+            size = self._last_loaded_size
         else:
             try:
                 size = self._dto.source_path.stat().st_size
@@ -84,16 +83,6 @@ class UploadFile(BaseFileCommand[UploadFileDTO]):
 
         dest_display = repr(self._dto.destination_path) if self._dto.destination_path else "remote temporary path"
         session.view.write_success(f"Uploaded {self._dto.source_path.name!r} ({size} bytes) to {dest_display}.")
-
-    def _payload(self, session: contract.SessionContext, /) -> bytes:
-        """Record source file size and build the encoded upload payload."""
-
-        try:
-            self._uploaded_size = self._dto.source_path.stat().st_size
-        except OSError:
-            self._uploaded_size = None
-
-        return super()._payload(session)
 
     def _operation_arguments(self) -> tuple[str, ...]:
         """Return destination path if configured for file upload."""

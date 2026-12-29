@@ -533,3 +533,28 @@ class TestUploadFile:
 
         with pytest.raises(TypeError, match="integer"):
             BaseFileCommand(dto, opcode=config.OperationCode.STORE_FILE, max_bytes=True)
+
+    def test_upload_file__concurrent_file_size_change_after_send__reports_exact_uploaded_byte_length(
+        self,
+        tmp_path: Path,
+        test_session: contract.SessionContext,
+        dummy_connection: testing.DummyConnection,
+        dummy_renderer: testing.DummyOperationRenderer,
+        dummy_view: testing.DummyView,
+    ) -> None:
+        """UploadFile reports the exact byte count loaded for transmission, immune to post-load file changes."""
+
+        payload_file = tmp_path / "payload.bin"
+        payload_file.write_bytes(b"1234567")
+        dummy_renderer.set_rendered_command(config.OperationCode.STORE_FILE, RENDERED_UPLOAD_PAYLOAD)
+        dummy_connection.incoming_chunks = [b"/remote/tmp/file\n"]
+
+        dto = UploadFileDTO(source_path=payload_file)
+        command = UploadFile(dto)
+        command.send_request(test_session)
+
+        payload_file.write_bytes(b"1234567-extended-later")
+        command.read_response(test_session)
+
+        assert len(dummy_view.success_messages) == 1
+        assert "(7 bytes)" in dummy_view.success_messages[0]

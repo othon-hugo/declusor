@@ -183,8 +183,10 @@ def _map_system_exit(error: SystemExit, error_stream: TextIO, /) -> config.ExitC
     match error.code:
         case None:
             return config.ExitCode.SUCCESS
-        case int() as code if code in config.ExitCode:
-            return config.ExitCode(code)
+        case bool() as flag:
+            return config.ExitCode.FAILURE if flag else config.ExitCode.SUCCESS
+        case int() as code:
+            return config.ExitCode(code) if code in config.ExitCode else config.ExitCode.FAILURE
         case _:
             print(error.code, file=error_stream)
             return config.ExitCode.FAILURE

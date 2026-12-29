@@ -109,6 +109,7 @@ class BaseFileCommand[T: "ExecuteFileDTO | UploadFileDTO"](BaseStreamCommand):
         self._dto: T = dto
         self._opcode: BaseFileCommand._SupportedOperationCodes = opcode
         self._max_bytes = max_bytes
+        self._last_loaded_size: int | None = None
 
     def send_request(self, session: contract.SessionContext, /) -> None:
         """Encode the local file and send the formatted operation command to the client.
@@ -133,6 +134,7 @@ class BaseFileCommand[T: "ExecuteFileDTO | UploadFileDTO"](BaseStreamCommand):
         """
 
         file_bytes = util.load_file(self._dto.source_path, max_bytes=self._max_bytes)
+        self._last_loaded_size = len(file_bytes)
         file_b64 = util.convert_to_base64(file_bytes)
 
         return render_encoded_command(

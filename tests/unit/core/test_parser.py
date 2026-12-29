@@ -265,3 +265,40 @@ class TestDeclusorParserTwoPassParsing:
         assert f"'{_KeyedDummyTransport.name}'" in output
         assert "file:<path>" in output
         assert "Examples:" in output
+
+    def test_parse__launcher_wrapper_starting_with_short_implant_flag__does_not_spoof_preliminary_probe(self) -> None:
+        """Values passed to -W starting with '-i' must not spoof implant selection in the preliminary probe."""
+
+        i_mgr, t_mgr = _make_managers()
+        parser = core.DeclusorParser(name="test_app")
+
+        session_cfg = parser.parse(
+            i_mgr,
+            t_mgr,
+            ["127.0.0.1", "9000", "-W=-i $DECLUSOR_SCRIPT"],
+        )
+
+        assert session_cfg.implant.launcher_wrapper == "-i $DECLUSOR_SCRIPT"
+        assert session_cfg.implant.kind == testing.DummyImplant.name
+
+        with pytest.raises(config.ParserError, match="argument -W/--launcher-wrapper: expected one argument"):
+            parser.parse(i_mgr, t_mgr, ["127.0.0.1", "9000", "-W", "-i $DECLUSOR_SCRIPT"])
+
+    def test_parse__core_flag_missing_value_before_implant_dir__fails_without_loading_directory(self, tmp_path: Path) -> None:
+        """A value-like '--implant-dir=...' argument after '-W' must not load Python code before validation."""
+
+        spoof_dir = tmp_path / "spoof"
+        imp_dir = spoof_dir / "dropin_imp"
+        imp_dir.mkdir(parents=True)
+        (imp_dir / "implant.py").write_text(
+            "from declusor import testing\nclass DropinImp(testing.DummyImplant):\n    name = 'dropin_imp'\n",
+            encoding="utf-8",
+        )
+
+        i_mgr, t_mgr = _make_managers()
+        parser = core.DeclusorParser(name="test_app")
+
+        with pytest.raises(config.ParserError):
+            parser.parse(i_mgr, t_mgr, ["127.0.0.1", "9000", "-W", f"--implant-dir={spoof_dir}"])
+
+        assert "dropin_imp" not in i_mgr.names()

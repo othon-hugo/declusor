@@ -2,6 +2,7 @@
 
 import importlib.metadata
 import inspect
+import os
 import re
 import warnings
 from collections.abc import Iterable, Sequence
@@ -243,10 +244,26 @@ class ExtensionManager[E: type](ExtensionRegistry[E]):
         loaded_names: list[str] = []
 
         for item in entries:
-            if not item.is_dir() or item.name.startswith((".", "_")):
-                continue
+            try:
+                if not item.is_dir() or item.name.startswith((".", "_")):
+                    continue
 
-            entry_file = util.find_extension_entry(item, entry_filenames=self._entry_filenames)
+                if not os.access(item, os.R_OK | os.X_OK):
+                    warnings.warn(
+                        f"Unable to inspect {self._label.lower()} directory {item}: permission denied",
+                        config.DeclusorWarning,
+                        stacklevel=2,
+                    )
+                    continue
+
+                entry_file = util.find_extension_entry(item, entry_filenames=self._entry_filenames)
+            except OSError as error:
+                warnings.warn(
+                    f"Unable to inspect {self._label.lower()} directory {item}: {error}",
+                    config.DeclusorWarning,
+                    stacklevel=2,
+                )
+                continue
 
             if not entry_file:
                 continue

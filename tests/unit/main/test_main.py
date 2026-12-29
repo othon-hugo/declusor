@@ -312,6 +312,23 @@ class TestRunExceptionHandling:
 
         assert exit_code == config.ExitCode.SUCCESS
 
+    def test_main__when_system_exit_arbitrary_int_or_message__maps_cleanly_without_numeric_stderr_leak(self) -> None:
+        """Arbitrary numeric SystemExit maps to FAILURE silently while string messages print to stderr."""
+
+        int_err = io.StringIO()
+        deps_int, _, _, _, _ = _build_in_memory_dependencies(run_error=SystemExit(130))
+        code_int = main.run(["127.0.0.1", "9000"], dependencies=deps_int, stderr=int_err)
+
+        assert code_int == config.ExitCode.FAILURE
+        assert int_err.getvalue() == ""
+
+        msg_err = io.StringIO()
+        deps_msg, _, _, _, _ = _build_in_memory_dependencies(run_error=SystemExit("fatal abort"))
+        code_msg = main.run(["127.0.0.1", "9000"], dependencies=deps_msg, stderr=msg_err)
+
+        assert code_msg == config.ExitCode.FAILURE
+        assert msg_err.getvalue() == "fatal abort\n"
+
 
 class TestRunAgentOrchestration:
     """Tests verifying programmatic agent orchestration and in-memory execution via run()."""
