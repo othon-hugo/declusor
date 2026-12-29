@@ -1,6 +1,7 @@
 """Unit tests for GetInfoDTO and GetInfo in declusor.command.get_info."""
 
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 
 from declusor import config, contract, testing
 from declusor.command.get_info import GetInfo, GetInfoDTO
@@ -112,3 +113,31 @@ class TestGetInfoExecution:
         assert "Listener" in output and "unknown" in output
         assert "Timeout" in output and "none" in output
         assert "Input" in output and "none" in output
+
+    def test_get_info_execute__with_populated_modules_directory__displays_available_modules_summary(
+        self,
+        tmp_path: Path,
+        dummy_connection: testing.DummyConnection,
+        dummy_view: testing.DummyView,
+    ) -> None:
+        """GetInfo summarizes available module counts and categories when modules exist on disk."""
+
+        (tmp_path / "assets" / "modules" / "discovery").mkdir(parents=True)
+        (tmp_path / "assets" / "modules" / "collection").mkdir(parents=True)
+        (tmp_path / "assets" / "modules" / "discovery" / "system.py").write_text("pass", encoding="utf-8")
+        (tmp_path / "assets" / "modules" / "discovery" / "network.py").write_text("pass", encoding="utf-8")
+        (tmp_path / "assets" / "modules" / "collection" / "ssh.py").write_text("pass", encoding="utf-8")
+
+        file_store = testing.DummyImplantFileStore(filesystem=contract.ImplantFilesystem.from_root(tmp_path))
+        session = contract.SessionContext(
+            connection=dummy_connection,
+            view=dummy_view,
+            implant_processor=file_store,
+            input_source=None,
+        )
+
+        session.execute(GetInfo())
+
+        output = dummy_view.messages[0]
+        assert "Modules" in output
+        assert "3 (collection, discovery)" in output

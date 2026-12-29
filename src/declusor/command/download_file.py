@@ -7,7 +7,7 @@ from typing import Final
 
 from declusor import config, contract, util
 
-from .base import BaseRenderedCommand, suspend_timeout, validate_command_path
+from .base import BaseRenderedCommand, format_transfer_size, suspend_timeout, validate_command_path
 
 _ENVELOPE_OVERHEAD_BYTES: Final[int] = 1024
 _COMMAND_NAME: Final[str] = config.OfficialRoute.DOWNLOAD.value
@@ -126,7 +126,7 @@ class DownloadFile(BaseRenderedCommand):
         decoded_bytes = _decode_strict_base64(payload)
         saved_path = util.save_file(self._dto.destination_path, decoded_bytes, max_bytes=self._max_bytes)
 
-        session.view.write_success(f"Downloaded {self._dto.source_path!r} to {str(saved_path)!r} ({len(decoded_bytes)} bytes).")
+        session.view.write_success(f"Downloaded {self._dto.source_path!r} to {str(saved_path)!r} ({format_transfer_size(len(decoded_bytes))}).")
 
     def _read_bounded_response(self, connection: contract.IConnection, /) -> bytes:
         """Accumulate response bytes up to the Base64-expanded wire ceiling.

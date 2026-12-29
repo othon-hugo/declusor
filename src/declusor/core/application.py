@@ -227,6 +227,11 @@ class Application:
 
         self._launcher_renderer.render(delivery)
 
+        if implant_config.launcher_output_mode is config.LauncherOutputMode.FILE and implant_config.launcher_output_path is not None:
+            self._view.write_info(f"Launcher written to {implant_config.launcher_output_path}.")
+        elif implant_config.launcher_output_mode is config.LauncherOutputMode.CLIPBOARD:
+            self._view.write_info("Launcher copied to system clipboard.")
+
     def _accept_and_run_session(
         self,
         listener: contract.ITransportListener,
@@ -266,9 +271,10 @@ class Application:
 
         with connection:
             connection.handshake()
+            peer_address = connection.peer_address
 
             if announce_connection:
-                self._view.write_success(f"Session established with {connection.peer_address}. Type 'help' for available commands.")
+                self._view.write_success(f"Session established with {peer_address}. Type 'help' for available commands.")
 
             metadata = dataclasses.replace(session_metadata, started_at=datetime.now(UTC)) if session_metadata is not None else None
             session = contract.SessionContext(
@@ -280,6 +286,9 @@ class Application:
             )
 
             self._session_runner.run(session, self._router)
+
+        if announce_connection:
+            self._view.write_info(f"Session with {peer_address} closed.")
 
     def _connect_routes(self, implant_routes: contract.RouteTable, /) -> None:
         """Compose official routes with implant routes and register the result."""

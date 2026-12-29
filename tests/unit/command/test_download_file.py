@@ -360,3 +360,24 @@ class TestDownloadFileExecution:
 
         with pytest.raises(config.InvalidOperation, match="READ_FILE"):
             DownloadFile(dto).send_request(test_session)
+
+    def test_download_file_lifecycle__kilobyte_payload__reports_human_readable_size(
+        self,
+        tmp_path: Path,
+        test_session: contract.SessionContext,
+        dummy_connection: testing.DummyConnection,
+        dummy_renderer: testing.DummyOperationRenderer,
+        dummy_view: testing.DummyView,
+    ) -> None:
+        """DownloadFile appends a binary unit summary when downloaded size is at least 1 KiB."""
+
+        dest = tmp_path / "two_kib.bin"
+        payload = b"A" * 2048
+        encoded = util.convert_to_base64(payload)
+        dummy_renderer.set_rendered_command(config.OperationCode.READ_FILE, RENDERED_DOWNLOAD_PAYLOAD)
+        dummy_connection.incoming_chunks = [f"OK:{encoded}\n".encode("ascii")]
+
+        test_session.execute(DownloadFile(DownloadFileDTO(source_path=VALID_REMOTE_PATH, destination_path=dest)))
+
+        assert len(dummy_view.success_messages) == 1
+        assert "(2048 bytes, 2.0 KiB)" in dummy_view.success_messages[0]

@@ -301,3 +301,36 @@ class TestLoadModule:
         assert dummy_renderer.render_calls[0][0] == config.OperationCode.LOAD_MODULE
         assert dummy_connection.written == [rendered_script.encode("utf-8")]
         assert dummy_view.binary_data == response_chunks
+
+    def test_load_module_send_request__typo_with_populated_modules_dir__suggests_closest_module(
+        self,
+        tmp_path: Path,
+        dummy_connection: testing.DummyConnection,
+        dummy_view: testing.DummyView,
+        dummy_input_source: testing.DummyInputSource,
+    ) -> None:
+        """Missing module errors suggest close matches, unambiguous stems, or available modules."""
+
+        (tmp_path / "assets" / "modules" / "discovery").mkdir(parents=True)
+        (tmp_path / "assets" / "modules" / "collection").mkdir(parents=True)
+        (tmp_path / "assets" / "modules" / "discovery" / "system.py").write_text("pass", encoding="utf-8")
+        (tmp_path / "assets" / "modules" / "collection" / "ssh.py").write_text("pass", encoding="utf-8")
+
+        fs = contract.ImplantFilesystem.from_root(tmp_path)
+        file_store = testing.DummyImplantFileStore(filesystem=fs)
+        file_store.missing_modules.update({"discovery/systm", "system", "totally_unknown"})
+        session = testing.create_test_session(
+            connection=dummy_connection,
+            view=dummy_view,
+            input_source=dummy_input_source,
+            files=file_store,
+        )
+
+        with pytest.raises(config.InvalidOperation, match="Did you mean 'discovery/system'\\?"):
+            LoadModule(LoadModuleDTO("discovery/systm")).send_request(session)
+
+        with pytest.raises(config.InvalidOperation, match="Did you mean 'discovery/system'\\?"):
+            LoadModule(LoadModuleDTO("system")).send_request(session)
+
+        with pytest.raises(config.InvalidOperation, match="Available modules: 'collection/ssh', 'discovery/system'"):
+            LoadModule(LoadModuleDTO("totally_unknown")).send_request(session)

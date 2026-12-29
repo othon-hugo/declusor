@@ -358,6 +358,72 @@ class TestApplicationLifecycle:
         assert output_file.is_file()
         assert output_file.read_text(encoding="utf-8") == "file_launcher_payload"
         assert len(view.messages) == 0
+        assert any(f"Launcher written to {output_file}." in msg for msg in view.info_messages)
+        assert any("Session with " in msg and " closed." in msg for msg in view.info_messages)
+
+    def test_application_run__clipboard_and_silent_modes__emits_info_only_when_not_silent(self, tmp_path: Path) -> None:
+        """CLIPBOARD mode notifies operator via info channel; SILENT mode suppresses all lifecycle notices."""
+
+        fs = contract.ImplantFilesystem.from_root(tmp_path)
+        i_mgr, t_mgr = _make_managers(testing.DummyImplant)
+
+        clip_conn = testing.DummyConnection()
+        testing.DummyImplant.reset()
+        testing.DummyTransportExtension.reset()
+        testing.DummyImplant.runtime_instance = testing.DummyImplantRuntime(
+            client_script="clip_payload",
+            connection_to_return=clip_conn,
+        )
+        clip_view = testing.DummyView()
+        clip_listener = testing.MemoryTransportListener()
+        _ = clip_listener.create_client()
+        clip_app = core.Application(
+            core.Router(),
+            clip_view,
+            implant_manager=i_mgr,
+            transport_manager=t_mgr,
+            session_runner=testing.DummySessionRunner(),
+            transport_listener=clip_listener,
+            launcher_renderer=core.LauncherRenderer(clip_view, clipboard_copier=lambda text, *, view=None: None),
+            input_source=testing.DummyInputSource(),
+        )
+        clip_app.run(
+            testing.create_dummy_session_config(
+                filesystem=fs,
+                launcher_output_mode=config.LauncherOutputMode.CLIPBOARD,
+            )
+        )
+        assert clip_view.messages == []
+        assert any("Launcher copied to system clipboard." in msg for msg in clip_view.info_messages)
+        assert any("Session with " in msg and " closed." in msg for msg in clip_view.info_messages)
+
+        silent_conn = testing.DummyConnection()
+        testing.DummyImplant.runtime_instance = testing.DummyImplantRuntime(
+            client_script="silent_payload",
+            connection_to_return=silent_conn,
+        )
+        silent_view = testing.DummyView()
+        silent_listener = testing.MemoryTransportListener()
+        _ = silent_listener.create_client()
+        silent_app = core.Application(
+            core.Router(),
+            silent_view,
+            implant_manager=i_mgr,
+            transport_manager=t_mgr,
+            session_runner=testing.DummySessionRunner(),
+            transport_listener=silent_listener,
+            launcher_renderer=core.LauncherRenderer(silent_view),
+            input_source=testing.DummyInputSource(),
+        )
+        silent_app.run(
+            testing.create_dummy_session_config(
+                filesystem=fs,
+                launcher_output_mode=config.LauncherOutputMode.SILENT,
+            )
+        )
+        assert silent_view.messages == []
+        assert silent_view.info_messages == []
+        assert silent_view.success_messages == []
 
     def test_application_run__unknown_implant_or_transport__raises_not_found_error(self, tmp_path: Path) -> None:
         """Application.run raises ImplantNotFoundError or TransportNotFoundError before opening listener."""

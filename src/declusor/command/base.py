@@ -3,13 +3,16 @@
 import contextlib
 from collections.abc import Generator
 from pathlib import Path
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING, Final, Literal
 
 from declusor import config, contract, util
 
 if TYPE_CHECKING:
     from .execute_file import ExecuteFileDTO
     from .upload_file import UploadFileDTO
+
+_BYTES_PER_KIB: Final[int] = 1024
+_TRANSFER_UNITS: Final[tuple[str, ...]] = ("KiB", "MiB", "GiB", "TiB")
 
 
 class BaseStreamCommand(contract.ICommand):
@@ -270,6 +273,34 @@ def validate_command_path(
             value=raw_path,
             command_name=command_name,
         ) from error
+
+
+def format_transfer_size(num_bytes: int, /) -> str:
+    """Format a byte count, appending a binary unit summary from 1 KiB upward.
+
+    Args:
+        num_bytes: Non-negative transfer byte count (clamped at zero if negative).
+
+    Returns:
+        Formatted byte size string (e.g. ``"512 bytes"`` or ``"2048 bytes, 2.0 KiB"``).
+    """
+
+    clamped = max(0, num_bytes)
+
+    if clamped < _BYTES_PER_KIB:
+        return f"{clamped} bytes"
+
+    scaled = float(clamped)
+    unit = _TRANSFER_UNITS[0]
+
+    for candidate in _TRANSFER_UNITS:
+        scaled /= _BYTES_PER_KIB
+        unit = candidate
+
+        if scaled < _BYTES_PER_KIB:
+            break
+
+    return f"{clamped} bytes, {scaled:.1f} {unit}"
 
 
 def validate_command_text(

@@ -6,7 +6,7 @@ from typing import Final
 
 from declusor import config, contract, util
 
-from .base import BaseFileCommand, resolve_local_source_path, suspend_timeout, validate_command_path
+from .base import BaseFileCommand, format_transfer_size, resolve_local_source_path, suspend_timeout, validate_command_path
 
 _MAX_INSPECTED_RESPONSE_BYTES: Final[int] = 8192
 _REMOTE_ERROR_MARKERS: Final[tuple[str, ...]] = (
@@ -82,7 +82,7 @@ class UploadFile(BaseFileCommand[UploadFileDTO]):
                 size = 0
 
         dest_display = repr(self._dto.destination_path) if self._dto.destination_path else "remote temporary path"
-        session.view.write_success(f"Uploaded {self._dto.source_path.name!r} ({size} bytes) to {dest_display}.")
+        session.view.write_success(f"Uploaded {self._dto.source_path.name!r} ({format_transfer_size(size)}) to {dest_display}.")
 
     def _operation_arguments(self) -> tuple[str, ...]:
         """Return destination path if configured for file upload."""

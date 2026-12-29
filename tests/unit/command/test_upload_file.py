@@ -558,3 +558,23 @@ class TestUploadFile:
 
         assert len(dummy_view.success_messages) == 1
         assert "(7 bytes)" in dummy_view.success_messages[0]
+
+    def test_upload_file_lifecycle__kilobyte_payload__reports_human_readable_size(
+        self,
+        tmp_path: Path,
+        test_session: contract.SessionContext,
+        dummy_connection: testing.DummyConnection,
+        dummy_renderer: testing.DummyOperationRenderer,
+        dummy_view: testing.DummyView,
+    ) -> None:
+        """UploadFile appends a binary unit summary when uploaded size is at least 1 KiB."""
+
+        payload_file = tmp_path / "two_kib.bin"
+        payload_file.write_bytes(b"B" * 2048)
+        dummy_renderer.set_rendered_command(config.OperationCode.STORE_FILE, RENDERED_UPLOAD_PAYLOAD)
+        dummy_connection.incoming_chunks = [b"/remote/tmp/two_kib.bin\n"]
+
+        test_session.execute(UploadFile(UploadFileDTO(source_path=payload_file)))
+
+        assert len(dummy_view.success_messages) == 1
+        assert "(2048 bytes, 2.0 KiB)" in dummy_view.success_messages[0]

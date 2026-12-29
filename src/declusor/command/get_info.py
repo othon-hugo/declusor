@@ -3,9 +3,10 @@
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import Final
 
-from declusor import contract, util
+from declusor import config, contract, util
 
 _SESSION_SECTION_TITLE: Final[str] = "Session Information"
 _NETWORK_SECTION_TITLE: Final[str] = "Network Information"
@@ -99,6 +100,45 @@ def _collect_connection_rows(session: contract.SessionContext, /) -> tuple[tuple
         ("Renderer", type(session.connection.renderer).__name__),
         ("Assets Dir", str(session.implant.filesystem.assets)),
     ]
+
+    if modules_summary := _summarize_available_modules(session.implant.filesystem.modules):
+        base_rows.append(("Modules", modules_summary))
+
     base_rows.extend(session.connection.metadata.items())
 
     return tuple(base_rows)
+
+
+def _summarize_available_modules(modules_dir: Path, /) -> str | None:
+    """Return a concise count and category summary of available modules, or None if absent."""
+
+    if not modules_dir.is_dir():
+        return None
+
+    count = 0
+    categories: set[str] = set()
+
+    for item in modules_dir.rglob("*"):
+        if not item.is_file():
+            continue
+
+        rel_path = item.relative_to(modules_dir)
+
+        if any(part.startswith(".") or part in config.DEFAULT_COMPLETION_BLOCKED_NAMES for part in rel_path.parts):
+            continue
+
+        if any(item.name.endswith(ext) for ext in config.DEFAULT_COMPLETION_BLOCKED_EXTENSIONS):
+            continue
+
+        count += 1
+
+        if len(rel_path.parts) > 1:
+            categories.add(rel_path.parts[0])
+
+    if count == 0:
+        return None
+
+    if categories:
+        return f"{count} ({', '.join(sorted(categories))})"
+
+    return str(count)

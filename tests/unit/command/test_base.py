@@ -251,3 +251,17 @@ class TestBaseFileCommand:
 
         assert dummy_connection.written == [rendered_command.encode("utf-8")]
         assert dummy_view.binary_data == incoming_chunks
+
+
+class TestFormatTransferSize:
+    """Tests verifying format_transfer_size byte and binary-unit formatting."""
+
+    def test_format_transfer_size__bytes_kib_and_mib__formats_human_readable_summary(self) -> None:
+        """format_transfer_size returns raw bytes below 1 KiB and adds binary unit summaries from 1 KiB upward."""
+
+        from declusor.command.base import format_transfer_size
+
+        assert format_transfer_size(0) == "0 bytes"
+        assert format_transfer_size(512) == "512 bytes"
+        assert format_transfer_size(1024) == "1024 bytes, 1.0 KiB"
+        assert format_transfer_size(1572864) == "1572864 bytes, 1.5 MiB"
