@@ -35,3 +35,14 @@ class TestOfficialRoutesAndValidation:
 
         with pytest.raises(config.ImplantValidationError, match="duplicate"):
             core.normalize_and_validate_routes({"cmd": core.OFFICIAL_ROUTES["eval"], " cmd ": core.OFFICIAL_ROUTES["eval"]})
+
+    def test_all_core_and_official_routes__complements_start_with_usage_prefix(self) -> None:
+        """Core and official route help complements consistently begin with 'Usage: '."""
+
+        assert core.EXIT_ROUTE.help.complement.startswith("Usage: exit.")
+        assert core.CLEAR_ROUTE.help.complement.startswith("Usage: clear.")
+
+        for name, registration in core.OFFICIAL_ROUTES.items():
+            assert registration.help.complement.startswith("Usage: "), f"Route {name!r} missing 'Usage: ' prefix."
+
+        assert "Quote code with spaces" in core.OFFICIAL_ROUTES["eval"].help.complement

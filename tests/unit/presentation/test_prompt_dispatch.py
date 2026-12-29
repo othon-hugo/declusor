@@ -286,3 +286,40 @@ class TestPromptLoopResultHandling:
         prompt.run()
 
         assert dummy_view.messages == ["Session terminated by operator."]
+
+    def test_prompt_loop_inline_help_flag__renders_route_help_without_invoking_controller(
+        self,
+        dummy_router: testing.DummyRouter,
+        test_session: contract.SessionContext,
+        dummy_input_source: testing.DummyInputSource,
+        dummy_view: testing.DummyView,
+    ) -> None:
+        """Inline '-h' and '--help' render route documentation without executing the controller."""
+
+        invocations: list[str] = []
+
+        def upload_controller(
+            session: contract.SessionContext,
+            req: contract.IControllerRequest[contract.ControllerArguments],
+        ) -> contract.ControllerResult:
+            invocations.append(req.request_line)
+            return contract.ControllerResult.for_continuation()
+
+        dummy_router.connect(
+            "upload",
+            contract.RouteRegistration(
+                upload_controller,
+                contract.RouteHelp("Upload a local file.", "Usage: upload <filepath> [destination]."),
+            ),
+        )
+        dummy_router.connect("exit", contract.RouteRegistration(_terminate_controller))
+        dummy_input_source.feed_inputs("upload --help", "upload -h", "uplaod --help", "exit")
+
+        prompt = presentation.PromptLoop(router=dummy_router, session=test_session)
+        prompt.run()
+
+        expected_help = "Upload a local file.\n\nUsage: upload <filepath> [destination]."
+        assert invocations == []
+        assert dummy_view.messages == [expected_help, expected_help]
+        assert len(dummy_view.errors) == 1
+        assert "did you mean 'upload'?" in str(dummy_view.errors[0])

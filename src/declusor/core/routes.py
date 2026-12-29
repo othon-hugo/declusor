@@ -26,7 +26,10 @@ OFFICIAL_ROUTES: contract.RouteTable = MappingProxyType(
             controller.call_eval,
             contract.RouteHelp(
                 "Evaluate code in the client runtime.",
-                'Usage: eval "<code>". Executes a code snippet in the remote agent\'s native runtime (e.g. eval "print(1 + 1)").',
+                (
+                    'Usage: eval "<code>". Executes a code snippet in the remote agent\'s native runtime. '
+                    'Quote code with spaces (e.g. eval "print(1 + 1)").'
+                ),
             ),
         ),
         config.OfficialRoute.SHELL.value: contract.RouteRegistration(
@@ -76,7 +79,7 @@ EXIT_ROUTE = contract.RouteRegistration(
     controller.call_exit,
     contract.RouteHelp(
         "End the active session.",
-        "Terminates the interactive session gracefully. This command takes no arguments.",
+        "Usage: exit. Terminates the interactive session gracefully. Takes no arguments.",
     ),
 )
 """Exit route for ending the active session."""
@@ -86,7 +89,7 @@ CLEAR_ROUTE = contract.RouteRegistration(
     controller.call_clear,
     contract.RouteHelp(
         "Clear the operator console output.",
-        "Clears the terminal screen via the active view. This command takes no arguments.",
+        "Usage: clear. Clears the terminal screen via the active view. Takes no arguments.",
     ),
 )
 """Clear route for resetting the operator console display."""

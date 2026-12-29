@@ -114,6 +114,50 @@ class TestTerminalInputSourceReading:
 
         assert result == "line with newline\n"
 
+    def test_terminal_input_source_read_command__tty_interrupt_or_eof__writes_clean_newline_only_on_tty(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """Default reader emits a single newline on EOFError/KeyboardInterrupt only on interactive TTYs."""
+
+        import io
+        import sys
+
+        class _TtyTextIO(io.StringIO):
+            def isatty(self) -> bool:
+                return True
+
+        def raise_eof(_prompt: str = "") -> str:
+            raise EOFError
+
+        def raise_interrupt(_prompt: str = "") -> str:
+            raise KeyboardInterrupt
+
+        tty_in = _TtyTextIO()
+        tty_out = _TtyTextIO()
+        monkeypatch.setattr(builtins, "input", raise_eof)
+        monkeypatch.setattr(sys, "stdin", tty_in)
+        monkeypatch.setattr(sys, "stdout", tty_out)
+
+        source_eof = presentation.TerminalInputSource()
+        with pytest.raises(EOFError):
+            source_eof.read_command("[declusor] ")
+        assert tty_out.getvalue() == "\n"
+
+        tty_out_int = _TtyTextIO()
+        monkeypatch.setattr(builtins, "input", raise_interrupt)
+        monkeypatch.setattr(sys, "stdout", tty_out_int)
+        source_int = presentation.TerminalInputSource()
+        with pytest.raises(KeyboardInterrupt):
+            source_int.read_command("[declusor] ")
+        assert tty_out_int.getvalue() == "\n"
+
+        non_tty_out = io.StringIO()
+        monkeypatch.setattr(sys, "stdout", non_tty_out)
+        with pytest.raises(KeyboardInterrupt):
+            source_int.read_command("[declusor] ")
+        assert non_tty_out.getvalue() == ""
+
     def test_terminal_input_source_read_command_positional_only__raises_type_error(self) -> None:
         """read_command enforces positional-only argument passing for prompt."""
 
@@ -332,6 +376,21 @@ class TestTerminalInputSourceHistory:
 
         assert dummy_readline.written_paths == []
         assert victim.read_text(encoding="utf-8") == "keep"
+
+    def test_terminal_input_source_enable_history__tilde_path__expands_home(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """enable_history expands leading '~' paths against the user's home directory."""
+
+        monkeypatch.setenv("HOME", str(tmp_path))
+        dummy_readline = testing.DummyReadlineAdapter()
+
+        with presentation.TerminalInputSource(readline_adapter=dummy_readline) as source:
+            source.enable_history(Path("~/.declusor_hist"))
+
+            assert source._history_file == tmp_path / ".declusor_hist"
 
 
 class TestTerminalInputSourceConfiguration:

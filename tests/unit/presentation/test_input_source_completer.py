@@ -629,3 +629,91 @@ class TestTerminalInputSourceBlocklistFiltering:
 
         assert completer("", 0) == "script.sh"
         assert completer("", 1) is None
+
+    def test_terminal_input_source_complete_tilde_paths__expands_home_and_preserves_tilde_prefix(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """HOST_PATH completion expands leading '~' while preserving the tilde prefix and MODULE_PATH blocks it."""
+
+        home_dir = tmp_path / "home"
+        home_dir.mkdir()
+        monkeypatch.setenv("HOME", str(home_dir))
+        (home_dir / "payload.bin").write_bytes(b"data")
+        (home_dir / "tools").mkdir()
+
+        assets_dir = tmp_path / "assets"
+        (assets_dir / "modules").mkdir(parents=True)
+
+        readline_double = testing.DummyReadlineAdapter(line_buffer="upload ~")
+        source = presentation.TerminalInputSource(readline_adapter=readline_double)
+        completer = _get_configured_completer(
+            source,
+            ["upload", "load"],
+            assets_dir=assets_dir,
+            route_completions={
+                "upload": config.RouteCompletionMode.HOST_PATH,
+                "load": config.RouteCompletionMode.MODULE_PATH,
+            },
+        )
+
+        assert completer("~", 0) == "~/"
+        assert completer("~", 1) is None
+
+        readline_double.line_buffer = "upload ~/"
+        assert completer("~/", 0) == "~/payload.bin"
+        assert completer("~/", 1) == "~/tools/"
+        assert completer("~/", 2) is None
+
+        readline_double.line_buffer = "load ~/"
+        assert completer("~/", 0) is None
+
+    def test_terminal_input_source_complete_single_local_arg_routes__stops_after_first_argument(
+        self,
+        tmp_path: Path,
+    ) -> None:
+        """load, execute, and upload stop completing local paths after their first argument is complete."""
+
+        (tmp_path / "extra.txt").write_bytes(b"x")
+        assets_dir = tmp_path / "assets"
+        (assets_dir / "modules").mkdir(parents=True)
+        (assets_dir / "modules" / "discovery.py").write_bytes(b"")
+
+        readline_double = testing.DummyReadlineAdapter()
+        source = presentation.TerminalInputSource(readline_adapter=readline_double, working_dir=tmp_path)
+        completer = _get_configured_completer(
+            source,
+            ["load", "execute", "upload"],
+            assets_dir=assets_dir,
+            route_completions={
+                "load": config.RouteCompletionMode.MODULE_PATH,
+                "execute": config.RouteCompletionMode.HOST_PATH,
+                "upload": config.RouteCompletionMode.HOST_PATH,
+            },
+        )
+
+        for buffer in ("upload file.txt ", "execute run.sh ", "load discovery/system.py "):
+            readline_double.line_buffer = buffer
+            assert completer("", 0) is None
+
+    def test_terminal_input_source_complete_quoted_first_arg__tracks_open_and_closed_quotes(
+        self,
+        tmp_path: Path,
+    ) -> None:
+        """Spaces inside unclosed quotes stay in argument 1; spaces after closed quotes advance to argument 2."""
+
+        (tmp_path / "local_dest.bin").write_bytes(b"x")
+        readline_double = testing.DummyReadlineAdapter(line_buffer='download "/remote dir/my ')
+        source = presentation.TerminalInputSource(readline_adapter=readline_double, working_dir=tmp_path)
+        completer = _get_configured_completer(
+            source,
+            ["download"],
+            route_completions={"download": config.RouteCompletionMode.NONE},
+        )
+
+        assert completer("my", 0) is None
+
+        readline_double.line_buffer = 'download "/remote dir/my file" '
+        assert completer("", 0) == "local_dest.bin"
+        assert completer("", 1) is None

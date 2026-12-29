@@ -12,6 +12,7 @@ _ASCII_CONTROL_CHAR_LIMIT: Final[int] = 32
 _ASCII_DEL_CHAR: Final[int] = 0x7F
 _C1_CONTROL_CHAR_LIMIT: Final[int] = 0x9F
 _CLOSE_MATCH_CUTOFF: Final[float] = 0.6
+_INLINE_HELP_FLAGS: Final[frozenset[str]] = frozenset({"-h", "--help"})
 
 
 class PromptLoop(contract.ISessionRunner):
@@ -143,8 +144,15 @@ class PromptLoop(contract.ISessionRunner):
         except ValueError as error:
             raise config.PromptError(command_line, "empty route") from error
 
-        request: ControllerRequest[Never] = ControllerRequest(argument_text) if argument_text else ControllerRequest()
         handler = self._locate_handler(router, route)
+
+        if argument_text in _INLINE_HELP_FLAGS:
+            route_help = router.help(route)
+            details = "\n\n".join(part for part in (route_help.short, route_help.complement) if part)
+            session.view.write_message(details or route)
+            return contract.ControllerAction.CONTINUE
+
+        request: ControllerRequest[Never] = ControllerRequest(argument_text) if argument_text else ControllerRequest()
         result = self._invoke_handler(handler, session, request, router=router, route=route)
 
         if result.message is not None:

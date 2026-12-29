@@ -1,9 +1,11 @@
 """Terminal input source with readline support, command history, and cached path autocompletion."""
 
 import atexit
+import builtins
 import glob
 import os
 import re
+import sys
 import warnings
 from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass
@@ -26,7 +28,13 @@ _EXPLICIT_RELATIVE_PREFIXES: Final[tuple[str, str]] = ("./", "../")
 _MODULES_DIR_NAME: Final[str] = "modules"
 _HISTORY_FILE_MODE: Final[int] = 0o600
 _TOKEN_SPLIT_RE: Final[re.Pattern[str]] = re.compile(r"[ \t]+")
-_COMPLETED_FIRST_ARG_RE: Final[re.Pattern[str]] = re.compile(r"[^ \t][ \t]+")
+_SINGLE_ARG_COMPLETION_ROUTES: Final[frozenset[str]] = frozenset(
+    {
+        config.OfficialRoute.LOAD.value,
+        config.OfficialRoute.EXECUTE.value,
+        config.OfficialRoute.UPLOAD.value,
+    }
+)
 
 
 class SystemReadlineAdapter(contract.IReadlineAdapter):
@@ -158,7 +166,13 @@ class TerminalInputSource(contract.IInputSource):
     def read_command(self, prompt: str = "", /) -> str:
         """Read a stripped command string from standard input."""
 
-        return self._reader(prompt).strip()
+        try:
+            return self._reader(prompt).strip()
+        except (KeyboardInterrupt, EOFError):
+            if self._reader is builtins.input and _is_interactive_tty():
+                sys.stdout.write("\n")
+                sys.stdout.flush()
+            raise
 
     def read_raw(self, prompt: str = "", /) -> str:
         """Read a raw line from standard input with newline appended."""
@@ -225,13 +239,18 @@ class TerminalInputSource(contract.IInputSource):
         except (TypeError, ValueError) as error:
             raise config.StorageValidationError(str(error), path=history_file) from error
 
-        if history_file.is_symlink():
-            raise config.StorageValidationError(f"History path {history_file!r} cannot be a symlink.", path=history_file)
+        try:
+            expanded_history = history_file.expanduser()
+        except RuntimeError as error:
+            raise config.StorageValidationError(str(error), path=history_file) from error
 
-        if history_file.exists() and history_file.is_dir():
-            raise config.StorageValidationError(f"History path {history_file!r} is a directory.", path=history_file)
+        if expanded_history.is_symlink():
+            raise config.StorageValidationError(f"History path {expanded_history!r} cannot be a symlink.", path=expanded_history)
 
-        self._history_file = history_file
+        if expanded_history.exists() and expanded_history.is_dir():
+            raise config.StorageValidationError(f"History path {expanded_history!r} is a directory.", path=expanded_history)
+
+        self._history_file = expanded_history
 
         if self._history_file.exists():
             try:
@@ -386,6 +405,9 @@ class _LineCompleter:
 
             return []
 
+        if leading_cmd in _SINGLE_ARG_COMPLETION_ROUTES and _has_completed_first_arg(remainder):
+            return []
+
         mode = self._resolve_completion_mode(leading_cmd)
 
         return self._complete_for_mode(mode, text)
@@ -436,6 +458,12 @@ class _LineCompleter:
 
         is_explicit_host_path = search_term.startswith(_EXPLICIT_RELATIVE_PREFIXES) or os.path.isabs(search_term)
 
+        if not restrict_to_base and search_term.startswith("~"):
+            expanded_dir = os.path.expanduser(searching_dir)
+            if expanded_dir == searching_dir:
+                return None
+            return expanded_dir
+
         if not restrict_to_base and (is_explicit_host_path or base_dir is None):
             if self._config.working_dir is not None and not os.path.isabs(search_term):
                 return str(self._config.working_dir / searching_dir) if searching_dir else str(self._config.working_dir)
@@ -460,6 +488,12 @@ class _LineCompleter:
         restrict_to_base: bool,
     ) -> list[str]:
         """Search for files and directories matching ``search_term``."""
+
+        if not restrict_to_base and search_term.startswith("~") and "/" not in search_term and os.sep not in search_term:
+            expanded_home = os.path.expanduser(search_term)
+            if expanded_home != search_term and os.path.isdir(expanded_home):
+                return [os.path.join(search_term, "")]
+            return []
 
         searching_dir = os.path.dirname(search_term)
         searching_file = os.path.basename(search_term)
@@ -505,7 +539,49 @@ class _LineCompleter:
         return files
 
 
-def _has_completed_first_arg(remainder: str) -> bool:
-    """Return True when at least one non-whitespace argument token is followed by a separator."""
+def _is_interactive_tty() -> bool:
+    """Return True when both standard input and standard output are interactive TTYs."""
 
-    return bool(_COMPLETED_FIRST_ARG_RE.search(remainder))
+    try:
+        return bool(sys.stdin.isatty() and sys.stdout.isatty())
+    except (AttributeError, OSError):
+        return False
+
+
+def _has_completed_first_arg(remainder: str) -> bool:
+    """Return True when a complete first argument is followed by unquoted whitespace."""
+
+    in_quote: str | None = None
+    escaped = False
+    seen_token = False
+
+    for char in remainder:
+        if escaped:
+            escaped = False
+            seen_token = True
+            continue
+
+        if char == "\\" and in_quote != "'":
+            escaped = True
+            seen_token = True
+            continue
+
+        if in_quote is not None:
+            if char == in_quote:
+                in_quote = None
+            seen_token = True
+            continue
+
+        if char in ("'", '"'):
+            in_quote = char
+            seen_token = True
+            continue
+
+        if char in (" ", "\t"):
+            if seen_token:
+                return True
+            continue
+
+        seen_token = True
+
+    return False
