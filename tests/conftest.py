@@ -7,8 +7,6 @@ import pytest
 
 from declusor.testing import doubles
 
-pytest_plugins = ["declusor.testing.pytest_plugin"]
-
 TESTS_DATA_DIR = Path(__file__).parent / "data"
 
 

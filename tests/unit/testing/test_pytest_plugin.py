@@ -1,5 +1,9 @@
 """Unit tests verifying Pytest fixtures provided by declusor_testing."""
 
+import os
+import subprocess
+import sys
+
 from declusor import contract, testing
 
 
@@ -83,3 +87,19 @@ class TestPytestPluginFixtures:
 
         assert isinstance(dummy_readline, testing.DummyReadlineAdapter)
         assert dummy_readline.is_available is True
+
+    def test_direct_pytest_invocation__without_disable_autoload_env__collects_cleanly(self) -> None:
+        """Running pytest directly without PYTEST_DISABLE_PLUGIN_AUTOLOAD must not crash on duplicate registration."""
+
+        env = {key: value for key, value in os.environ.items() if key != "PYTEST_DISABLE_PLUGIN_AUTOLOAD"}
+        result = subprocess.run(
+            [sys.executable, "-m", "pytest", "--collect-only", "-q", "tests/unit/testing/test_init.py"],
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=15.0,
+            check=False,
+        )
+
+        assert result.returncode == 0, f"stderr: {result.stderr}\nstdout: {result.stdout}"
+        assert "Plugin already registered" not in result.stderr
