@@ -275,7 +275,14 @@ def render_transport_files(name: str) -> dict[str, str]:
                     pass
         def _connect(sock=None):
             s = sock if sock is not None else socket.create_connection(({host}, {port}))
-            return _Channel(s)
+            try:
+                return _Channel(s)
+            except BaseException:
+                try:
+                    s.close()
+                except OSError:
+                    pass
+                raise
         """
     )
 
@@ -459,7 +466,7 @@ def render_implant_files(name: str) -> dict[str, str]:
 
         from collections.abc import Generator
 
-        from declusor import contract
+        from declusor import contract, util
 
 
         class {conn_cls}(contract.IConnection):
@@ -488,8 +495,10 @@ def render_implant_files(name: str) -> dict[str, str]:
                 self._transport = transport
                 self._renderer = renderer
                 self._processor = processor
-                self._timeout = timeout
                 self._state = contract.ConnectionState.CREATED
+
+                if timeout is not None:
+                    self._transport.timeout = util.validate_timeout(timeout, allow_zero=True, label="Timeout")
 
             @property
             def state(self) -> contract.ConnectionState:
@@ -517,15 +526,15 @@ def render_implant_files(name: str) -> dict[str, str]:
 
             @property
             def timeout(self) -> float | None:
-                """Return the socket operation timeout in seconds."""
+                """Return the underlying transport timeout in seconds."""
 
-                return self._timeout
+                return self._transport.timeout
 
             @timeout.setter
             def timeout(self, value: float | None, /) -> None:
-                """Set the socket operation timeout in seconds."""
+                """Set the underlying transport timeout in seconds."""
 
-                self._timeout = value
+                self._transport.timeout = value
 
             def handshake(self) -> None:
                 """Transition from CREATED to CONNECTED after negotiating the session."""
@@ -703,7 +712,12 @@ def render_implant_files(name: str) -> dict[str, str]:
                 """Read and return the client launcher script bytes."""
 
                 filename = _STAGER_FILENAME if kind is config.LauncherKind.STAGED else _CLIENT_FILENAME
-                return (self._filesystem.launchers / filename).read_bytes()
+                launcher_path = self._filesystem.launchers / filename
+
+                try:
+                    return self.load_launcher_text(filename).encode("utf-8")
+                except config.StorageValidationError as error:
+                    raise config.LauncherDeliveryError(f"Failed to read launcher script: {{error}}", output_path=launcher_path) from error
 
 
         class {runtime_cls}(contract.IImplantRuntime):
@@ -756,7 +770,7 @@ def render_implant_files(name: str) -> dict[str, str]:
             def create_connection(self, transport: contract.ITransport, /) -> contract.IConnection:
                 """Create a {name} connection for an accepted transport channel."""
 
-                return {conn_cls}(transport, self._renderer, self._processor)
+                return {conn_cls}(transport, self._renderer, self._processor, timeout=self._implant_config.timeout)
         '''
     )
 

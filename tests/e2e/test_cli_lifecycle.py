@@ -2,6 +2,8 @@
 
 from pathlib import Path
 
+import pytest
+
 from declusor import config, core, main, presentation, testing
 
 from .conftest import CliSubprocessRunner
@@ -132,3 +134,47 @@ class TestCompositionRootE2E:
         assert listener.accepted_count == 1
         assert view.binary_data == [b"chunk1\n", b"chunk2\n"]
         assert not view.errors
+
+
+class TestPluginScaffoldingE2E:
+    """E2E tests verifying scaffolded implant and transport templates uphold core contracts."""
+
+    def test_scaffolded_implant__propagates_timeout_and_enforces_launcher_containment(self, tmp_path: Path) -> None:
+        """Scaffolded implant delegates timeout to transport, applies config timeout, and blocks launcher symlinks."""
+
+        import dataclasses
+
+        import scaffold
+
+        from declusor.command.base import suspend_timeout
+
+        implant_dir = scaffold.scaffold_implant("sample_agent", out_dir=tmp_path)
+        manager = core.ImplantManager()
+        loaded = manager.load_from_directory(tmp_path, source_label="scaffold-test")
+        assert loaded == ["sample_agent"]
+
+        implant_cls = manager.get("sample_agent")
+        cfg = dataclasses.replace(
+            implant_cls.build_config("127.0.0.1", 9000, implant_cls.extract_options({})),
+            timeout=3.5,
+        )
+        runtime = implant_cls.build_runtime(cfg)
+        tx = testing.DummyTransport()
+        conn = runtime.create_connection(tx)
+
+        assert conn.timeout == 3.5
+        assert tx.timeout == 3.5
+
+        with suspend_timeout(conn):
+            assert tx.timeout is None
+
+        assert tx.timeout == 3.5
+
+        outside = tmp_path / "outside.txt"
+        outside.write_text("secret", encoding="utf-8")
+        client_launcher = implant_dir / "assets" / "launchers" / "sample_agent_client.py"
+        client_launcher.unlink()
+        client_launcher.symlink_to(outside)
+
+        with pytest.raises(config.LauncherDeliveryError):
+            runtime.processor.render_launcher("127.0.0.1", 9000)
