@@ -219,3 +219,25 @@ class TestShellSocketProcessor:
                     continue
                 for pattern, label in bash4_patterns:
                     assert pattern.search(raw_line) is None, f"Forbidden {label} at {script}:{lineno}: {raw_line!r}"
+
+    def test_render_launcher__symlink_escaping_launchers_dir__raises_launcher_delivery_error(self, tmp_path: Path) -> None:
+        """Both STAGED and STAGELESS launcher rendering reject symlinks escaping launchers/."""
+
+        outside = tmp_path / "outside_secret.txt"
+        outside.write_text("secret", encoding="utf-8")
+
+        assets_root = tmp_path / "assets"
+        assets_root.mkdir()
+        launchers = assets_root / "launchers"
+        launchers.mkdir()
+        (launchers / "shell_socket_client.sh").symlink_to(outside)
+        (launchers / "shell_socket_stager.sh").symlink_to(outside)
+
+        fs = contract.ImplantFilesystem.from_root(assets_root)
+        processor = shell_socket.ShellSocketProcessor(fs)
+
+        with pytest.raises(config.LauncherDeliveryError):
+            processor.render_launcher("127.0.0.1", 9000, kind=config.LauncherKind.STAGELESS)
+
+        with pytest.raises(config.LauncherDeliveryError):
+            processor.render_launcher("127.0.0.1", 9000, kind=config.LauncherKind.STAGED)

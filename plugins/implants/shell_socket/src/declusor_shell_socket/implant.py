@@ -260,7 +260,7 @@ class ShellSocketProcessor(core.AssetProcessor):
         stager_path = self._filesystem.launchers / _STAGER_FILENAME
 
         try:
-            stager_template = util.load_text_file(stager_path)
+            stager_template = self.load_launcher_text(_STAGER_FILENAME)
         except config.StorageValidationError as error:
             raise config.LauncherDeliveryError(f"Failed to read stager script: {error}", output_path=stager_path) from error
 
@@ -278,7 +278,7 @@ class ShellSocketProcessor(core.AssetProcessor):
         launcher_path = self._filesystem.launchers / _CLIENT_FILENAME
 
         try:
-            client_script_template = util.load_text_file(launcher_path)
+            client_script_template = self.load_launcher_text(_CLIENT_FILENAME)
         except config.StorageValidationError as error:
             raise config.LauncherDeliveryError(f"Failed to read client script: {error}", output_path=launcher_path) from error
 

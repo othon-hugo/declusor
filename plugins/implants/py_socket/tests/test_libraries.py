@@ -421,3 +421,65 @@ class TestPySocketStdHelpersUtilities:
 
         assert time.monotonic() - start < 5.0
         assert proc.poll() is not None
+
+    def test_stream_process_output__flushes_small_incremental_chunks_before_process_exit(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """Small stdout chunks must stream promptly via read1 instead of blocking until 4 KiB or EOF."""
+
+        import subprocess
+        import time
+
+        received: list[tuple[float, bytes]] = []
+        start = time.monotonic()
+
+        def capture(_ch: int, data: bytes) -> None:
+            received.append((time.monotonic() - start, data))
+
+        monkeypatch.setitem(std_helpers.__dict__, "_send_frame", capture)
+        proc = subprocess.Popen(
+            [sys.executable, "-c", "import sys, time; sys.stdout.write('first_line\\n'); sys.stdout.flush(); time.sleep(1.5)"],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+        )
+
+        std_helpers._stream_process_output(proc)
+
+        assert received
+        assert b"first_line\n" in received[0][1]
+        assert received[0][0] < 0.8
+
+    def test_execute_system_command_and_binary__transport_os_error_propagates_and_cleans_up(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """Transport OSError raised while streaming propagates out of execute_system_command and execute_binary with cleanup."""
+
+        def broken_pipe(_ch: int, _data: bytes) -> None:
+            raise BrokenPipeError("c2 gone")
+
+        monkeypatch.setitem(std_helpers.__dict__, "_send_frame", broken_pipe)
+
+        with pytest.raises(BrokenPipeError, match="c2 gone"):
+            std_helpers.execute_system_command("echo hi")
+
+        script_path = tmp_path / "run_and_clean.sh"
+        script_path.write_text("#!/bin/sh\necho hi\n", encoding="utf-8")
+
+        with pytest.raises(BrokenPipeError, match="c2 gone"):
+            std_helpers.execute_binary(str(script_path), cleanup=True)
+
+        assert not script_path.exists()
+
+    def test_run_safe_find__multiple_slashes_or_empty_root__normalizes_safely(self, tmp_path: Path) -> None:
+        """Empty root returns [] and roots with repeated slashes normalize cleanly without skewing depth."""
+
+        assert std_helpers.run_safe_find("") == []
+
+        sample = tmp_path / "item.txt"
+        sample.write_text("ok", encoding="utf-8")
+
+        found = std_helpers.run_safe_find(str(tmp_path) + "///", maxdepth=1)
+        assert str(sample) in found

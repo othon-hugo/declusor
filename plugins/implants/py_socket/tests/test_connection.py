@@ -434,6 +434,40 @@ class TestPySocketConnectionIO:
         with pytest.raises(config.ConnectionTimeoutError):
             timeout_conn.write(b"data")
 
+    def test_write__when_transport_closes_on_timeout_or_error__closes_connection(
+        self,
+        dummy_file_store: testing.DummyImplantFileStore,
+    ) -> None:
+        """When underlying transport fails closed on write timeout or error, connection transitions to CLOSED."""
+
+        class _ClosingWriteTransport(testing.DummyTransport):
+            def __init__(self, error: Exception) -> None:
+                super().__init__()
+                self._error = error
+
+            def write(self, data: bytes, /) -> None:
+                del data
+                self.close()
+                raise self._error
+
+        timeout_trans = _ClosingWriteTransport(config.ConnectionTimeoutError("write timed out"))
+        timeout_conn = py_socket.PySocketConnection(timeout_trans, py_socket.PySocketRenderer(), dummy_file_store)
+        timeout_conn._state = contract.ConnectionState.CONNECTED
+
+        with pytest.raises(config.ConnectionTimeoutError, match="write timed out"):
+            timeout_conn.write(b"cmd")
+
+        assert timeout_conn.is_closed is True
+
+        error_trans = _ClosingWriteTransport(config.ConnectionError("cipher write error"))
+        error_conn = py_socket.PySocketConnection(error_trans, py_socket.PySocketRenderer(), dummy_file_store)
+        error_conn._state = contract.ConnectionState.CONNECTED
+
+        with pytest.raises(config.ConnectionError, match="cipher write error"):
+            error_conn.write(b"cmd")
+
+        assert error_conn.is_closed is True
+
     def test_read__when_connection_is_created__raises_connection_error(
         self,
         dummy_file_store: testing.DummyImplantFileStore,

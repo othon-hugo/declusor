@@ -282,3 +282,13 @@ class TestShellSocketStdHelpersInspection:
         proc_tar_only = _run_in_std(f'have() {{ [ "$1" != "python3" ] && command -v "$1" >/dev/null 2>&1; }}\nextract_archive "{archive}" "{dest}"')
         assert proc_tar_only.returncode != 0
         assert not (outside / "escaped.txt").exists()
+
+    def test_ssh_module__uses_run_safe_find_pruning(self) -> None:
+        """ssh.sh delegates root key enumeration to run_safe_find so all volatile pseudo-filesystems stay pruned."""
+
+        ssh_module = Path(__file__).parent.parent / "assets" / "modules" / "collection" / "ssh.sh"
+        script = f'. "{_std_sh_path()}"\nrun_safe_find() {{ printf "STUB_FIND:%s\\n" "$*"; }}\nfind() {{ :; }}\n. "{ssh_module}"\n'
+        proc = subprocess.run(["bash", "-c", script], capture_output=True, text=True, check=False)
+
+        assert proc.returncode == 0
+        assert "STUB_FIND:/ -type f" in proc.stdout

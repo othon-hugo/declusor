@@ -50,3 +50,34 @@ class TestXorTransportExtension:
         base_without.timeout = 2.0
         XorTransportExtension.build_runtime(cfg_without_timeout).wrap_transport(base_without)
         assert base_without.timeout == 2.0
+
+    def test_python_connector__init_failure_closes_created_socket(self) -> None:
+        """XOR Python connector closes the created socket if _XorChannel initialization raises."""
+
+        from collections.abc import Callable
+        from typing import cast
+
+        cfg = XorTransportExtension.build_config("127.0.0.1", 4444, XorTransportExtension.extract_options({"transport_key": "secret"}))
+        connector = XorTransportExtension.build_runtime(cfg).render_client_connector(config.TargetRuntime.PYTHON.value)
+
+        dummy_sock = testing.DummySocket()
+        namespace: dict[str, object] = {}
+        exec(compile(connector, "<xor-connector>", "exec"), namespace)
+
+        class _FakeSocketModule:
+            @staticmethod
+            def create_connection(_addr: tuple[str, int]) -> testing.DummySocket:
+                return dummy_sock
+
+        class _FailingXorChannel:
+            def __init__(self, _sock: object, _key: bytes) -> None:
+                raise ValueError("bad init")
+
+        namespace["socket"] = _FakeSocketModule
+        namespace["_XorChannel"] = _FailingXorChannel
+        connect_fn = cast(Callable[[], object], namespace["_connect"])
+
+        with pytest.raises(ValueError, match="bad init"):
+            connect_fn()
+
+        assert dummy_sock.closed is True

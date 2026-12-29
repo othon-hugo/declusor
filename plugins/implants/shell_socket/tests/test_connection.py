@@ -138,6 +138,18 @@ class TestShellSocketConnectionLifecycle:
         with pytest.raises(ValueError, match="buffer_size must be positive"):
             make_shell_connection(buffer_size=-1)
 
+    def test_init__non_integer_or_bool_buffer_size__raises_type_error(
+        self,
+        make_shell_connection: ShellConnectionFactory,
+    ) -> None:
+        """Reject boolean and non-integer buffer_size values fail-fast with TypeError."""
+
+        with pytest.raises(TypeError, match="buffer_size must be an integer"):
+            make_shell_connection(buffer_size=True)
+
+        with pytest.raises(TypeError, match="buffer_size must be an integer"):
+            make_shell_connection(buffer_size=128.5)  # type: ignore[arg-type]
+
     def test_write__null_byte_in_payload__raises_value_error(
         self,
         make_shell_connection: ShellConnectionFactory,
@@ -260,6 +272,38 @@ class TestShellSocketConnectionIO:
 
         assert len(connection._nonce_queue) == 0
         assert not connection._nonce_ready.is_set()
+
+    def test_write__when_transport_closes_on_timeout_or_error__closes_connection(
+        self,
+        make_shell_connection: ShellConnectionFactory,
+    ) -> None:
+        """When underlying transport fails closed on write timeout or error, connection transitions to CLOSED."""
+
+        class _ClosingWriteTransport(testing.DummyTransport):
+            def __init__(self, error: Exception) -> None:
+                super().__init__()
+                self._error = error
+
+            def write(self, data: bytes, /) -> None:
+                del data
+                self.close()
+                raise self._error
+
+        timeout_trans = _ClosingWriteTransport(config.ConnectionTimeoutError("write timed out"))
+        timeout_conn, _ = make_shell_connection(timeout_trans, connected=True)
+
+        with pytest.raises(config.ConnectionTimeoutError, match="write timed out"):
+            timeout_conn.write(b"cmd")
+
+        assert timeout_conn.is_closed is True
+
+        error_trans = _ClosingWriteTransport(config.ConnectionError("cipher write error"))
+        error_conn, _ = make_shell_connection(error_trans, connected=True)
+
+        with pytest.raises(config.ConnectionError, match="cipher write error"):
+            error_conn.write(b"cmd")
+
+        assert error_conn.is_closed is True
 
     def test_read__when_connection_is_created__raises_connection_error(
         self,

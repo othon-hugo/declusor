@@ -5,7 +5,7 @@
 # -----------------------------------------------------------------------------
 
 # Private Keys & Certificates
-find / \( -path '/proc/*' -o -path '/sys/*' -o -path '/dev/*' -o -path '/run/*' \) -prune -o -type f \( -name "id_rsa" -o -name "id_dsa" -o -name "id_ecdsa*" -o -name "id_ed25519*" -o -name "*.pem" -o -name "authorized_keys" \) -print 2>/dev/null | label "SSH Keys & Authorized Keys"
+run_safe_find / -type f \( -name "id_rsa" -o -name "id_dsa" -o -name "id_ecdsa*" -o -name "id_ed25519*" -o -name "*.pem" -o -name "authorized_keys" \) | label "SSH Keys & Authorized Keys"
 
 # SSH Configurations
 (

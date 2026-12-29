@@ -59,7 +59,10 @@ class ShellSocketConnection(contract.IConnection):
         if not callable(nonce_factory):
             raise TypeError("ShellSocketConnection: 'nonce_factory' must be callable.")
 
-        if isinstance(buffer_size, bool) or buffer_size <= 0:
+        if isinstance(buffer_size, bool) or not isinstance(buffer_size, int):
+            raise TypeError(f"buffer_size must be an integer, got {type(buffer_size).__name__}.")
+
+        if buffer_size <= 0:
             raise ValueError(f"buffer_size must be positive, got {buffer_size}.")
 
         self._transport = transport
@@ -194,8 +197,12 @@ class ShellSocketConnection(contract.IConnection):
             self.close()
             raise
         except config.ConnectionTimeoutError:
+            if self._transport.is_closed:
+                self.close()
             raise
         except config.ConnectionError as error:
+            if self._transport.is_closed:
+                self.close()
             raise config.ConnectionError(f"Failed to write to connection: {error}") from error
 
         with self._lock:

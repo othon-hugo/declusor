@@ -36,4 +36,11 @@ class _XorChannel:
             pass
 def _connect(sock=None):
     s = sock if sock is not None else socket.create_connection(({host}, {port}))
-    return _XorChannel(s, bytes.fromhex("{key_hex}"))
+    try:
+        return _XorChannel(s, bytes.fromhex("{key_hex}"))
+    except BaseException:
+        try:
+            s.close()
+        except OSError:
+            pass
+        raise

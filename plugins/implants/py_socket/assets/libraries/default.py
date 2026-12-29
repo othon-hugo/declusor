@@ -408,7 +408,8 @@ def _stream_process_output(proc: "subprocess.Popen[bytes]", output_buffer: Optio
 
     try:
         while proc.stdout is not None:
-            chunk = proc.stdout.read(STREAM_CHUNK_SIZE)
+            read_fn = getattr(proc.stdout, "read1", proc.stdout.read)
+            chunk = read_fn(STREAM_CHUNK_SIZE)
             if not chunk:
                 break
 
@@ -432,13 +433,16 @@ def execute_binary(filepath: str, *args: str, cleanup: bool = False) -> None:
     """Set executable permissions, run a binary subprocess, and stream output."""
 
     try:
-        with suppress(OSError):
-            os.chmod(filepath, PRIVATE_EXEC_MODE)
+        try:
+            with suppress(OSError):
+                os.chmod(filepath, PRIVATE_EXEC_MODE)
 
-        proc = subprocess.Popen([filepath, *args], stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+            proc = subprocess.Popen([filepath, *args], stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        except OSError as exc:
+            print("[py_socket error] {}: {}".format(type(exc).__name__, exc), file=sys.stderr)
+            return
+
         _stream_process_output(proc)
-    except OSError as exc:
-        print("[py_socket error] {}: {}".format(type(exc).__name__, exc), file=sys.stderr)
     finally:
         if cleanup:
             remove_file(filepath)
@@ -449,9 +453,11 @@ def execute_system_command(command: str, output_buffer: Optional[IO[bytes]] = No
 
     try:
         proc = subprocess.Popen(command, shell=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
-        _stream_process_output(proc, output_buffer=output_buffer)
     except OSError as exc:
         print("[py_socket error] {}: {}".format(type(exc).__name__, exc), file=sys.stderr)
+        return
+
+    _stream_process_output(proc, output_buffer=output_buffer)
 
 
 # --- Presentation & Output Formatting ---
@@ -537,7 +543,12 @@ def run_safe_find(
 ) -> List[str]:
     """Walk ``root`` while pruning volatile pseudo-filesystems, returning matching paths."""
 
-    clean_root = "/" if root == "/" else root.rstrip("/")
+    if not root:
+        return []
+
+    clean_root = os.path.normpath(root)
+    if clean_root.startswith("//"):
+        clean_root = "/" + clean_root.lstrip("/")
     if not os.path.exists(clean_root):
         return []
 

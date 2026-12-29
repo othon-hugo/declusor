@@ -429,3 +429,25 @@ class TestPySocketProcessor:
 
         assert chan.closed is True
         assert (b"\xaa" * 32) not in chan.written
+
+    def test_render_launcher__symlink_escaping_launchers_dir__raises_launcher_delivery_error(self, tmp_path: Path) -> None:
+        """Both STAGED and STAGELESS launcher rendering reject symlinks escaping launchers/."""
+
+        outside = tmp_path / "outside_secret.txt"
+        outside.write_text("secret", encoding="utf-8")
+
+        assets_root = tmp_path / "assets"
+        assets_root.mkdir()
+        launchers = assets_root / "launchers"
+        launchers.mkdir()
+        (launchers / "py_socket_client.py").symlink_to(outside)
+        (launchers / "py_socket_stager.py").symlink_to(outside)
+
+        fs = contract.ImplantFilesystem.from_root(assets_root)
+        processor = py_socket.PySocketProcessor(fs)
+
+        with pytest.raises(config.LauncherDeliveryError):
+            processor.render_launcher("127.0.0.1", 9000, kind=config.LauncherKind.STAGELESS)
+
+        with pytest.raises(config.LauncherDeliveryError):
+            processor.render_launcher("127.0.0.1", 9000, kind=config.LauncherKind.STAGED)

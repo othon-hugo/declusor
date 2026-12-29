@@ -240,8 +240,12 @@ class PySocketConnection(contract.IConnection):
             self.close()
             raise
         except config.ConnectionTimeoutError:
+            if self._transport.is_closed:
+                self.close()
             raise
         except config.ConnectionError as error:
+            if self._transport.is_closed:
+                self.close()
             raise config.ConnectionError(f"Failed to write to connection: {error}") from error
 
         if channel == config.ChannelType.STDIN:
