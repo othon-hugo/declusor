@@ -60,6 +60,19 @@ class TestParser:
         assert "-t {tcp,hmac}, --transport {tcp,hmac}" not in help_text
         assert "-v, --verbose" in help_text
 
+    def test_parser_help__multiline_epilog_and_compact_column__preserves_line_breaks(self) -> None:
+        """Verify multiline epilog retains line breaks and uses a compact help column width."""
+
+        epilog = "Examples:\n  declusor 0.0.0.0 4444\n  declusor -t hmac --help"
+        parser = parsing.Parser(prog="declusor", epilog=epilog)
+        formatter = parser.formatter_class(prog="declusor")
+
+        help_text = parser.format_help()
+
+        assert formatter._max_help_position == 36
+        assert formatter._max_help_position <= parsing.Parser.MAX_HELP_POSITION
+        assert epilog in help_text
+
 
 class TestBuildCommandParser:
     """Verify dynamic argument parser construction from type definitions."""

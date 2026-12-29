@@ -31,7 +31,7 @@ class TestDeclusorParserHostAndPort:
             core.DeclusorParser.Port(-1)
         with pytest.raises(ValueError, match="port must be between 0 and 65535"):
             core.DeclusorParser.Port(65536)
-        with pytest.raises(ValueError):
+        with pytest.raises(ValueError, match="port must be an integer between 0 and 65535"):
             core.DeclusorParser.Port("invalid_port")
         with pytest.raises(TypeError, match="got bool"):
             core.DeclusorParser.Port(True)
@@ -123,9 +123,14 @@ class TestDeclusorParserOperationalOptions:
             Path("/tmp/out.sh"),
         )
         assert "file:/tmp/out.sh" in core.DeclusorParser.LauncherOutput.arg_choices
+        assert "file:<path>" in tuple(core.DeclusorParser.LauncherOutput.arg_choices)
+        assert "file" not in core.DeclusorParser.LauncherOutput.arg_choices
+        assert "file:<path>" not in core.DeclusorParser.LauncherOutput.arg_choices
         assert "file:   " not in core.DeclusorParser.LauncherOutput.arg_choices
         assert "file:/tmp/bad\x00.sh" not in core.DeclusorParser.LauncherOutput.arg_choices
 
+        with pytest.raises(ValueError, match="replace '<path>'"):
+            core.DeclusorParser.parse_launcher_output("file:<path>")
         with pytest.raises(ValueError):
             core.DeclusorParser.parse_launcher_output("file:")
         with pytest.raises(ValueError, match="null bytes"):

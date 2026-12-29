@@ -1,9 +1,11 @@
 """Command-line argument parser, typed namespaces, and M x N session configuration builder."""
 
 import argparse
+import contextlib
 import dataclasses
+import difflib
 import warnings
-from collections.abc import Sequence
+from collections.abc import Callable, Iterable, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, Final
 
@@ -17,6 +19,9 @@ if TYPE_CHECKING:
 
 
 _FILE_OUTPUT_PREFIX: Final[str] = "file:"
+_FILE_PLACEHOLDER_SUFFIX: Final[str] = "<path>"
+_CLOSE_MATCH_CUTOFF: Final[float] = 0.6
+_UNRECOGNIZED_ARGS_PREFIX: Final[str] = "unrecognized arguments:"
 
 
 def _parse_launcher_output(value: str) -> tuple[config.LauncherOutputMode, Path | None]:
@@ -42,6 +47,9 @@ def _parse_launcher_output(value: str) -> tuple[config.LauncherOutputMode, Path 
 
         if not path:
             raise ValueError("output path cannot be empty in 'file:<path>' launcher output mode")
+
+        if path == _FILE_PLACEHOLDER_SUFFIX:
+            raise ValueError("replace '<path>' with a destination file path in 'file:<path>'")
 
         clean_path = util.validate_safe_path_string(path, label="output path")
 
@@ -119,7 +127,7 @@ class DeclusorParser(util.Parser):
         arg_name: Final = "port"
         """Positional argument destination attribute name."""
 
-        arg_help: Final = "port number to listen on for incoming connections"
+        arg_help: Final = "TCP port to listen on (0-65535; 0 selects an OS-assigned ephemeral port)"
         """Help description string."""
 
         def __new__(cls, value: int | str) -> "DeclusorParser.Port":
@@ -128,7 +136,12 @@ class DeclusorParser(util.Parser):
             if isinstance(value, (bool, float)):
                 raise TypeError(f"port must be an integer, got {type(value).__name__}.")
 
-            return super().__new__(cls, util.validate_port(int(value), label="port"))
+            try:
+                numeric = int(value)
+            except ValueError as error:
+                raise ValueError(f"port must be an integer between {config.MIN_PORT} and {config.MAX_PORT}, got {value!r}.") from error
+
+            return super().__new__(cls, util.validate_port(numeric, label="port"))
 
     class Implant(str):
         """Implant name parsed from the command line."""
@@ -204,7 +217,7 @@ class DeclusorParser(util.Parser):
         arg_name: Final = "timeout"
         """CLI argument destination attribute name."""
 
-        arg_help: Final = "network socket timeout in seconds"
+        arg_help: Final = "network socket timeout in seconds (must be > 0; default: none / blocking)"
         """Help description string."""
 
         arg_flags: Final = ("-T", "--timeout")
@@ -248,7 +261,7 @@ class DeclusorParser(util.Parser):
         arg_name: Final = "assets_dir"
         """CLI argument destination attribute name."""
 
-        arg_help: Final = "root directory containing client launchers, libraries, and modules"
+        arg_help: Final = "root directory containing client launchers, libraries, and modules (default: bundled implant assets)"
         """Help description string."""
 
         arg_flags: Final = ("--assets-dir",)
@@ -263,7 +276,7 @@ class DeclusorParser(util.Parser):
         arg_name: Final = "implant_dir"
         """CLI argument destination attribute name."""
 
-        arg_help: Final = "additional directory to discover custom drop-in implants"
+        arg_help: Final = "additional directory to discover custom drop-in implants (also scans ~/.declusor/implants)"
         """Help description string."""
 
         arg_flags: Final = ("--implant-dir",)
@@ -278,7 +291,7 @@ class DeclusorParser(util.Parser):
         arg_name: Final = "transport_dir"
         """CLI argument destination attribute name."""
 
-        arg_help: Final = "additional directory to discover custom drop-in transports"
+        arg_help: Final = "additional directory to discover custom drop-in transports (also scans ~/.declusor/transports)"
         """Help description string."""
 
         arg_flags: Final = ("--transport-dir",)
@@ -325,7 +338,7 @@ class DeclusorParser(util.Parser):
                     case str() if value.lower().startswith(_FILE_OUTPUT_PREFIX):
                         raw_path = value[len(_FILE_OUTPUT_PREFIX) :].strip()
 
-                        if not raw_path:
+                        if not raw_path or raw_path == _FILE_PLACEHOLDER_SUFFIX:
                             return False
 
                         try:
@@ -347,7 +360,14 @@ class DeclusorParser(util.Parser):
         arg_flags: Final = ("-O", "--launcher-output")
         """CLI flag options."""
 
-        arg_choices: Final = Choices(tuple(config.LauncherOutputMode))
+        arg_choices: Final = Choices(
+            (
+                config.LauncherOutputMode.TERMINAL.value,
+                config.LauncherOutputMode.SILENT.value,
+                config.LauncherOutputMode.CLIPBOARD.value,
+                f"{_FILE_OUTPUT_PREFIX}{_FILE_PLACEHOLDER_SUFFIX}",
+            )
+        )
         """Permitted launcher output mode choices."""
 
         arg_default: Final = config.DEFAULT_LAUNCHER_OUTPUT_MODE.value
@@ -421,7 +441,13 @@ class DeclusorParser(util.Parser):
         super().__init__(
             prog=name,
             description=description or None,
-            epilog=f"Examples: {name} 0.0.0.0 4444  |  {name} 0.0.0.0 4444 -i py_socket -t hmac --transport-key secret",
+            epilog=(
+                "Examples:\n"
+                f"  {name} 0.0.0.0 4444\n"
+                f"  {name} 0.0.0.0 4444 -i py_socket -t hmac --transport-key secret\n"
+                f"  {name} 127.0.0.1 9000 -K stageless -O file:./launcher.sh\n"
+                f"  {name} -i py_socket -t hmac --help"
+            ),
         )
 
         self._configure_common_arguments()
@@ -432,26 +458,26 @@ class DeclusorParser(util.Parser):
         self.add_argument(
             self.Host.arg_name,
             help=self.Host.arg_help,
-            type=self.Host,
+            type=_wrap_cli_type(self.Host),
         )
 
         self.add_argument(
             self.Port.arg_name,
             help=self.Port.arg_help,
-            type=self.Port,
+            type=_wrap_cli_type(self.Port),
         )
 
         self.add_argument(
             *self.Implant.arg_flags,
             help=self.Implant.arg_help,
-            type=self.Implant,
+            type=_wrap_cli_type(self.Implant),
             default=None,
         )
 
         self.add_argument(
             *self.Transport.arg_flags,
             help=self.Transport.arg_help,
-            type=self.Transport,
+            type=_wrap_cli_type(self.Transport),
             default=None,
         )
 
@@ -460,14 +486,14 @@ class DeclusorParser(util.Parser):
             help=self.ExecutionMode.arg_help,
             choices=self.ExecutionMode.arg_choices,
             default=self.ExecutionMode.arg_default,
-            type=self.ExecutionMode,
+            type=_wrap_cli_type(self.ExecutionMode),
         )
 
         self.add_argument(
             *self.Timeout.arg_flags,
             help=self.Timeout.arg_help,
             default=None,
-            type=self.Timeout,
+            type=_wrap_cli_type(self.Timeout),
         )
 
         self.add_argument(
@@ -475,7 +501,7 @@ class DeclusorParser(util.Parser):
             help=self.LauncherOutput.arg_help,
             choices=self.LauncherOutput.arg_choices,
             default=self.LauncherOutput.arg_default,
-            type=self.LauncherOutput,
+            type=_wrap_cli_type(self.LauncherOutput),
         )
 
         self.add_argument(
@@ -484,34 +510,34 @@ class DeclusorParser(util.Parser):
             help=self.LauncherKind.arg_help,
             choices=self.LauncherKind.arg_choices,
             default=self.LauncherKind.arg_default,
-            type=self.LauncherKind,
+            type=_wrap_cli_type(self.LauncherKind),
         )
 
         self.add_argument(
             *self.LauncherWrapper.arg_flags,
             help=self.LauncherWrapper.arg_help,
             default=None,
-            type=self.LauncherWrapper,
+            type=_wrap_cli_type(self.LauncherWrapper),
         )
 
         self.add_argument(
             *self.AssetsDir.arg_flags,
             help=self.AssetsDir.arg_help,
-            type=self.AssetsDir,
+            type=_wrap_cli_type(self.AssetsDir),
             default=None,
         )
 
         self.add_argument(
             *self.ImplantDir.arg_flags,
             help=self.ImplantDir.arg_help,
-            type=self.ImplantDir,
+            type=_wrap_cli_type(self.ImplantDir),
             default=None,
         )
 
         self.add_argument(
             *self.TransportDir.arg_flags,
             help=self.TransportDir.arg_help,
-            type=self.TransportDir,
+            type=_wrap_cli_type(self.TransportDir),
             default=None,
         )
 
@@ -603,7 +629,21 @@ class DeclusorParser(util.Parser):
         _annotate_discovered_choices(active_parser, implant_manager, transport_manager)
         self._attach_extension_parsers(active_parser, implant_cls, transport_cls)
 
-        args = active_parser.parse_args(argv_list, namespace=DeclusorNamespace())
+        try:
+            args = active_parser.parse_args(argv_list, namespace=DeclusorNamespace())
+        except config.ParserError as error:
+            hint = _find_unselected_extension_flag_hint(
+                str(error),
+                implant_manager=implant_manager,
+                transport_manager=transport_manager,
+                selected_implant=implant_cls.name if implant_cls is not None else None,
+                selected_transport=transport_cls.name if transport_cls is not None else None,
+            )
+
+            if hint:
+                raise config.ParserError(f"{error} ({hint})") from error
+
+            raise
 
         if implant_cls is None:
             raise config.ParserError("No client implant available.")
@@ -644,11 +684,17 @@ class DeclusorParser(util.Parser):
 
         try:
             if implant_cls is not None:
-                implant_group = active_parser.add_argument_group(f"implant options ({implant_cls.name})")
+                implant_group = active_parser.add_argument_group(
+                    f"implant options ({implant_cls.name})",
+                    description=implant_cls.description or None,
+                )
                 implant_cls.configure_parser(implant_group)
 
             if transport_cls is not None:
-                transport_group = active_parser.add_argument_group(f"transport options ({transport_cls.name})")
+                transport_group = active_parser.add_argument_group(
+                    f"transport options ({transport_cls.name})",
+                    description=transport_cls.description or None,
+                )
                 transport_cls.configure_parser(transport_group)
         except argparse.ArgumentError as error:
             raise config.ParserError(f"Conflicting extension CLI option: {error}") from error
@@ -709,8 +755,12 @@ class DeclusorParser(util.Parser):
         except not_found_error as error:
             if allow_missing:
                 return None
+
             choices = ", ".join(repr(name) for name in available_names)
-            raise config.ParserError(f"argument {flag_label}: invalid choice: {extension_name!r} (choose from {choices})") from error
+            matches = difflib.get_close_matches(extension_name, available_names, n=1, cutoff=_CLOSE_MATCH_CUTOFF)
+            suggestion = f"; did you mean {matches[0]!r}?" if matches else ""
+
+            raise config.ParserError(f"argument {flag_label}: invalid choice: {extension_name!r} (choose from {choices}{suggestion})") from error
 
     @staticmethod
     def _determine_default_extension(available_names: Sequence[str], /, *, preferred_default: str) -> str | None:
@@ -739,7 +789,13 @@ class DeclusorParser(util.Parser):
         """Extract options and build base implant configuration."""
 
         implant_options = self._residual_options(args)
-        implant_filesystem = contract.ImplantFilesystem.from_root(args.assets_dir) if args.assets_dir is not None else None
+        implant_filesystem: contract.ImplantFilesystem | None = None
+
+        if args.assets_dir is not None:
+            try:
+                implant_filesystem = contract.ImplantFilesystem.from_root(args.assets_dir)
+            except config.ImplantValidationError as error:
+                raise config.ParserError(f"argument --assets-dir: {error}") from error
 
         options: contract.ParsedArguments = implant_cls.extract_options(implant_options)
 
@@ -811,6 +867,123 @@ def _annotate_discovered_choices(
         elif action.dest == DeclusorParser.Transport.arg_name and available_transports:
             choices = util.format_choices(available_transports)
             action.help = f"wire transport protocol for the connection (available: {choices}; default: {config.DEFAULT_DECLUSOR_TRANSPORT.value!r})"
+
+
+def _wrap_cli_type[T](arg_type: type[T], /) -> Callable[[str], T]:
+    """Wrap a domain argument type so argparse surfaces its validation reason."""
+
+    def _convert(raw_value: str) -> T:
+        try:
+            return arg_type(raw_value)  # type: ignore[call-arg]
+        except (TypeError, ValueError) as error:
+            detail = str(error).strip()
+            suffix = f" ({detail})" if detail else ""
+            raise argparse.ArgumentTypeError(f"invalid {arg_type.__name__} value: {raw_value!r}{suffix}") from error
+
+    _convert.__name__ = arg_type.__name__
+
+    return _convert
+
+
+class _OptionFlagCollector(contract.IArgumentParser):
+    """Minimal IArgumentParser recorder capturing flag strings declared by extensions."""
+
+    def __init__(self) -> None:
+        """Initialize an empty flag list."""
+
+        self.flags: list[str] = []
+
+    def add_argument(
+        self,
+        *name_or_flags: str,
+        action: str | type[argparse.Action] = "store",
+        nargs: int | str | None = None,
+        const: object = None,
+        default: object = None,
+        type: Callable[[str], object] = str,
+        choices: Iterable[object] | None = None,
+        required: bool = False,
+        help: str | None = None,
+        metavar: str | tuple[str, ...] | None = None,
+        dest: str | None = None,
+    ) -> object:
+        """Record option flag tokens starting with '-'."""
+
+        del action, nargs, const, default, type, choices, required, help, metavar, dest
+
+        for flag in name_or_flags:
+            if flag.startswith("-"):
+                self.flags.append(flag)
+
+        return None
+
+
+def _collect_unselected_extension_flags(
+    manager: "ImplantManager | TransportManager",
+    *,
+    selected_name: str | None,
+) -> dict[str, list[str]]:
+    """Map option flags declared by unselected extensions to their owning extension names."""
+
+    owners_by_flag: dict[str, list[str]] = {}
+
+    for name in manager.names():
+        if name == selected_name:
+            continue
+
+        collector = _OptionFlagCollector()
+
+        with contextlib.suppress(Exception):
+            extension = manager.get(name)
+            extension.configure_parser(collector)
+
+        for flag in collector.flags:
+            owners = owners_by_flag.setdefault(flag, [])
+            if name not in owners:
+                owners.append(name)
+
+    return owners_by_flag
+
+
+def _find_unselected_extension_flag_hint(
+    error_message: str,
+    /,
+    *,
+    implant_manager: "ImplantManager",
+    transport_manager: "TransportManager",
+    selected_implant: str | None,
+    selected_transport: str | None,
+) -> str | None:
+    """Return an actionable selector hint when unrecognized flags belong to another extension."""
+
+    if not error_message.startswith(_UNRECOGNIZED_ARGS_PREFIX):
+        return None
+
+    remainder = error_message[len(_UNRECOGNIZED_ARGS_PREFIX) :].strip()
+    unknown_flags: list[str] = []
+
+    for token in remainder.split():
+        if token.startswith("-"):
+            flag = token.split("=", 1)[0]
+            if flag not in unknown_flags:
+                unknown_flags.append(flag)
+
+    if not unknown_flags:
+        return None
+
+    transport_flags = _collect_unselected_extension_flags(transport_manager, selected_name=selected_transport)
+    implant_flags = _collect_unselected_extension_flags(implant_manager, selected_name=selected_implant)
+    hints: list[str] = []
+
+    for flag in unknown_flags:
+        if owners := transport_flags.get(flag):
+            owners_display = ", ".join(repr(name) for name in owners)
+            hints.append(f"option {flag!r} belongs to transport {owners_display}; pass '-t {owners[0]}'")
+        elif owners := implant_flags.get(flag):
+            owners_display = ", ".join(repr(name) for name in owners)
+            hints.append(f"option {flag!r} belongs to implant {owners_display}; pass '-i {owners[0]}'")
+
+    return "; ".join(hints) if hints else None
 
 
 def _has_help_flag(argv: Sequence[str]) -> bool:

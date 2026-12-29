@@ -302,3 +302,98 @@ class TestDeclusorParserTwoPassParsing:
             parser.parse(i_mgr, t_mgr, ["127.0.0.1", "9000", "-W", f"--implant-dir={spoof_dir}"])
 
         assert "dropin_imp" not in i_mgr.names()
+
+    def test_parse__invalid_arg_values__surfaces_domain_validation_details(self) -> None:
+        """Invalid CLI argument values surface their underlying domain validation reasons."""
+
+        i_mgr, t_mgr = _make_managers()
+        parser = core.DeclusorParser(name="test_app")
+
+        with pytest.raises(config.ParserError) as port_exc:
+            parser.parse(i_mgr, t_mgr, ["127.0.0.1", "99999"])
+        assert "invalid Port value: '99999'" in str(port_exc.value)
+        assert "between 0 and 65535" in str(port_exc.value)
+
+        with pytest.raises(config.ParserError) as output_exc:
+            parser.parse(i_mgr, t_mgr, ["127.0.0.1", "9000", "-O", "file"])
+        assert "expected 'terminal', 'silent', 'clipboard', or 'file:<path>'" in str(output_exc.value)
+
+    def test_parse__unknown_implant_or_transport_typo__suggests_close_match(self) -> None:
+        """Close typos in -i/--implant or -t/--transport include a 'did you mean' suggestion."""
+
+        i_mgr, t_mgr = _make_managers()
+        parser = core.DeclusorParser(name="test_app")
+
+        with pytest.raises(config.ParserError, match="did you mean 'dummy'\\?"):
+            parser.parse(i_mgr, t_mgr, ["127.0.0.1", "9000", "-i", "dumm"])
+
+        with pytest.raises(config.ParserError, match="did you mean 'keyed_tx'\\?"):
+            parser.parse(i_mgr, t_mgr, ["127.0.0.1", "9000", "-t", "keyed_t"])
+
+    def test_parse__unrecognized_flag_owned_by_other_extension__hints_required_selector(self) -> None:
+        """Unrecognized flags owned by an unselected transport or implant suggest the required selector."""
+
+        class _ImplantWithFlag(testing.DummyImplant):
+            name = "flagged_imp"
+
+            @classmethod
+            def configure_parser(cls, parser: contract.IArgumentParser, /) -> None:
+                parser.add_argument("--implant-secret", dest="implant_secret", default=None, type=str)
+
+        i_mgr, t_mgr = _make_managers()
+        i_mgr.register(_ImplantWithFlag)
+        parser = core.DeclusorParser(name="test_app")
+
+        with pytest.raises(config.ParserError) as tx_exc:
+            parser.parse(i_mgr, t_mgr, ["127.0.0.1", "9000", "--custom-key", "secret"])
+        assert "unrecognized arguments: --custom-key secret" in str(tx_exc.value)
+        assert "--custom-key" in str(tx_exc.value)
+        assert "-t keyed_tx" in str(tx_exc.value)
+
+        with pytest.raises(config.ParserError) as tx_eq_exc:
+            parser.parse(i_mgr, t_mgr, ["127.0.0.1", "9000", "--custom-key=secret"])
+        assert "--custom-key" in str(tx_eq_exc.value)
+        assert "-t keyed_tx" in str(tx_eq_exc.value)
+
+        with pytest.raises(config.ParserError) as imp_exc:
+            parser.parse(i_mgr, t_mgr, ["127.0.0.1", "9000", "--implant-secret", "token"])
+        assert "--implant-secret" in str(imp_exc.value)
+        assert "-i flagged_imp" in str(imp_exc.value)
+
+    def test_parse__nonexistent_assets_dir__raises_parser_error(self, tmp_path: Path) -> None:
+        """Passing a missing --assets-dir surfaces a clean ParserError attributed to the flag."""
+
+        i_mgr, t_mgr = _make_managers()
+        parser = core.DeclusorParser(name="test_app")
+
+        with pytest.raises(config.ParserError, match="argument --assets-dir:"):
+            parser.parse(i_mgr, t_mgr, ["127.0.0.1", "9000", "--assets-dir", str(tmp_path / "missing")])
+
+    def test_parse__contextual_help__includes_extension_group_descriptions(
+        self,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        """Help output includes non-empty extension descriptions and multiline Examples."""
+
+        class _DescribedImplant(testing.DummyImplant):
+            name = "described_imp"
+            description = "Synthetic implant for testing help descriptions."
+
+        class _DescribedTransport(_KeyedDummyTransport):
+            name = "described_tx"
+            description = "Synthetic transport for testing help descriptions."
+
+        i_mgr = core.ImplantManager()
+        i_mgr.register(_DescribedImplant)
+        t_mgr = core.TransportManager()
+        t_mgr.register(_DescribedTransport)
+        parser = core.DeclusorParser(name="declusor")
+
+        with pytest.raises(SystemExit) as exc_info:
+            parser.parse(i_mgr, t_mgr, ["--help"])
+
+        assert exc_info.value.code == 0
+        output = capsys.readouterr().out
+        assert "Synthetic implant for testing help descriptions." in output
+        assert "Synthetic transport for testing help descriptions." in output
+        assert "Examples:\n  declusor 0.0.0.0 4444\n" in output

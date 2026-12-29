@@ -115,7 +115,7 @@ class HmacTransportExtension(contract.ITransportExtension[HmacTransportConfig]):
         parser.add_argument(
             "--transport-key",
             dest="transport_key",
-            help="pre-shared key for HMAC-SHA256 transport authentication",
+            help="pre-shared key for HMAC-SHA256 transport authentication (default: built-in fallback key)",
             default=None,
             type=str,
         )

@@ -43,11 +43,24 @@ class TestCliSubprocessE2E:
         self,
         run_cli_subprocess: CliSubprocessRunner,
     ) -> None:
-        """Supplying an out-of-range port exits with USAGE_ERROR (2)."""
+        """Supplying an out-of-range port exits with USAGE_ERROR (2) and explains the valid range."""
 
         result = run_cli_subprocess(["127.0.0.1", "99999"])
 
         assert result.returncode == int(config.ExitCode.USAGE_ERROR)
+        assert "between 0 and 65535" in result.stderr
+
+    def test_cli_unselected_transport_flag__subprocess__hints_required_transport_selector(
+        self,
+        run_cli_subprocess: CliSubprocessRunner,
+    ) -> None:
+        """Passing --transport-key with default tcp transport exits USAGE_ERROR and hints -t hmac."""
+
+        result = run_cli_subprocess(["127.0.0.1", "9000", "--transport-key", "secret"])
+
+        assert result.returncode == int(config.ExitCode.USAGE_ERROR)
+        assert "-t" in result.stderr
+        assert "hmac" in result.stderr
 
     def test_cli_invalid_transport__subprocess__exits_with_usage_error(
         self,

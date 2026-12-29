@@ -104,7 +104,7 @@ class XorTransportExtension(contract.ITransportExtension[XorTransportConfig]):
         parser.add_argument(
             "--transport-key",
             dest="transport_key",
-            help="pre-shared key for XOR transport obfuscation",
+            help="pre-shared key for XOR transport obfuscation (default: built-in fallback key)",
             default=None,
             type=str,
         )

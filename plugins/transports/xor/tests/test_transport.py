@@ -81,3 +81,15 @@ class TestXorTransportExtension:
             connect_fn()
 
         assert dummy_sock.closed is True
+
+    def test_configure_parser__transport_key_help__documents_fallback_default(self) -> None:
+        """Help text for --transport-key documents the built-in fallback key default."""
+
+        import argparse
+
+        parser = argparse.ArgumentParser(prog="declusor")
+        XorTransportExtension.configure_parser(parser)
+        help_text = parser.format_help()
+
+        assert "default:" in help_text
+        assert "built-in fallback key" in help_text

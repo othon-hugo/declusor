@@ -2,7 +2,7 @@
 
 import shlex
 import types
-from argparse import Action, ArgumentParser, HelpFormatter
+from argparse import Action, ArgumentParser, HelpFormatter, RawDescriptionHelpFormatter
 from collections.abc import Mapping
 from typing import Final, NoReturn, Protocol, Union, get_args, get_origin, get_type_hints
 
@@ -21,6 +21,7 @@ __all__ = [
 
 _UNION_TYPES: Final = (Union, types.UnionType)
 _POSITIONAL_ONLY_PREFIX_CHAR: Final[str] = "\uffff"
+_COMPACT_HELP_POSITION: Final[int] = 36
 
 type SupportedType = type[str] | type[int]
 """Primitive types accepted as command-line arguments."""
@@ -93,9 +94,9 @@ class Parser(ArgumentParser):
 
     @classmethod
     def _default_formatter_factory(cls, *, prog: str) -> HelpFormatter:
-        """Construct a compact HelpFormatter configured with ``max_help_position``."""
+        """Construct a compact HelpFormatter preserving description/epilog line breaks."""
 
-        return _CompactHelpFormatter(prog, max_help_position=cls.MAX_HELP_POSITION)
+        return _CompactHelpFormatter(prog, max_help_position=min(cls.MAX_HELP_POSITION, _COMPACT_HELP_POSITION))
 
 
 def split_command_line(line: str, /) -> tuple[str, str]:
@@ -277,8 +278,8 @@ class _HelpFormatterFactory(Protocol):
     def __call__(self, *, prog: str) -> HelpFormatter: ...
 
 
-class _CompactHelpFormatter(HelpFormatter):
-    """HelpFormatter that prints option metavar/choices once after all aliases."""
+class _CompactHelpFormatter(RawDescriptionHelpFormatter):
+    """HelpFormatter that preserves epilog line breaks and prints metavar once after aliases."""
 
     def _format_action_invocation(self, action: Action) -> str:
         """Format option aliases without duplicating metavar for short and long flags."""
