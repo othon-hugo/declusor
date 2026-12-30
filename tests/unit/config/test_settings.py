@@ -3,6 +3,7 @@
 from pathlib import Path
 
 from declusor import config
+from declusor.config import settings
 
 
 class TestProjectMetadataSettings:
@@ -41,19 +42,64 @@ class TestPathSettings:
         assert (Path.home() / ".declusor" / "implants").resolve() == config.USER_IMPLANTS_DIR
         assert (Path.home() / ".declusor" / "transports").resolve() == config.USER_TRANSPORTS_DIR
 
+    def test_resolve_repo_root__repo_markers_present_and_site_packages_layout(self, tmp_path: Path) -> None:
+        """Return repo root when checkout markers exist and None for wheel site-packages layouts."""
+
+        repo = tmp_path / "repo"
+        module_file = repo / "src" / "declusor" / "config" / "settings.py"
+        module_file.parent.mkdir(parents=True)
+        module_file.write_text("", encoding="utf-8")
+        (repo / "pyproject.toml").write_text("", encoding="utf-8")
+        (repo / "src" / "declusor" / "__init__.py").write_text("", encoding="utf-8")
+        (repo / "plugins").mkdir()
+
+        assert settings._resolve_repo_root(module_file) == repo.resolve()
+
+        wheel_file = tmp_path / "venv" / "lib" / "python3.12" / "site-packages" / "declusor" / "config" / "settings.py"
+        wheel_file.parent.mkdir(parents=True)
+        wheel_file.write_text("", encoding="utf-8")
+
+        assert settings._resolve_repo_root(wheel_file) is None
+
+    def test_resolve_optional_user_dir__handles_unresolvable_home(self, tmp_path: Path) -> None:
+        """Return ~/.declusor when home resolves and None when home lookup raises RuntimeError or OSError."""
+
+        assert settings._resolve_optional_user_dir(lambda: tmp_path) == (tmp_path / ".declusor").resolve()
+
+        def _missing_home() -> Path:
+            raise RuntimeError("Could not determine home directory")
+
+        def _os_error_home() -> Path:
+            raise OSError("permission denied")
+
+        assert settings._resolve_optional_user_dir(_missing_home) is None
+        assert settings._resolve_optional_user_dir(_os_error_home) is None
+
 
 class TestProtocolSettings:
     """Tests for protocol, handshake, and cryptography constants."""
 
-    def test_settings__default_client_ack_seed__matches_expected_bytes(self) -> None:
-        """Verify DEFAULT_CLIENT_ACK_SEED matches the standard byte sequence."""
+    def test_settings__removed_hardcoded_secret_and_plugin_constants__are_absent(self) -> None:
+        """Ensure hardcoded keys, ACK seed, and concrete plugin enums are removed from config."""
 
-        assert config.DEFAULT_CLIENT_ACK_SEED == b"declusor"
+        for removed in (
+            "DEFAULT_XOR_KEY",
+            "DEFAULT_HMAC_KEY",
+            "DEFAULT_CLIENT_ACK_SEED",
+            "DEFAULT_DECLUSOR_IMPLANT",
+            "DEFAULT_DECLUSOR_TRANSPORT",
+            "DeclusorImplants",
+            "DeclusorTransports",
+        ):
+            assert not hasattr(config, removed), f"config.{removed} should have been removed."
 
-    def test_settings__default_xor_key__is_non_empty_bytes(self) -> None:
-        """Verify DEFAULT_XOR_KEY is a non-empty byte sequence."""
+    def test_settings__contract_api_and_frame_limits__match_expected_values(self) -> None:
+        """Verify contract ABI version, TLV/transport frame sizes, and wildcard bind hosts."""
 
-        assert config.DEFAULT_XOR_KEY == b"declusor"
+        assert config.CONTRACT_API_VERSION == 1
+        assert config.MAX_TLV_FRAME_SIZE == 96 * 1024 * 1024
+        assert config.DEFAULT_TRANSPORT_FRAME_SIZE == 64 * 1024
+        assert config.WILDCARD_BIND_HOSTS == frozenset({"0.0.0.0", "::", "0:0:0:0:0:0:0:0"})
 
     def test_settings__network_buffers__declare_expected_sizes(self) -> None:
         """Verify default buffer and backlog sizes."""
@@ -76,11 +122,11 @@ class TestDefaultModeSettings:
         assert config.IMPLANT_ENTRY_POINT_GROUP == "declusor.implants"
         assert config.TRANSPORT_ENTRY_POINT_GROUP == "declusor.transports"
 
-    def test_settings__default_declusor_implant_and_transport__match_expected_defaults(self) -> None:
-        """Verify DEFAULT_DECLUSOR_IMPLANT defaults to SHELL_SOCKET and TRANSPORT to TCP."""
+    def test_settings__preferred_default_implant_and_transport__match_expected_defaults(self) -> None:
+        """Verify preferred defaults identify shell_socket and tcp as plain strings."""
 
-        assert config.DEFAULT_DECLUSOR_IMPLANT == config.DeclusorImplants.SHELL_SOCKET
-        assert config.DEFAULT_DECLUSOR_TRANSPORT == config.DeclusorTransports.TCP
+        assert config.PREFERRED_DEFAULT_IMPLANT == "shell_socket"
+        assert config.PREFERRED_DEFAULT_TRANSPORT == "tcp"
 
     def test_settings__default_execution_mode__is_cli(self) -> None:
         """Verify DEFAULT_EXECUTION_MODE defaults to CLI."""
@@ -92,10 +138,10 @@ class TestDefaultModeSettings:
 
         assert config.DEFAULT_LAUNCHER_OUTPUT_MODE == config.LauncherOutputMode.TERMINAL
 
-    def test_settings__default_launcher_kind__is_staged(self) -> None:
-        """Verify DEFAULT_LAUNCHER_KIND defaults to STAGED."""
+    def test_settings__default_launcher_kind__is_stageless(self) -> None:
+        """Verify DEFAULT_LAUNCHER_KIND defaults to STAGELESS."""
 
-        assert config.DEFAULT_LAUNCHER_KIND == config.LauncherKind.STAGED
+        assert config.DEFAULT_LAUNCHER_KIND == config.LauncherKind.STAGELESS
 
 
 class TestCompletionSettings:

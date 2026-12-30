@@ -24,6 +24,9 @@ from .controller import (
 from .entry_point import (
     IEntryPoint,
 )
+from .extension import (
+    IExtension,
+)
 from .implant import (
     IImplantExtension,
     IImplantProcessor,
@@ -83,6 +86,7 @@ __all__ = [
     "IConnection",
     "IControllerRequest",
     "IEntryPoint",
+    "IExtension",
     "IImplantExtension",
     "IImplantProcessor",
     "IImplantRuntime",

@@ -137,7 +137,8 @@ def _run_cli(
             input_source = deps.input_source
         else:
             terminal_input = stack.enter_context(presentation.TerminalInputSource())
-            terminal_input.enable_history(config.USER_IMPLANTS_DIR.parent / "history")
+            if config.USER_IMPLANTS_DIR is not None:
+                terminal_input.enable_history(config.USER_IMPLANTS_DIR.parent / "history")
             input_source = terminal_input
 
         terminal_app = app.create_terminal_application(

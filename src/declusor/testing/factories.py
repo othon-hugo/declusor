@@ -101,7 +101,7 @@ def make_dummy_implant(
 def make_dummy_transport(
     name: str,
     *,
-    supported_target_runtimes: frozenset[str] | None = None,
+    supported_runtimes: frozenset[str] | None = None,
     binary_safe: bool = True,
     supports_socket_upgrade: bool = True,
 ) -> type[doubles.DummyTransportExtension]:
@@ -113,8 +113,8 @@ def make_dummy_transport(
         "supports_socket_upgrade": supports_socket_upgrade,
     }
 
-    if supported_target_runtimes is not None:
-        namespace["supported_target_runtimes"] = supported_target_runtimes
+    if supported_runtimes is not None:
+        namespace["supported_runtimes"] = supported_runtimes
 
     return type(f"DummyTransport_{name}", (doubles.DummyTransportExtension,), namespace)
 
@@ -128,6 +128,7 @@ def create_dummy_implant_config(
     mode: config.ExecutionMode = config.DEFAULT_EXECUTION_MODE,
     *,
     timeout: float | None = None,
+    connect_host: str | None = None,
     launcher_kind: config.LauncherKind = config.DEFAULT_LAUNCHER_KIND,
     launcher_output_mode: config.LauncherOutputMode = config.DEFAULT_LAUNCHER_OUTPUT_MODE,
     launcher_output_path: Path | None = None,
@@ -144,6 +145,7 @@ def create_dummy_implant_config(
         filesystem=filesystem or create_dummy_filesystem(),
         mode=mode,
         timeout=timeout,
+        connect_host=connect_host,
         launcher_kind=launcher_kind,
         launcher_output_mode=launcher_output_mode,
         launcher_output_path=launcher_output_path,
@@ -158,6 +160,7 @@ def create_dummy_transport_config(
     options: doubles.DummyTransportConfig | None = None,
     *,
     timeout: float | None = None,
+    connect_host: str | None = None,
 ) -> contract.TransportConfig[doubles.DummyTransportConfig]:
     """Create a TransportConfig instance for testing."""
 
@@ -168,6 +171,7 @@ def create_dummy_transport_config(
         options=options if options is not None else doubles.DummyTransportConfig(),
         options_type=doubles.DummyTransportConfig,
         timeout=timeout,
+        connect_host=connect_host,
     )
 
 
@@ -182,6 +186,7 @@ def create_dummy_session_config(
     filesystem: contract.ImplantFilesystem | None = None,
     mode: config.ExecutionMode = config.DEFAULT_EXECUTION_MODE,
     timeout: float | None = None,
+    connect_host: str | None = None,
     launcher_kind: config.LauncherKind = config.DEFAULT_LAUNCHER_KIND,
     launcher_output_mode: config.LauncherOutputMode = config.DEFAULT_LAUNCHER_OUTPUT_MODE,
     launcher_output_path: Path | None = None,
@@ -199,6 +204,7 @@ def create_dummy_session_config(
             filesystem=filesystem,
             mode=mode,
             timeout=timeout,
+            connect_host=connect_host,
             launcher_kind=launcher_kind,
             launcher_output_mode=launcher_output_mode,
             launcher_output_path=launcher_output_path,
@@ -213,6 +219,7 @@ def create_dummy_session_config(
             host=host,
             port=port,
             timeout=timeout,
+            connect_host=connect_host,
         )
     )
 

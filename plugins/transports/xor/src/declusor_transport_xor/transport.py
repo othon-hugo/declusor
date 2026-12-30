@@ -1,14 +1,15 @@
 """XOR transport extension, runtime, and target-side client connector."""
 
 import json
+import secrets
 from collections.abc import Mapping
 from pathlib import Path
 
-from declusor import config, contract, core, transport, util
+from declusor import config, contract, sdk, transport, util
 
 from .layer import XorTransport
 
-_TEMPLATES = core.ConnectorTemplateStore(
+_TEMPLATES = sdk.ConnectorTemplateStore(
     "declusor_transport_xor",
     Path(__file__).resolve().parent / "templates",
     transport_name="xor",
@@ -38,7 +39,7 @@ class XorTransportRuntime(contract.ITransportRuntime):
 
         self._config = transport_config
         raw_key = transport_config.options.get("transport_key")
-        self._key = util.validate_non_empty_key(raw_key, label="XOR transport key") if raw_key is not None else config.DEFAULT_XOR_KEY
+        self._key = util.validate_non_empty_key(raw_key, label="XOR transport key") if raw_key is not None else secrets.token_bytes(32)
 
     @property
     def key(self) -> bytes:
@@ -62,11 +63,20 @@ class XorTransportRuntime(contract.ITransportRuntime):
 
         return XorTransport(base_transport, self._key)
 
-    def render_client_connector(self, target_runtime: contract.TargetRuntimeId, /) -> str:
+    def render_client_connector(
+        self,
+        target_runtime: contract.TargetRuntimeId,
+        /,
+        *,
+        host: str | None = None,
+        port: int | None = None,
+    ) -> str:
         """Render the target-side XOR client connector for ``target_runtime``."""
 
-        validated_host = util.validate_host(self._config.host, label="XOR transport host")
-        validated_port = util.validate_port(self._config.port, label="XOR transport port")
+        effective_host = host if host is not None else self._config.effective_connect_host
+        effective_port = port if port is not None else self._config.port
+        validated_host = util.validate_host(effective_host, label="XOR transport host")
+        validated_port = util.validate_port(effective_port, label="XOR transport port")
 
         return _TEMPLATES.render(
             target_runtime,
@@ -94,7 +104,7 @@ class XorTransportExtension(contract.ITransportExtension[XorTransportConfig]):
     options_type = XorTransportConfig
     """Parsed options schema type."""
 
-    supported_target_runtimes: frozenset[str] = _TEMPLATES.supported_runtimes
+    supported_runtimes: frozenset[str] = _TEMPLATES.supported_runtimes
     """Target runtimes derived directly from embedded connector templates."""
 
     @classmethod
@@ -104,7 +114,7 @@ class XorTransportExtension(contract.ITransportExtension[XorTransportConfig]):
         parser.add_argument(
             "--transport-key",
             dest="transport_key",
-            help="pre-shared key for XOR transport obfuscation (default: built-in fallback key)",
+            help="pre-shared key for XOR transport obfuscation (default: random 32-byte session key)",
             default=None,
             type=str,
         )

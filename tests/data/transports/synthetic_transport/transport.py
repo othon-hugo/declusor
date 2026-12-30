@@ -19,7 +19,7 @@ class SyntheticTransport(contract.ITransportExtension[SyntheticTransportOptions]
     description = "Synthetic drop-in transport for core integration and E2E tests"
     version = "0.1.0"
     options_type = SyntheticTransportOptions
-    supported_target_runtimes = frozenset({config.TargetRuntime.PYTHON.value, config.TargetRuntime.POSIX_SH.value})
+    supported_runtimes = frozenset({config.TargetRuntime.PYTHON.value, config.TargetRuntime.BASH.value})
 
     @classmethod
     def configure_parser(cls, parser: contract.IArgumentParser, /) -> None:

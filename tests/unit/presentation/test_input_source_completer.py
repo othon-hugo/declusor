@@ -12,11 +12,12 @@ def _get_configured_completer(
     source: presentation.TerminalInputSource,
     routes: list[str],
     assets_dir: Path | None = None,
-    route_completions: Mapping[str, config.RouteCompletionMode] | None = None,
+    route_completions: Mapping[str, tuple[config.RouteCompletionMode, ...]] | None = None,
+    modules_dir: Path | None = None,
 ) -> Callable[[str, int], str | None]:
     """Helper to configure completer and retrieve the bound readline completer function."""
 
-    source.setup_completer(routes, assets_dir, route_completions)
+    source.setup_completer(routes, assets_dir, route_completions, modules_dir)
     completer = source.readline_adapter.get_completer()
     assert completer is not None
     return completer
@@ -320,8 +321,8 @@ class TestTerminalInputSourceAssetCompletion:
             ["load", "upload"],
             assets_dir=assets_dir,
             route_completions={
-                "load": config.RouteCompletionMode.MODULE_PATH,
-                "upload": config.RouteCompletionMode.HOST_PATH,
+                "load": (config.RouteCompletionMode.MODULE_PATH,),
+                "upload": (config.RouteCompletionMode.HOST_PATH,),
             },
         )
 
@@ -329,15 +330,15 @@ class TestTerminalInputSourceAssetCompletion:
         assert completer("", 1) is None
 
         readline_double.line_buffer = "load discovery/"
-        assert completer("discovery/", 0) == "discovery/dev_tools.py"
-        assert completer("discovery/", 1) == "discovery/system_info.py"
+        assert completer("discovery/", 0) == "discovery/dev_tools"
+        assert completer("discovery/", 1) == "discovery/system_info"
         assert completer("discovery/", 2) is None
 
-    def test_terminal_input_source_complete_load__with_assets_without_modules__completes_from_assets_root(
+    def test_terminal_input_source_complete_load__with_assets_without_modules__returns_empty(
         self,
         tmp_path: Path,
     ) -> None:
-        """load command falls back to assets directory root when modules subdirectory is absent."""
+        """load command returns empty rather than leaking launchers/libraries when modules dir is absent."""
 
         assets_dir = tmp_path / "assets"
         assets_dir.mkdir()
@@ -349,11 +350,62 @@ class TestTerminalInputSourceAssetCompletion:
             source,
             ["load"],
             assets_dir=assets_dir,
-            route_completions={"load": config.RouteCompletionMode.MODULE_PATH},
+            route_completions={"load": (config.RouteCompletionMode.MODULE_PATH,)},
         )
 
-        assert completer("", 0) == "payload.py"
+        assert completer("", 0) is None
+
+    def test_terminal_input_source_complete_load__with_explicit_modules_dir__prefers_modules_dir(
+        self,
+        tmp_path: Path,
+    ) -> None:
+        """load command completes extensionless names from explicit modules_dir over assets/modules."""
+
+        assets_dir = tmp_path / "assets"
+        (assets_dir / "launchers").mkdir(parents=True)
+        (assets_dir / "launchers" / "secret_launcher.py").write_bytes(b"")
+        custom_modules = tmp_path / "custom_modules"
+        custom_modules.mkdir()
+        (custom_modules / "enum_host.py").write_bytes(b"")
+
+        readline_double = testing.DummyReadlineAdapter(line_buffer="load ")
+        source = presentation.TerminalInputSource(readline_adapter=readline_double)
+        completer = _get_configured_completer(
+            source,
+            ["load"],
+            assets_dir=assets_dir,
+            route_completions={"load": (config.RouteCompletionMode.MODULE_PATH,)},
+            modules_dir=custom_modules,
+        )
+
+        assert completer("", 0) == "enum_host"
         assert completer("", 1) is None
+
+    def test_terminal_input_source_complete_custom_multi_arg_route__completes_each_position(
+        self,
+        tmp_path: Path,
+    ) -> None:
+        """Custom routes declare positional completion_modes without hardcoding route names."""
+
+        (tmp_path / "local.bin").write_bytes(b"")
+        modules_dir = tmp_path / "mods"
+        modules_dir.mkdir()
+        (modules_dir / "helper.py").write_bytes(b"")
+
+        readline_double = testing.DummyReadlineAdapter(line_buffer="deploy ")
+        source = presentation.TerminalInputSource(readline_adapter=readline_double, working_dir=tmp_path)
+        completer = _get_configured_completer(
+            source,
+            ["deploy"],
+            route_completions={"deploy": (config.RouteCompletionMode.MODULE_PATH, config.RouteCompletionMode.HOST_PATH)},
+            modules_dir=modules_dir,
+        )
+
+        assert completer("", 0) == "helper"
+        readline_double.line_buffer = "deploy helper "
+        assert completer("", 0) == "local.bin"
+        readline_double.line_buffer = "deploy helper local.bin "
+        assert completer("", 0) is None
 
     def test_terminal_input_source_complete_load__with_escaping_prefix__returns_none(
         self,
@@ -375,7 +427,7 @@ class TestTerminalInputSourceAssetCompletion:
             source,
             ["load"],
             assets_dir=assets_dir,
-            route_completions={"load": config.RouteCompletionMode.MODULE_PATH},
+            route_completions={"load": (config.RouteCompletionMode.MODULE_PATH,)},
         )
 
         assert completer("../host/loc", 0) is None
@@ -401,8 +453,8 @@ class TestTerminalInputSourceAssetCompletion:
             ["upload", "load"],
             assets_dir=assets_dir,
             route_completions={
-                "upload": config.RouteCompletionMode.HOST_PATH,
-                "load": config.RouteCompletionMode.MODULE_PATH,
+                "upload": (config.RouteCompletionMode.HOST_PATH,),
+                "load": (config.RouteCompletionMode.MODULE_PATH,),
             },
         )
 
@@ -429,7 +481,7 @@ class TestTerminalInputSourceAssetCompletion:
             source,
             ["execute"],
             assets_dir=assets_dir,
-            route_completions={"execute": config.RouteCompletionMode.HOST_PATH},
+            route_completions={"execute": (config.RouteCompletionMode.HOST_PATH,)},
         )
 
         assert completer("", 0) == "run_me.sh"
@@ -545,10 +597,10 @@ class TestTerminalInputSourceBlocklistFiltering:
             source,
             ["load"],
             assets_dir=assets_dir,
-            route_completions={"load": config.RouteCompletionMode.MODULE_PATH},
+            route_completions={"load": (config.RouteCompletionMode.MODULE_PATH,)},
         )
 
-        assert completer("", 0) == "discovery.py"
+        assert completer("", 0) == "discovery"
         assert completer("", 1) is None
 
     def test_terminal_input_source_complete__caches_matches_and_rejects_negative_state(
@@ -603,7 +655,7 @@ class TestTerminalInputSourceBlocklistFiltering:
         completer = _get_configured_completer(
             source,
             ["download"],
-            route_completions={"download": config.RouteCompletionMode.NONE},
+            route_completions={"download": (config.RouteCompletionMode.NONE, config.RouteCompletionMode.HOST_PATH)},
         )
 
         assert completer("/etc/", 0) is None
@@ -624,7 +676,7 @@ class TestTerminalInputSourceBlocklistFiltering:
         completer = _get_configured_completer(
             source,
             ["upload"],
-            route_completions={"upload": config.RouteCompletionMode.HOST_PATH},
+            route_completions={"upload": (config.RouteCompletionMode.HOST_PATH,)},
         )
 
         assert completer("", 0) == "script.sh"
@@ -653,8 +705,8 @@ class TestTerminalInputSourceBlocklistFiltering:
             ["upload", "load"],
             assets_dir=assets_dir,
             route_completions={
-                "upload": config.RouteCompletionMode.HOST_PATH,
-                "load": config.RouteCompletionMode.MODULE_PATH,
+                "upload": (config.RouteCompletionMode.HOST_PATH,),
+                "load": (config.RouteCompletionMode.MODULE_PATH,),
             },
         )
 
@@ -687,9 +739,9 @@ class TestTerminalInputSourceBlocklistFiltering:
             ["load", "execute", "upload"],
             assets_dir=assets_dir,
             route_completions={
-                "load": config.RouteCompletionMode.MODULE_PATH,
-                "execute": config.RouteCompletionMode.HOST_PATH,
-                "upload": config.RouteCompletionMode.HOST_PATH,
+                "load": (config.RouteCompletionMode.MODULE_PATH,),
+                "execute": (config.RouteCompletionMode.HOST_PATH,),
+                "upload": (config.RouteCompletionMode.HOST_PATH,),
             },
         )
 
@@ -709,7 +761,7 @@ class TestTerminalInputSourceBlocklistFiltering:
         completer = _get_configured_completer(
             source,
             ["download"],
-            route_completions={"download": config.RouteCompletionMode.NONE},
+            route_completions={"download": (config.RouteCompletionMode.NONE, config.RouteCompletionMode.HOST_PATH)},
         )
 
         assert completer("my", 0) is None

@@ -2,7 +2,9 @@
 
 import hashlib
 import hmac
+import ipaddress
 import math
+import re
 import secrets
 from collections.abc import Iterable
 from pathlib import Path
@@ -14,6 +16,7 @@ __all__ = [
     "compute_hmac_sha256",
     "constant_time_equals",
     "generate_nonce",
+    "sanitize_terminal_stream",
     "sanitize_terminal_text",
     "validate_file_extension",
     "validate_file_relative",
@@ -28,7 +31,23 @@ __all__ = [
 _ASCII_CONTROL_CHAR_LIMIT: Final[int] = 32
 _ASCII_DEL_CHAR: Final[int] = 0x7F
 _C1_CONTROL_CHAR_LIMIT: Final[int] = 0x9F
-_FORBIDDEN_HOST_CHARS: Final[frozenset[str]] = frozenset("\"'$`\\;/&|<>(){}")
+_FORBIDDEN_HOST_CHARS: Final[frozenset[str]] = frozenset("\"'$`\\;/&|<>(){}/![]")
+_TERMINAL_ESCAPE_TEXT_RE: Final[re.Pattern[str]] = re.compile(
+    r"\x1b(?:\][^\x07\x1b]*(?:\x07|\x1b\\)?|[PX^_][^\x1b]*(?:\x1b\\)?|\[[0-?]*[ -/]*[@-~]|.)"
+    r"|\x9d[^\x07\x9c]*(?:\x07|\x9c)?"
+    r"|[\x90\x98\x9e\x9f][^\x9c]*(?:\x9c)?"
+    r"|\x9b[0-?]*[ -/]*[@-~]"
+)
+_TERMINAL_STREAM_UNSAFE_RE: Final[re.Pattern[bytes]] = re.compile(
+    rb"\x1b(?:\][^\x07\x1b]*(?:\x07|\x1b\\)?|[PX^_][^\x1b]*(?:\x1b\\)?|\[[0-?]*[ -/]*[@-~]|.)"
+    rb"|\x1b$"
+    rb"|\xc2\x9d(?:[^\x07\xc2]|\xc2(?!\x9c))*(?:\x07|\xc2\x9c)?"
+    rb"|\xc2[\x90\x98\x9e\x9f](?:[^\xc2]|\xc2(?!\x9c))*(?:\xc2\x9c)?"
+    rb"|\xc2\x9b[0-?]*[ -/]*[@-~]"
+    rb"|\xc2[\x80-\x9f]"
+    rb"|[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]"
+)
+_SGR_SEQUENCE_BYTES_RE: Final[re.Pattern[bytes]] = re.compile(rb"\x1b\[[0-9;]*m")
 
 
 def _has_control_chars(text: str, /) -> bool:
@@ -44,19 +63,52 @@ def _has_non_c0_control_chars(text: str, /) -> bool:
 
 
 def sanitize_terminal_text(text: str, /) -> str:
-    """Strip ASCII C0, DEL, and Unicode C1 control characters from untrusted terminal text.
+    """Strip ANSI/OSC/DCS/CSI escape sequences and control characters from untrusted text.
 
-    Prevents untrusted remote errors or metadata from injecting ANSI/CSI/OSC-52
-    terminal escape sequences into operator consoles.
+    Prevents untrusted remote errors or metadata from injecting terminal escape
+    sequences (such as OSC-52 clipboard writes) into operator consoles.
 
     Args:
         text: Raw untrusted text string.
 
     Returns:
-        Text with control characters removed.
+        Text with escape sequences and control characters removed.
     """
 
-    return "".join(char for char in text if not (ord(char) < _ASCII_CONTROL_CHAR_LIMIT or _ASCII_DEL_CHAR <= ord(char) <= _C1_CONTROL_CHAR_LIMIT))
+    without_sequences = _TERMINAL_ESCAPE_TEXT_RE.sub("", text)
+
+    return "".join(
+        char for char in without_sequences if not (ord(char) < _ASCII_CONTROL_CHAR_LIMIT or _ASCII_DEL_CHAR <= ord(char) <= _C1_CONTROL_CHAR_LIMIT)
+    )
+
+
+def sanitize_terminal_stream(data: bytes, /) -> bytes:
+    """Strip dangerous terminal escape and control bytes while preserving SGR colors and UTF-8.
+
+    Removes 7-bit OSC/DCS/SOS/PM/APC sequences, non-SGR CSI sequences, dangling
+    ESC bytes, UTF-8 encoded C1 controls (``0xC2 0x80..0x9F``), and C0/DEL control
+    bytes except tab, LF, and CR. Valid multi-byte UTF-8 continuation bytes are
+    preserved untouched.
+
+    Args:
+        data: Raw byte chunk streamed from a remote session.
+
+    Returns:
+        Sanitized byte chunk safe to display on an operator terminal.
+    """
+
+    if not data:
+        return b""
+
+    def _replace(match: re.Match[bytes]) -> bytes:
+        token = match.group(0)
+
+        if _SGR_SEQUENCE_BYTES_RE.fullmatch(token):
+            return token
+
+        return b""
+
+    return _TERMINAL_STREAM_UNSAFE_RE.sub(_replace, data)
 
 
 def validate_non_empty_string(value: str, /, *, label: str = "Value") -> str:
@@ -134,6 +186,18 @@ def validate_host(host: str, /, *, label: str = "Host") -> str:
 
     if any(char in _FORBIDDEN_HOST_CHARS for char in cleaned):
         raise ValueError(f"{label} contains forbidden characters.")
+
+    if cleaned.startswith("-"):
+        raise ValueError(f"{label} cannot start with '-'.")
+
+    if ".." in cleaned:
+        raise ValueError(f"{label} cannot contain consecutive dots.")
+
+    if ":" in cleaned:
+        try:
+            ipaddress.ip_address(cleaned)
+        except ValueError as error:
+            raise ValueError(f"{label} is not a valid IPv6 literal: {cleaned!r}.") from error
 
     return cleaned
 

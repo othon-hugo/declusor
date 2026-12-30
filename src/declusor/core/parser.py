@@ -149,7 +149,7 @@ class DeclusorParser(util.Parser):
         arg_name: Final = "implant"
         """CLI argument destination attribute name."""
 
-        arg_help: Final = f"target client implant responsible for handling remote execution (default: {config.DEFAULT_DECLUSOR_IMPLANT.value})"
+        arg_help: Final = f"target client implant responsible for handling remote execution (default: {config.PREFERRED_DEFAULT_IMPLANT})"
         """Help description string."""
 
         arg_flags: Final = ("-i", "--implant")
@@ -169,7 +169,7 @@ class DeclusorParser(util.Parser):
         arg_name: Final = "transport"
         """CLI argument destination attribute name."""
 
-        arg_help: Final = f"wire transport protocol for the connection (default: {config.DEFAULT_DECLUSOR_TRANSPORT.value})"
+        arg_help: Final = f"wire transport protocol for the connection (default: {config.PREFERRED_DEFAULT_TRANSPORT})"
         """Help description string."""
 
         arg_flags: Final = ("-t", "--transport")
@@ -610,7 +610,7 @@ class DeclusorParser(util.Parser):
             implant_manager,
             preliminary_args.implant,
             flag_label="-i/--implant",
-            preferred_default=config.DEFAULT_DECLUSOR_IMPLANT.value,
+            preferred_default=config.PREFERRED_DEFAULT_IMPLANT,
             missing_message="No client implant available.",
             not_found_error=config.ImplantNotFoundError,
             allow_missing=is_help_request,
@@ -619,7 +619,7 @@ class DeclusorParser(util.Parser):
             transport_manager,
             preliminary_args.transport,
             flag_label="-t/--transport",
-            preferred_default=config.DEFAULT_DECLUSOR_TRANSPORT.value,
+            preferred_default=config.PREFERRED_DEFAULT_TRANSPORT,
             missing_message="No wire transport available.",
             not_found_error=config.TransportNotFoundError,
             allow_missing=is_help_request,
@@ -862,11 +862,11 @@ def _annotate_discovered_choices(
             choices = util.format_choices(available_implants)
             action.help = (
                 "target client implant responsible for handling remote execution "
-                f"(available: {choices}; default: {config.DEFAULT_DECLUSOR_IMPLANT.value!r})"
+                f"(available: {choices}; default: {config.PREFERRED_DEFAULT_IMPLANT!r})"
             )
         elif action.dest == DeclusorParser.Transport.arg_name and available_transports:
             choices = util.format_choices(available_transports)
-            action.help = f"wire transport protocol for the connection (available: {choices}; default: {config.DEFAULT_DECLUSOR_TRANSPORT.value!r})"
+            action.help = f"wire transport protocol for the connection (available: {choices}; default: {config.PREFERRED_DEFAULT_TRANSPORT!r})"
 
 
 def _wrap_cli_type[T](arg_type: type[T], /) -> Callable[[str], T]:

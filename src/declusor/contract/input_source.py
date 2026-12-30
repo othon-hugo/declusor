@@ -62,15 +62,17 @@ class IInputSource(ABC):
         self,
         command_routes: Sequence[str],
         assets_dir: Path | None = None,
-        route_completions: Mapping[str, config.RouteCompletionMode] | None = None,
+        route_completions: Mapping[str, tuple[config.RouteCompletionMode, ...]] | None = None,
+        modules_dir: Path | None = None,
         /,
     ) -> None:
         """Configure autocompletion for interactive command-line sessions.
 
         Args:
             command_routes: Available command route identifiers for autocomplete.
-            assets_dir: Optional base directory for completing file and module paths.
-            route_completions: Optional mapping of route identifiers to their completion mode.
+            assets_dir: Optional base directory for completing implant asset paths.
+            route_completions: Optional mapping of route identifiers to positional completion modes.
+            modules_dir: Optional explicit directory containing loadable implant modules.
         """
 
         raise NotImplementedError

@@ -322,6 +322,39 @@ class TransportValidationError(TransportError):
         super().__init__(message, transport_name=transport_name)
 
 
+class ExtensionRegistrationError(DeclusorException):
+    """Raised when registering an extension fails due to duplicate or conflicting state."""
+
+    def __init__(self, message: str, *, extension_name: str | None = None) -> None:
+        """Initialize registration error with optional extension identifier."""
+
+        self.extension_name = extension_name
+
+        super().__init__(message)
+
+
+class ContractVersionMismatchError(DeclusorException):
+    """Raised when an extension declares an unsupported contract API version."""
+
+    def __init__(
+        self,
+        *,
+        extension_name: str,
+        declared_version: object,
+        expected_version: int = 1,
+    ) -> None:
+        """Initialize contract version mismatch error with version context."""
+
+        self.extension_name = extension_name
+        self.declared_version = declared_version
+        self.expected_version = expected_version
+
+        super().__init__(
+            f"Extension {extension_name!r} targets contract API version {declared_version!r}, "
+            f"but this Declusor runtime requires version {expected_version}."
+        )
+
+
 class PromptError(DeclusorException):
     """Raised when an interactive prompt command or argument is invalid or malformed."""
 

@@ -252,12 +252,30 @@ class TestNetworkAndCryptoValidators:
             security.validate_non_empty_string("   \t ")
 
     def test_validate_host__valid_and_injection_chars(self) -> None:
-        """Accept clean host/IP literals and reject whitespace, control, or shell metacharacters."""
+        """Accept clean host/IP literals and reject path traversal, brackets, invalid IPv6, and metacharacters."""
 
         assert security.validate_host(" 127.0.0.1 ") == "127.0.0.1"
+        assert security.validate_host("localhost") == "localhost"
+        assert security.validate_host("c2.internal.local") == "c2.internal.local"
         assert security.validate_host("::1") == "::1"
+        assert security.validate_host("::") == "::"
 
-        for bad in ("", "127.0.0.1 80", "bad\nhost", "host;id", "host$(x)", "a'b", 'a"b'):
+        for bad in (
+            "",
+            "127.0.0.1 80",
+            "bad\nhost",
+            "host;id",
+            "host$(x)",
+            "a'b",
+            'a"b',
+            "127.0.0.1/9999",
+            "../../tmp/x",
+            "host!bang",
+            "[::1]",
+            "-leading",
+            "a..b",
+            "2001:::1",
+        ):
             with pytest.raises(ValueError):
                 security.validate_host(bad)
 
@@ -342,16 +360,26 @@ class TestNetworkAndCryptoValidators:
             security.generate_nonce(16.0)  # type: ignore[arg-type]
 
     def test_sanitize_terminal_text__strips_ansi_osc52_and_c1_controls(self) -> None:
-        """Strip ASCII and C1 control bytes so untrusted text cannot inject terminal escape sequences."""
+        """Strip full ANSI/OSC/CSI/C1 escape sequences so untrusted text cannot inject terminal commands."""
 
         raw = "ok\x1b]52;c;ZXZpbA==\x07\x9b31merr\x7f\r\n"
         cleaned = security.sanitize_terminal_text(raw)
 
-        assert "\x1b" not in cleaned
-        assert "\x07" not in cleaned
-        assert "\x9b" not in cleaned
-        assert "\x7f" not in cleaned
-        assert "\r" not in cleaned
-        assert "\n" not in cleaned
-        assert "ok" in cleaned
-        assert "err" in cleaned
+        assert cleaned == "okerr"
+
+        st_osc = "\x1b]52;c;ZXZpbA==\x1b\\denied"
+        assert security.sanitize_terminal_text(st_osc) == "denied"
+
+    def test_sanitize_terminal_stream__strips_dangerous_escapes_and_preserves_sgr_and_utf8(self) -> None:
+        """Strip OSC/DCS/APC/PM/SOS, non-SGR CSI, C1 controls, and C0/DEL while preserving SGR and UTF-8."""
+
+        assert security.sanitize_terminal_stream(b"ok\x1b]52;c;ZXZpbA==\x07\n") == b"ok\n"
+        assert security.sanitize_terminal_stream(b"\x1b]52;c;ZXZpbA==\x1b\\") == b""
+        assert security.sanitize_terminal_stream(b"a\x1bP1$r\x1b\\b\x1b_apc\x1b\\c\x1b^pm\x1b\\d\x1bXsos\x1b\\e") == b"abcde"
+        assert security.sanitize_terminal_stream(b"\x1b[2J\x1b[6nhello\n") == b"hello\n"
+        assert security.sanitize_terminal_stream("\x9d52;c;abc\x9c".encode()) == b""
+        assert security.sanitize_terminal_stream(b"a\x00b\x07c\x08d\x7fe\t\r\n") == b"abcde\t\r\n"
+        assert security.sanitize_terminal_stream(b"\x1b[32mgreen\x1b[0m\n") == b"\x1b[32mgreen\x1b[0m\n"
+
+        utf8_sample = "— € ç ã\n".encode()
+        assert security.sanitize_terminal_stream(utf8_sample) == utf8_sample

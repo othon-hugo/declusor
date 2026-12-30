@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from declusor import config, contract, controller, core, testing
+from declusor import config, contract, controller, core, sdk, testing
 
 
 class CompleterInputSource(testing.DummyInputSource):
@@ -18,19 +18,22 @@ class CompleterInputSource(testing.DummyInputSource):
         super().__init__(inputs)
         self.completer_routes: Sequence[str] = ()
         self.assets_dir: Path | None = None
-        self.route_completions: Mapping[str, config.RouteCompletionMode] | None = None
+        self.modules_dir: Path | None = None
+        self.route_completions: Mapping[str, tuple[config.RouteCompletionMode, ...]] | None = None
 
     def setup_completer(
         self,
         routes: Sequence[str],
         assets_dir: Path | None = None,
-        route_completions: Mapping[str, config.RouteCompletionMode] | None = None,
+        route_completions: Mapping[str, tuple[config.RouteCompletionMode, ...]] | None = None,
+        modules_dir: Path | None = None,
         /,
     ) -> None:
-        """Record completer routes, assets directory, and completion modes."""
+        """Record completer routes, asset directories, and positional completion modes."""
 
         self.completer_routes = routes
         self.assets_dir = assets_dir
+        self.modules_dir = modules_dir
         self.route_completions = route_completions
 
 
@@ -216,11 +219,11 @@ class TestApplicationLifecycle:
 
         class EvalOnlyImplant(testing.DummyImplant):
             name = "eval_only"
-            routes = {"extra": core.OFFICIAL_ROUTES["eval"]}
+            routes = {"extra": sdk.OFFICIAL_ROUTES["eval"]}
 
         class CommandOnlyImplant(testing.DummyImplant):
             name = "command_only"
-            routes = {"other": core.OFFICIAL_ROUTES["command"]}
+            routes = {"other": sdk.OFFICIAL_ROUTES["command"]}
 
         dummy_conn = testing.DummyConnection()
         EvalOnlyImplant.reset()

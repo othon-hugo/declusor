@@ -9,14 +9,13 @@ class TestDummyImplantFileStore:
     """Verify behavior of the DummyImplantFileStore double."""
 
     def test_render_launcher_substitutions(self) -> None:
-        """Ensure render_launcher substitutes host, port, and token into script."""
+        """Ensure render_launcher substitutes host and port into script."""
 
         store = testing.DummyImplantFileStore()
-        rendered = store.render_launcher("10.0.0.1", 4444, acknowledge=b"\xaa\xbb")
+        rendered = store.render_launcher("10.0.0.1", 4444)
 
         assert b"10.0.0.1" in rendered
         assert b"4444" in rendered
-        assert b"aabb" in rendered
         assert len(store.render_calls) == 1
 
     def test_load_libraries(self) -> None:
@@ -58,7 +57,7 @@ class TestDummyImplantFileStore:
 
         store.render_error = config.InvalidOperation("render fail")
         with pytest.raises(config.InvalidOperation, match="render fail"):
-            store.render_launcher("1.1.1.1", 1234, acknowledge=b"ack")
+            store.render_launcher("1.1.1.1", 1234)
 
     def test_find_module_modules_prefix_normalization(self) -> None:
         """Ensure find_module normalizes module names prefixed with modules/."""

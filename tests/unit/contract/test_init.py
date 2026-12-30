@@ -22,6 +22,7 @@ class TestContractExports:
             "IConnection",
             "IControllerRequest",
             "IEntryPoint",
+            "IExtension",
             "IImplantExtension",
             "IImplantProcessor",
             "IImplantRuntime",

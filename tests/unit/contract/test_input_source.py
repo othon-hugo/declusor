@@ -26,12 +26,13 @@ class MinimalConcreteInputSource(contract.IInputSource):
         self,
         command_routes: Sequence[str],
         assets_dir: Path | None = None,
-        route_completions: Mapping[str, config.RouteCompletionMode] | None = None,
+        route_completions: Mapping[str, tuple[config.RouteCompletionMode, ...]] | None = None,
+        modules_dir: Path | None = None,
         /,
     ) -> None:
         """Forward to abstract superclass."""
 
-        super().setup_completer(command_routes, assets_dir, route_completions)  # type: ignore[safe-super]
+        super().setup_completer(command_routes, assets_dir, route_completions, modules_dir)  # type: ignore[safe-super]
 
 
 class TestIInputSourceContract:
@@ -83,6 +84,10 @@ class TestIInputSourceContract:
 
             assert param.kind == inspect.Parameter.POSITIONAL_ONLY
             assert param.default == ""
+
+        completer_sig = inspect.signature(contract.IInputSource.setup_completer)
+        for param_name in ("command_routes", "assets_dir", "route_completions", "modules_dir"):
+            assert completer_sig.parameters[param_name].kind is inspect.Parameter.POSITIONAL_ONLY
 
 
 class TestDummyInputSourceContractConformance:

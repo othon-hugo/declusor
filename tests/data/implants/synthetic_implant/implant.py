@@ -2,7 +2,7 @@
 
 from collections.abc import Mapping
 
-from declusor import config, contract, core, testing
+from declusor import config, contract, sdk, testing
 
 
 class SyntheticImplantOptions(contract.ParsedArguments, total=False):
@@ -17,7 +17,7 @@ class SyntheticImplant(contract.IImplantExtension[SyntheticImplantOptions]):
     version = "0.1.0"
     target_runtime = config.TargetRuntime.PYTHON.value
     options_type = SyntheticImplantOptions
-    routes = core.OFFICIAL_ROUTES
+    routes = sdk.OFFICIAL_ROUTES
     supported_launcher_kinds = frozenset({config.LauncherKind.STAGED, config.LauncherKind.STAGELESS})
 
     @classmethod

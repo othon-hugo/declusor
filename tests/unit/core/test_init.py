@@ -1,6 +1,6 @@
 """Unit tests for public package exports in declusor.core.__init__."""
 
-from declusor import contract, core
+from declusor import core
 
 
 class TestCoreExports:
@@ -11,17 +11,13 @@ class TestCoreExports:
 
         expected = [
             "Application",
-            "AssetProcessor",
-            "BaseOperationRenderer",
             "CLEAR_ROUTE",
-            "ConnectorTemplateStore",
             "DeclusorNamespace",
             "DeclusorParser",
             "EXIT_ROUTE",
             "ImplantManager",
             "ImplantRegistry",
             "LauncherRenderer",
-            "OFFICIAL_ROUTES",
             "Router",
             "TransportManager",
             "TransportRegistry",
@@ -31,7 +27,6 @@ class TestCoreExports:
             "find_compatible_implants",
             "find_compatible_transports",
             "normalize_and_validate_routes",
-            "validate_implant_launchers",
         ]
 
         assert core.__all__ == expected
@@ -50,7 +45,7 @@ class TestCoreExports:
         from declusor.core.launcher import LauncherRenderer
         from declusor.core.parser import DeclusorNamespace, DeclusorParser
         from declusor.core.router import Router
-        from declusor.core.routes import CLEAR_ROUTE, EXIT_ROUTE, OFFICIAL_ROUTES, create_help_route
+        from declusor.core.routes import CLEAR_ROUTE, EXIT_ROUTE, create_help_route
         from declusor.core.transport import TransportManager, TransportRegistry
 
         assert core.Application is Application
@@ -64,11 +59,10 @@ class TestCoreExports:
         assert core.Router is Router
         assert core.CLEAR_ROUTE is CLEAR_ROUTE
         assert core.EXIT_ROUTE is EXIT_ROUTE
-        assert core.OFFICIAL_ROUTES is OFFICIAL_ROUTES
         assert core.create_help_route is create_help_route
 
-    def test_core_official_routes__names_and_registrations__are_available_for_implants(self) -> None:
-        """Official implant routes form an immutable reusable route table."""
+    def test_core_routes__does_not_reexport_official_routes(self) -> None:
+        """Verify OFFICIAL_ROUTES moved exclusively to declusor.sdk."""
 
-        assert set(core.OFFICIAL_ROUTES) == {"load", "command", "eval", "shell", "upload", "download", "execute", "info"}
-        assert all(isinstance(registration, contract.RouteRegistration) for registration in core.OFFICIAL_ROUTES.values())
+        assert "OFFICIAL_ROUTES" not in core.__all__
+        assert not hasattr(core, "OFFICIAL_ROUTES")

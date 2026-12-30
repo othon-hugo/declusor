@@ -32,14 +32,26 @@ class RouteRegistration:
     help: RouteHelp = field(default_factory=RouteHelp)
     """Structured documentation and usage metadata for this route."""
 
-    completion_mode: config.RouteCompletionMode = config.RouteCompletionMode.NONE
-    """Argument autocompletion policy enforced during terminal input."""
+    completion_modes: tuple[config.RouteCompletionMode, ...] = ()
+    """Positional argument autocompletion policies enforced during terminal input."""
+
+    @property
+    def max_completed_args(self) -> int:
+        """Return the number of positional arguments carrying completion modes."""
+
+        return len(self.completion_modes)
 
     def __post_init__(self) -> None:
-        """Validate that the registered controller is callable."""
+        """Validate that the registered controller is callable and completion modes are typed."""
 
         if not callable(self.controller):
             raise TypeError("RouteRegistration.controller must be callable.")
+
+        if not isinstance(self.completion_modes, tuple):
+            raise TypeError("RouteRegistration.completion_modes must be a tuple of RouteCompletionMode.")
+
+        if not all(isinstance(mode, config.RouteCompletionMode) for mode in self.completion_modes):
+            raise TypeError("RouteRegistration.completion_modes elements must be RouteCompletionMode instances.")
 
 
 type RouteTable = Mapping[str, RouteRegistration]
@@ -78,14 +90,14 @@ class IRouter(ABC):
         raise NotImplementedError
 
     @abstractmethod
-    def completion_mode(self, route: str, /) -> config.RouteCompletionMode:
-        """Return the argument completion mode registered for a route.
+    def completion_modes(self, route: str, /) -> tuple[config.RouteCompletionMode, ...]:
+        """Return the positional argument completion modes registered for a route.
 
         Args:
             route: The route name to look up.
 
         Returns:
-            The route's RouteCompletionMode.
+            Tuple of RouteCompletionMode entries indexed by positional argument.
         """
 
         raise NotImplementedError

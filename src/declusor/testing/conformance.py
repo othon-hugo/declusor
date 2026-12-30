@@ -214,15 +214,15 @@ def _assert_transport_metadata[T: contract.ParsedArguments](
     assert isinstance(transport_cls.description, str), "transport.description must be a string."
     assert isinstance(transport_cls.version, str), "transport.version must be a string."
     assert transport_cls.options_type is not None, "transport.options_type must be defined."
-    assert isinstance(transport_cls.supported_target_runtimes, frozenset), "transport.supported_target_runtimes must be a frozenset."
-    assert len(transport_cls.supported_target_runtimes) > 0, "transport.supported_target_runtimes cannot be empty."
+    assert isinstance(transport_cls.supported_runtimes, frozenset), "transport.supported_runtimes must be a frozenset."
+    assert len(transport_cls.supported_runtimes) > 0, "transport.supported_runtimes cannot be empty."
 
-    for target_runtime in transport_cls.supported_target_runtimes:
-        assert isinstance(target_runtime, str) and target_runtime.strip(), f"Invalid target runtime in supported_target_runtimes: {target_runtime!r}."
+    for target_runtime in transport_cls.supported_runtimes:
+        assert isinstance(target_runtime, str) and target_runtime.strip(), f"Invalid target runtime in supported_runtimes: {target_runtime!r}."
 
     capabilities = transport_cls.capabilities()
     assert isinstance(capabilities, contract.TransportCapabilities)
-    assert capabilities.supported_runtimes == transport_cls.supported_target_runtimes
+    assert capabilities.supported_runtimes == transport_cls.supported_runtimes
 
 
 def _assert_transport_runtime_and_connectors[T: contract.ParsedArguments](
@@ -253,7 +253,7 @@ def _assert_transport_runtime_and_connectors[T: contract.ParsedArguments](
     with pytest.raises(TypeError):
         runtime.wrap_transport(None)  # type: ignore[arg-type]
 
-    for target_runtime in transport_cls.supported_target_runtimes:
+    for target_runtime in transport_cls.supported_runtimes:
         connector = runtime.render_client_connector(target_runtime)
         assert isinstance(connector, str) and connector.strip(), f"render_client_connector({target_runtime!r}) must return a non-empty string."
         if target_runtime == config.TargetRuntime.PYTHON.value:
@@ -453,14 +453,14 @@ class TransportConformanceTestSuite[T: contract.ParsedArguments]:
         return {}
 
     def test_transport_metadata(self, transport_class: type[contract.ITransportExtension[T]]) -> None:
-        """Verify transport defines valid name, description, version, and supported_target_runtimes."""
+        """Verify transport defines valid name, description, version, and supported_runtimes."""
 
         assert isinstance(transport_class.name, str) and transport_class.name.strip()
         assert isinstance(transport_class.description, str)
         assert isinstance(transport_class.version, str)
         assert transport_class.options_type is not None
-        assert isinstance(transport_class.supported_target_runtimes, frozenset)
-        assert len(transport_class.supported_target_runtimes) > 0
+        assert isinstance(transport_class.supported_runtimes, frozenset)
+        assert len(transport_class.supported_runtimes) > 0
 
     def test_configure_parser_callable(self, transport_class: type[contract.ITransportExtension[T]]) -> None:
         """Verify configure_parser accepts a Parser without error."""

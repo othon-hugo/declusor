@@ -3,37 +3,14 @@
 from enum import IntEnum, StrEnum
 
 
-class DeclusorImplants(StrEnum):
-    """Canonical built-in implant identifiers."""
-
-    SHELL_SOCKET = "shell_socket"
-    """POSIX shell client implant."""
-
-    PY_SOCKET = "py_socket"
-    """Cross-platform Python client implant."""
-
-
-class DeclusorTransports(StrEnum):
-    """Canonical built-in transport identifiers."""
-
-    TCP = "tcp"
-    """Plain TCP byte-stream transport without additional framing or obfuscation."""
-
-    XOR = "xor"
-    """Symmetric XOR obfuscation transport stream cipher."""
-
-    HMAC = "hmac"
-    """HMAC-SHA256 integrity and authentication transport."""
-
-
 class TargetRuntime(StrEnum):
     """Canonical target runtime environment identifiers for M x N composition."""
 
     PYTHON = "python"
     """Target agent executing inside a Python 3.6+ runtime."""
 
-    POSIX_SH = "posix_sh"
-    """Target agent executing inside a POSIX/Bash shell runtime using FD 3."""
+    BASH = "bash"
+    """Target agent executing inside a Bash shell runtime using FD 3."""
 
 
 class LauncherOutputMode(StrEnum):

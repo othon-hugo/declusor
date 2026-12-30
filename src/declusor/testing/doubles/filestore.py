@@ -12,7 +12,7 @@ class DummyImplantFileStore(contract.IImplantProcessor):
 
     def __init__(
         self,
-        script_template: str = "#!/bin/sh\n# Host: {host}:{port}\n# Ack: {acknowledge}",
+        script_template: str = "#!/bin/sh\n# Host: {host}:{port}",
         library_bytes: bytes = b"dummy_library_payload",
         modules: dict[str, bytes] | None = None,
         libraries_map: dict[str, bytes] | None = None,
@@ -28,7 +28,7 @@ class DummyImplantFileStore(contract.IImplantProcessor):
         self.load_module_calls: list[str] = []
         self.load_library_calls: list[str] = []
         self.load_all_libraries_calls: int = 0
-        self.render_calls: list[tuple[str, int, bytes, config.LauncherKind]] = []
+        self.render_calls: list[tuple[str, int, config.LauncherKind]] = []
         self.received_client_connectors: list[str] = []
         self.load_library_error: BaseException | None = None
         self.load_module_error: BaseException | None = None
@@ -64,7 +64,6 @@ class DummyImplantFileStore(contract.IImplantProcessor):
         port: int,
         /,
         *,
-        acknowledge: bytes = b"",
         kind: config.LauncherKind = config.LauncherKind.STAGELESS,
         client_connector: str = "",
     ) -> bytes:
@@ -74,8 +73,8 @@ class DummyImplantFileStore(contract.IImplantProcessor):
             raise self.render_error
 
         self.received_client_connectors.append(client_connector)
-        self.render_calls.append((host, port, acknowledge, kind))
-        rendered_str = self.script_template.format(host=host, port=port, acknowledge=acknowledge.hex())
+        self.render_calls.append((host, port, kind))
+        rendered_str = self.script_template.format(host=host, port=port)
 
         return rendered_str.encode("utf-8")
 

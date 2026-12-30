@@ -79,6 +79,12 @@ class TcpListener(contract.ITransportListener):
 
         return util.format_endpoint((self._host, self._bound_port))
 
+    @property
+    def local_port(self) -> int:
+        """Return the resolved local bound port number."""
+
+        return self._bound_port
+
     def accept(self, timeout: float | None = None) -> SocketTransport:
         """Wait for and return an accepted incoming SocketTransport.
 

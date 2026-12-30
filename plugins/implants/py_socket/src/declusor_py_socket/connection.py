@@ -1,6 +1,7 @@
 """Python reverse-shell client connection implementing the chunked TLV binary protocol."""
 
 import json
+import secrets
 from collections.abc import Generator, Mapping
 from types import MappingProxyType
 from typing import Final
@@ -27,7 +28,7 @@ class PySocketConnection(contract.IConnection):
         files: contract.IImplantProcessor,
         /,
         *,
-        expected_ack: bytes = util.hash_sha256(config.DEFAULT_CLIENT_ACK_SEED),
+        expected_ack: bytes | None = None,
         timeout: float | None = config.DEFAULT_CONNECTION_TIMEOUT,
         max_tlv_frame_size: int = config.MAX_TLV_FRAME_SIZE,
     ) -> None:
@@ -37,7 +38,8 @@ class PySocketConnection(contract.IConnection):
             transport: Underlying byte-stream transport connected to the remote client.
             renderer: Operation renderer for command syntax formatting.
             files: Implant processor for resolving and loading client libraries and modules.
-            expected_ack: Non-empty client acknowledgment byte token verifying handshake.
+            expected_ack: Optional non-empty client acknowledgment byte token verifying handshake.
+                When omitted, a fresh 32-byte CSPRNG token is generated.
             timeout: Optional transport I/O timeout in seconds.
             max_tlv_frame_size: Positive maximum allowed TLV frame payload size in bytes.
 
@@ -55,7 +57,9 @@ class PySocketConnection(contract.IConnection):
         if files is None:
             raise TypeError("PySocketConnection: 'files' cannot be None.")
 
-        if not expected_ack:
+        resolved_ack = secrets.token_bytes(32) if expected_ack is None else expected_ack
+
+        if not resolved_ack:
             raise ValueError("PySocketConnection: 'expected_ack' cannot be empty.")
 
         if isinstance(max_tlv_frame_size, bool) or not isinstance(max_tlv_frame_size, int):
@@ -67,7 +71,7 @@ class PySocketConnection(contract.IConnection):
         self._renderer = renderer
         self._files = files
         self._transport = transport
-        self._expected_ack = expected_ack
+        self._expected_ack = resolved_ack
         self._max_tlv_frame_size = max_tlv_frame_size
         self._state = contract.ConnectionState.CREATED
         self._client_runtime: Mapping[str, object] | None = None

@@ -21,7 +21,7 @@ class DummyRouter(core.Router):
             self._route_table[normalized] = contract.RouteRegistration(
                 registration.controller,
                 route_help,
-                registration.completion_mode,
+                registration.completion_modes,
             )
 
     def locate(self, route: str, /) -> contract.Controller:

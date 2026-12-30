@@ -43,6 +43,40 @@ class ConcreteSessionRunner(contract.ISessionRunner):
         self.invocations.append((session, router))
 
 
+class TestSessionConfig:
+    """Tests verifying SessionConfig cross-axis endpoint invariants."""
+
+    def test_session_config__matching_endpoints_and_connect_host__succeeds(self) -> None:
+        """Accept SessionConfig when implant and transport share host, port, and connect_host."""
+
+        implant_cfg = testing.create_dummy_implant_config(host="0.0.0.0", port=4444, connect_host="10.0.0.5")
+        transport_cfg = testing.create_dummy_transport_config(host="0.0.0.0", port=4444, connect_host="10.0.0.5")
+
+        session_cfg = contract.SessionConfig(implant=implant_cfg, transport=transport_cfg)
+
+        assert session_cfg.bind_host == "0.0.0.0"
+        assert session_cfg.connect_host == "10.0.0.5"
+
+    def test_session_config__mismatched_endpoints__raises_value_error(self) -> None:
+        """Reject SessionConfig when implant and transport disagree on host, port, or connect_host."""
+
+        implant_cfg = testing.create_dummy_implant_config(host="127.0.0.1", port=4444)
+        transport_cfg = testing.create_dummy_transport_config(host="127.0.0.1", port=5555)
+
+        with pytest.raises(ValueError, match="must match"):
+            contract.SessionConfig(implant=implant_cfg, transport=transport_cfg)
+
+    def test_session_config__wildcard_host_without_connect_host__raises_value_error(self) -> None:
+        """Reject wildcard bind hosts when connect_host is omitted."""
+
+        for wildcard in ("0.0.0.0", "::"):
+            implant_cfg = testing.create_dummy_implant_config(host=wildcard, port=4444)
+            transport_cfg = testing.create_dummy_transport_config(host=wildcard, port=4444)
+
+            with pytest.raises(ValueError, match="connect_host"):
+                contract.SessionConfig(implant=implant_cfg, transport=transport_cfg)
+
+
 class TestSessionContextLifecycle:
     """Tests verifying SessionContext initialization, collaborator retention, and defaults."""
 

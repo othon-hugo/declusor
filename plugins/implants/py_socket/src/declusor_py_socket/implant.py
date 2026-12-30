@@ -1,12 +1,13 @@
 """Python client implant extension, runtime adapter, and asset processor."""
 
 import json
+import secrets
 from collections.abc import Mapping
 from pathlib import Path
 from types import MappingProxyType
 from typing import Final
 
-from declusor import config, contract, core, util
+from declusor import config, contract, sdk, util
 
 from .connection import PySocketConnection
 from .renderer import PySocketRenderer
@@ -49,14 +50,14 @@ class PySocketImplant(contract.IImplantExtension[PySocketConfig]):
 
     routes = MappingProxyType(
         {
-            config.OfficialRoute.LOAD.value: core.OFFICIAL_ROUTES[config.OfficialRoute.LOAD.value],
-            config.OfficialRoute.COMMAND.value: core.OFFICIAL_ROUTES[config.OfficialRoute.COMMAND.value],
-            config.OfficialRoute.EVAL.value: core.OFFICIAL_ROUTES[config.OfficialRoute.EVAL.value],
-            config.OfficialRoute.SHELL.value: core.OFFICIAL_ROUTES[config.OfficialRoute.SHELL.value],
-            config.OfficialRoute.UPLOAD.value: core.OFFICIAL_ROUTES[config.OfficialRoute.UPLOAD.value],
-            config.OfficialRoute.DOWNLOAD.value: core.OFFICIAL_ROUTES[config.OfficialRoute.DOWNLOAD.value],
-            config.OfficialRoute.EXECUTE.value: core.OFFICIAL_ROUTES[config.OfficialRoute.EXECUTE.value],
-            config.OfficialRoute.INFO.value: core.OFFICIAL_ROUTES[config.OfficialRoute.INFO.value],
+            config.OfficialRoute.LOAD.value: sdk.OFFICIAL_ROUTES[config.OfficialRoute.LOAD.value],
+            config.OfficialRoute.COMMAND.value: sdk.OFFICIAL_ROUTES[config.OfficialRoute.COMMAND.value],
+            config.OfficialRoute.EVAL.value: sdk.OFFICIAL_ROUTES[config.OfficialRoute.EVAL.value],
+            config.OfficialRoute.SHELL.value: sdk.OFFICIAL_ROUTES[config.OfficialRoute.SHELL.value],
+            config.OfficialRoute.UPLOAD.value: sdk.OFFICIAL_ROUTES[config.OfficialRoute.UPLOAD.value],
+            config.OfficialRoute.DOWNLOAD.value: sdk.OFFICIAL_ROUTES[config.OfficialRoute.DOWNLOAD.value],
+            config.OfficialRoute.EXECUTE.value: sdk.OFFICIAL_ROUTES[config.OfficialRoute.EXECUTE.value],
+            config.OfficialRoute.INFO.value: sdk.OFFICIAL_ROUTES[config.OfficialRoute.INFO.value],
         }
     )
     """Immutable supported route table mappings."""
@@ -112,7 +113,7 @@ class PySocketImplant(contract.IImplantExtension[PySocketConfig]):
     def validate(cls, implant_config: contract.ImplantConfig[PySocketConfig], /) -> None:
         """Validate the py_socket client configuration."""
 
-        core.validate_implant_launchers(
+        sdk.validate_implant_launchers(
             implant_config,
             client_filename=_CLIENT_FILENAME,
             stager_filename=_STAGER_FILENAME,
@@ -159,7 +160,7 @@ class PySocketRuntime(contract.IImplantRuntime):
         self._implant_config = implant_config
         self._client_connector = client_connector
         self._renderer = PySocketRenderer()
-        self._expected_ack = util.hash_sha256(config.DEFAULT_CLIENT_ACK_SEED)
+        self._expected_ack = secrets.token_bytes(32)
         self._processor = PySocketProcessor(implant_config.filesystem)
 
     @property
@@ -225,7 +226,7 @@ class PySocketRuntime(contract.IImplantRuntime):
         )
 
 
-class PySocketProcessor(core.AssetProcessor):
+class PySocketProcessor(sdk.AssetProcessor):
     """Filesystem adapter for Python implant templates, libraries and payloads."""
 
     def __init__(

@@ -37,12 +37,12 @@ class TestTransportManagerValidation:
         with pytest.raises(config.TransportValidationError, match="non-empty string 'name'"):
             manager.validate_transport(_UnnamedTransport)
 
-    def test_validate_transport__empty_supported_target_runtimes__raises_transport_validation_error(self) -> None:
-        """Reject transport classes declaring empty supported_target_runtimes."""
+    def test_validate_transport__empty_supported_runtimes__raises_transport_validation_error(self) -> None:
+        """Reject transport classes declaring empty supported_runtimes."""
 
         class _NoRuntimesTransport(testing.DummyTransportExtension):
             name = "no_runtimes"
-            supported_target_runtimes = frozenset()
+            supported_runtimes = frozenset()
 
         manager = core.TransportManager()
         with pytest.raises(config.TransportValidationError, match="supported_runtimes"):
@@ -54,7 +54,7 @@ class TestTransportManagerValidation:
         class _IncompleteTransport(contract.ITransportExtension[testing.DummyTransportConfig]):
             name = "incomplete"
             options_type = testing.DummyTransportConfig
-            supported_target_runtimes = frozenset({"python"})
+            supported_runtimes = frozenset({"python"})
 
         manager = core.TransportManager()
         with pytest.raises(config.TransportValidationError, match="unimplemented abstract methods"):

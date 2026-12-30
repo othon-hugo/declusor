@@ -300,11 +300,13 @@ class MemoryTransportListener(contract.ITransportListener):
         self,
         endpoint: str = "memory://listener",
         *,
+        local_port: int = 9000,
         incoming_transports: Sequence[contract.ITransport] | None = None,
     ) -> None:
         """Initialize listener with local endpoint description and optional queued transports."""
 
         self._endpoint = endpoint
+        self._local_port = local_port
         self._closed = False
         self._queue: queue.Queue[contract.ITransport | None] = queue.Queue()
         self.accepted_count: int = 0
@@ -318,6 +320,12 @@ class MemoryTransportListener(contract.ITransportListener):
         """Return the local listening endpoint description."""
 
         return self._endpoint
+
+    @property
+    def local_port(self) -> int:
+        """Return the simulated bound port number."""
+
+        return self._local_port
 
     @property
     def is_closed(self) -> bool:
@@ -443,7 +451,7 @@ class DummyTransportRuntime(contract.ITransportRuntime):
             if connectors is not None
             else {
                 config.TargetRuntime.PYTHON.value: "def _connect():\n    return None",
-                config.TargetRuntime.POSIX_SH.value: 'exec 3<>"/dev/tcp/127.0.0.1/9000" || exit 1',
+                config.TargetRuntime.BASH.value: 'exec 3<>"/dev/tcp/127.0.0.1/9000" || exit 1',
             }
         )
         self.created_listeners: list[contract.ITransportListener] = []
@@ -467,9 +475,17 @@ class DummyTransportRuntime(contract.ITransportRuntime):
         self.wrapped_transports.append(wrapped)
         return wrapped
 
-    def render_client_connector(self, target_runtime: str, /) -> str:
+    def render_client_connector(
+        self,
+        target_runtime: str,
+        /,
+        *,
+        host: str | None = None,
+        port: int | None = None,
+    ) -> str:
         """Return configured target-side connector snippet or raise TransportError."""
 
+        del host, port
         self.rendered_connectors.append(target_runtime)
 
         if target_runtime not in self._connectors:
@@ -499,10 +515,10 @@ class DummyTransportExtension(contract.ITransportExtension[DummyTransportConfig]
     options_type = DummyTransportConfig
     """Parsed options schema type."""
 
-    supported_target_runtimes: frozenset[str] = frozenset(
+    supported_runtimes: frozenset[str] = frozenset(
         {
             config.TargetRuntime.PYTHON.value,
-            config.TargetRuntime.POSIX_SH.value,
+            config.TargetRuntime.BASH.value,
         }
     )
     """Supported target runtime identifiers."""

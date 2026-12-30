@@ -98,13 +98,14 @@ class TestRootExports:
             "core",
             "main",
             "presentation",
+            "sdk",
             "testing",
             "transport",
             "util",
         ]
 
         assert sorted(declusor.__all__) == sorted(expected)
-        assert len(declusor.__all__) == 11
+        assert len(declusor.__all__) == 12
         for symbol in expected:
             assert hasattr(declusor, symbol), f"declusor is missing export: {symbol}"
 

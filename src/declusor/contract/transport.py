@@ -3,12 +3,14 @@
 from abc import ABC, abstractmethod
 from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Protocol, Self
+from types import MappingProxyType
+from typing import TYPE_CHECKING, Protocol, Self, final
 
 from declusor import config
 
 from ._validation import validate_endpoint_fields
 from .compatibility import TargetRuntimeId, TransportCapabilities
+from .extension import IExtension
 
 if TYPE_CHECKING:
     from .parser import IArgumentParser, ParsedArguments
@@ -103,12 +105,21 @@ class ITransport(ABC):
 
         raise NotImplementedError
 
+    @property
+    def metadata(self) -> Mapping[str, str]:
+        """Optional read-only transport metadata exposed to session diagnostics."""
+
+        return MappingProxyType({})
+
     def establish(self) -> None:
         """Establish optional transport-layer session state before protocol I/O.
 
         Plain transports and stateless decorators do nothing. Secure or
         authenticated layers may override this method to perform their own
         negotiation before the plugin-specific connection handshake begins.
+
+        Must be idempotent — repeated calls on an already-established transport
+        must succeed without re-running wire handshakes.
         """
 
         return None
@@ -296,6 +307,12 @@ class ITransportLayer(ITransport, ABC):
 
         return self._transport.local_address
 
+    @property
+    def metadata(self) -> Mapping[str, str]:
+        """Read-only transport metadata delegated from underlying transport."""
+
+        return self._transport.metadata
+
     def establish(self) -> None:
         """Establish the wrapped transport layer before protocol I/O."""
 
@@ -314,6 +331,13 @@ class ITransportListener(ABC):
     @abstractmethod
     def local_endpoint(self) -> str:
         """Return the local listening endpoint description (e.g. '127.0.0.1:9000')."""
+
+        raise NotImplementedError
+
+    @property
+    @abstractmethod
+    def local_port(self) -> int:
+        """Return the resolved local bound port (non-zero after ephemeral port 0 bind)."""
 
         raise NotImplementedError
 
@@ -386,6 +410,15 @@ class TransportConfig[T: ParsedArguments]:
     timeout: float | None = None
     """Optional transport I/O timeout in seconds."""
 
+    connect_host: str | None = None
+    """Optional remote connect address embedded in client connectors when binding a wildcard host."""
+
+    @property
+    def effective_connect_host(self) -> str:
+        """Return the remote address clients should dial (``connect_host`` or ``host``)."""
+
+        return self.connect_host if self.connect_host is not None else self.host
+
     def __post_init__(self) -> None:
         """Enforce fail-fast invariants on transport configuration fields."""
 
@@ -395,6 +428,7 @@ class TransportConfig[T: ParsedArguments]:
             host=self.host,
             port=self.port,
             timeout=self.timeout,
+            connect_host=self.connect_host,
         )
 
 
@@ -430,11 +464,20 @@ class ITransportRuntime(ABC):
         raise NotImplementedError
 
     @abstractmethod
-    def render_client_connector(self, target_runtime: TargetRuntimeId, /) -> str:
+    def render_client_connector(
+        self,
+        target_runtime: TargetRuntimeId,
+        /,
+        *,
+        host: str | None = None,
+        port: int | None = None,
+    ) -> str:
         """Render the target-side client connector snippet for ``target_runtime``.
 
         Args:
-            target_runtime: Target runtime identifier (e.g. 'python', 'posix_sh').
+            target_runtime: Target runtime identifier (e.g. 'python', 'bash').
+            host: Optional override connect host (e.g. resolved ``--connect-host``).
+            port: Optional override connect port (e.g. bound port after ephemeral port 0 bind).
 
         Returns:
             Self-contained connector code snippet compatible with ``target_runtime``.
@@ -446,7 +489,7 @@ class ITransportRuntime(ABC):
         raise NotImplementedError
 
 
-class ITransportExtension[T: ParsedArguments](ABC):
+class ITransportExtension[T: ParsedArguments](IExtension[T], ABC):
     """Extension point for registering dynamically discoverable wire transports.
 
     Each autonomous transport subclasses ``ParsedArguments`` to declare its own
@@ -455,22 +498,7 @@ class ITransportExtension[T: ParsedArguments](ABC):
     implementations for all abstract methods.
     """
 
-    name: str = ""
-    """Unique identifier used to select the transport from the command line."""
-
-    description: str = ""
-    """Brief human-readable description shown in CLI help."""
-
-    version: str = "1.0.0"
-    """Semantic version of the transport extension."""
-
-    author: str = ""
-    """Author or maintainer of the transport extension."""
-
-    options_type: type[T]
-    """The concrete TypedDict class for this transport's parsed options."""
-
-    supported_target_runtimes: frozenset[str] = frozenset()
+    supported_runtimes: frozenset[str] = frozenset()
     """Set of target runtime identifiers supported by this transport's client connectors."""
 
     binary_safe: bool = True
@@ -480,11 +508,12 @@ class ITransportExtension[T: ParsedArguments](ABC):
     """Whether this transport's client connector can upgrade an existing socket in STAGED mode."""
 
     @classmethod
+    @final
     def capabilities(cls) -> TransportCapabilities:
         """Return the immutable capability descriptor for this transport extension."""
 
         return TransportCapabilities(
-            supported_runtimes=cls.supported_target_runtimes,
+            supported_runtimes=cls.supported_runtimes,
             binary_safe=cls.binary_safe,
             supports_socket_upgrade=cls.supports_socket_upgrade,
         )

@@ -92,15 +92,13 @@ class TestShellSocketRenderer:
         renderer = shell_socket.ShellSocketRenderer()
         assert renderer.render_operation_command(config.OperationCode.EXEC_FILE) is None
 
-    def test_renderer__render_payload_execution__invalid_base64__raises_binascii_error(self) -> None:
-        """Verify payload execution rejects malformed base64 instead of silently treating it as binary."""
-
-        import binascii
+    def test_renderer__render_payload_execution__invalid_base64__raises_command_validation_error(self) -> None:
+        """Verify payload execution rejects malformed base64 with CommandValidationError."""
 
         renderer = shell_socket.ShellSocketRenderer()
         invalid_b64 = "!!!not_valid_b64!!!"
 
-        with pytest.raises(binascii.Error):
+        with pytest.raises(config.CommandValidationError, match="Invalid Base64 payload"):
             renderer.render_operation_command(config.OperationCode.EXEC_FILE, invalid_b64)
 
     def test_renderer__render_store_file__without_arguments__returns_none(self) -> None:

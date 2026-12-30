@@ -21,19 +21,17 @@ class TestTcpTransportExtension:
         assert "4444" in py_connector
         assert "'" not in py_connector
 
-        sh_connector = runtime.render_client_connector(config.TargetRuntime.POSIX_SH.value)
+        sh_connector = runtime.render_client_connector(config.TargetRuntime.BASH.value)
         assert sh_connector == 'exec 3<>"/dev/tcp/127.0.0.1/4444" || exit 1'
 
         with pytest.raises(config.TransportError):
             runtime.render_client_connector("unsupported_runtime")
 
-    def test_validate__shell_injection_host__raises_parser_error(self) -> None:
-        """Reject hosts containing shell or Python injection metacharacters."""
+    def test_build_config__shell_injection_host__raises_value_error(self) -> None:
+        """Fail fast when constructing TransportConfig with shell or Python injection metacharacters."""
 
-        cfg = TcpTransportExtension.build_config('127.0.0.1";id;#', 4444, TcpTransportExtension.extract_options({}))
-
-        with pytest.raises(config.ParserError, match="forbidden characters"):
-            TcpTransportExtension.validate(cfg)
+        with pytest.raises(ValueError, match="forbidden characters"):
+            TcpTransportExtension.build_config('127.0.0.1";id;#', 4444, TcpTransportExtension.extract_options({}))
 
     def test_python_connector__stageless_and_staged_roundtrip__succeeds(self) -> None:
         """Verify both _connect() and _connect(sock) interoperate with TcpTransportRuntime."""

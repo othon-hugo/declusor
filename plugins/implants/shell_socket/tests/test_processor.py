@@ -161,7 +161,7 @@ class TestShellSocketProcessor:
         fs = contract.ImplantFilesystem.from_root(tmp_path)
         processor = shell_socket.ShellSocketProcessor(fs)
 
-        rendered = processor.render_launcher("127.0.0.1", 9000, acknowledge=b"\x01\x02", kind=config.LauncherKind.STAGED)
+        rendered = processor.render_launcher("127.0.0.1", 9000, kind=config.LauncherKind.STAGED)
 
         assert rendered == b"connect 127.0.0.1 9000"
 

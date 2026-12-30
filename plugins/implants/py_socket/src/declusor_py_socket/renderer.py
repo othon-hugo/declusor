@@ -2,17 +2,20 @@
 
 from dataclasses import dataclass
 
-from declusor import core
+from declusor import config, sdk
 
 
 @dataclass(frozen=True)
-class PySocketRenderer(core.BaseOperationRenderer):
+class PySocketRenderer(sdk.BaseOperationRenderer):
     """Translates OperationCode values to Python function call syntax.
 
     Composes primitive helper calls (storage, execution, encoding) into
     executable Python statements evaluated by the client launcher. This renderer
     is pure data — it never performs I/O.
     """
+
+    _supported_operations: frozenset[config.OperationCode] = sdk.ALL_OPERATION_CODES
+    native_shebang_tokens: tuple[str, ...] = ("python",)
 
     def render_exec_command(self, command: str) -> str:
         """Render system command execution statement."""

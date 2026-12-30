@@ -1,5 +1,6 @@
 """Unit tests for the plugin contract interfaces and delivery envelopes."""
 
+import inspect
 from dataclasses import FrozenInstanceError
 from pathlib import Path
 
@@ -48,11 +49,13 @@ class TestImplantConfig:
         assert implant_config.mode == config.ExecutionMode.CLI
         assert implant_config.timeout is None
         assert implant_config.launcher_kind == config.DEFAULT_LAUNCHER_KIND
-        assert implant_config.launcher_kind == config.LauncherKind.STAGED
+        assert implant_config.launcher_kind == config.LauncherKind.STAGELESS
         assert implant_config.launcher_output_mode == config.DEFAULT_LAUNCHER_OUTPUT_MODE
         assert implant_config.launcher_output_mode == config.LauncherOutputMode.TERMINAL
         assert implant_config.launcher_output_path is None
         assert implant_config.launcher_wrapper is None
+        assert implant_config.connect_host is None
+        assert implant_config.effective_connect_host == "127.0.0.1"
 
     def test_implant_config_init__custom_values__stores_all_provided_attributes(self, tmp_path: Path) -> None:
         """Verify ImplantConfig stores custom values for all configurable fields."""
@@ -85,17 +88,17 @@ class TestImplantConfig:
         assert implant_config.launcher_output_path == output_path
         assert implant_config.launcher_wrapper == "python3 -c '$DECLUSOR_SCRIPT'"
 
-    @pytest.mark.parametrize("bad_timeout", [float("nan"), float("inf"), float("-inf"), -1.0, True])
+    @pytest.mark.parametrize("bad_timeout", [float("nan"), float("inf"), float("-inf"), -1.0, 0.0, True])
     def test_implant_config_init__invalid_timeout__raises_value_error(
         self,
         tmp_path: Path,
         bad_timeout: float | bool,
     ) -> None:
-        """Verify ImplantConfig rejects NaN, infinite, negative, and boolean timeouts."""
+        """Verify ImplantConfig rejects NaN, infinite, non-positive, and boolean timeouts."""
 
         fs = contract.ImplantFilesystem.from_root(tmp_path)
 
-        with pytest.raises(ValueError, match="ImplantConfig.timeout must be finite and non-negative"):
+        with pytest.raises(ValueError, match="ImplantConfig.timeout must be finite and positive"):
             contract.ImplantConfig(
                 kind="dummy",
                 host="127.0.0.1",
@@ -104,6 +107,66 @@ class TestImplantConfig:
                 options_type=contract.ParsedArguments,
                 filesystem=fs,
                 timeout=bad_timeout,
+            )
+
+    @pytest.mark.parametrize("bad_host", ["127.0.0.1/99", "[::1]", "127.0.0.1; id"])
+    def test_implant_config_init__invalid_host__raises_value_error(self, tmp_path: Path, bad_host: str) -> None:
+        """Verify ImplantConfig rejects host values containing slashes, brackets, or shell metacharacters."""
+
+        fs = contract.ImplantFilesystem.from_root(tmp_path)
+
+        with pytest.raises(ValueError, match="ImplantConfig.host"):
+            contract.ImplantConfig(
+                kind="dummy",
+                host=bad_host,
+                port=9000,
+                options=contract.ParsedArguments(),
+                options_type=contract.ParsedArguments,
+                filesystem=fs,
+            )
+
+    @pytest.mark.parametrize("wildcard", ["0.0.0.0", "::"])
+    def test_implant_config_init__wildcard_connect_host__raises_value_error(self, tmp_path: Path, wildcard: str) -> None:
+        """Verify ImplantConfig rejects wildcard addresses as connect_host."""
+
+        fs = contract.ImplantFilesystem.from_root(tmp_path)
+
+        with pytest.raises(ValueError, match="ImplantConfig.connect_host"):
+            contract.ImplantConfig(
+                kind="dummy",
+                host="0.0.0.0",
+                port=9000,
+                options=contract.ParsedArguments(),
+                options_type=contract.ParsedArguments,
+                filesystem=fs,
+                connect_host=wildcard,
+            )
+
+    def test_implant_config_init__padded_kind_or_stray_output_path__raises_value_error(self, tmp_path: Path) -> None:
+        """Verify ImplantConfig rejects padded kind and output_path outside FILE mode."""
+
+        fs = contract.ImplantFilesystem.from_root(tmp_path)
+
+        with pytest.raises(ValueError, match="ImplantConfig.kind"):
+            contract.ImplantConfig(
+                kind=" dummy ",
+                host="127.0.0.1",
+                port=9000,
+                options=contract.ParsedArguments(),
+                options_type=contract.ParsedArguments,
+                filesystem=fs,
+            )
+
+        with pytest.raises(ValueError, match="launcher_output_path"):
+            contract.ImplantConfig(
+                kind="dummy",
+                host="127.0.0.1",
+                port=9000,
+                options=contract.ParsedArguments(),
+                options_type=contract.ParsedArguments,
+                filesystem=fs,
+                launcher_output_mode=config.LauncherOutputMode.TERMINAL,
+                launcher_output_path=tmp_path / "out.sh",
             )
 
     @pytest.mark.parametrize("bad_port", [4444.5, True, "4444"])
@@ -145,7 +208,7 @@ class TestLauncherDelivery:
 
         assert delivery.script == b"echo hello"
         assert delivery.kind == config.DEFAULT_LAUNCHER_KIND
-        assert delivery.kind == config.LauncherKind.STAGED
+        assert delivery.kind == config.LauncherKind.STAGELESS
         assert delivery.output_mode == config.DEFAULT_LAUNCHER_OUTPUT_MODE
         assert delivery.output_mode == config.LauncherOutputMode.TERMINAL
         assert delivery.output_path is None
@@ -288,6 +351,7 @@ class TestIImplantExtension:
         """Verify IImplantExtension base class defaults to stageless delivery only."""
 
         assert contract.IImplantExtension.supported_launcher_kinds == frozenset({config.LauncherKind.STAGELESS})
+        assert getattr(contract.IImplantExtension.__dict__["capabilities"].__func__, "__final__", False) is True
 
 
 class TestIImplantRuntime:
@@ -369,3 +433,4 @@ class TestIImplantProcessor:
 
         assert isinstance(processor, contract.IImplantProcessor)
         assert isinstance(processor.filesystem, contract.ImplantFilesystem)
+        assert "acknowledge" not in inspect.signature(contract.IImplantProcessor.render_launcher).parameters

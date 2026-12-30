@@ -59,7 +59,10 @@ class TestPySocketImplantConfig:
 
         fs = contract.ImplantFilesystem.from_root(tmp_path)
         options = py_socket.PySocketImplant.extract_options({})
-        cfg = py_socket.PySocketImplant.build_config("127.0.0.1", 9000, options, filesystem=fs)
+        cfg = dataclasses.replace(
+            py_socket.PySocketImplant.build_config("127.0.0.1", 9000, options, filesystem=fs),
+            launcher_kind=config.LauncherKind.STAGED,
+        )
 
         with pytest.raises(config.ParserError, match="Stager launcher file does not exist"):
             py_socket.PySocketImplant.validate(cfg)
@@ -72,7 +75,10 @@ class TestPySocketImplantRuntime:
         """Verify Stage-0 stager is a transport-agnostic one-liner and Stage 1 embeds the connector."""
 
         options = py_socket.PySocketImplant.extract_options({})
-        cfg = py_socket.PySocketImplant.build_config("192.168.1.50", 5555, options)
+        cfg = dataclasses.replace(
+            py_socket.PySocketImplant.build_config("192.168.1.50", 5555, options),
+            launcher_kind=config.LauncherKind.STAGED,
+        )
         connector = "def _connect(sock=None):\n    return sock"
         runtime = py_socket.PySocketImplant.build_runtime(cfg, client_connector=connector)
 

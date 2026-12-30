@@ -13,6 +13,7 @@ from . import (
     core,
     main,
     presentation,
+    sdk,
     transport,
     util,
 )
@@ -41,6 +42,7 @@ __all__ = [
     "core",
     "main",
     "presentation",
+    "sdk",
     "testing",
     "transport",
     "util",

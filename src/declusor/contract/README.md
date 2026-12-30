@@ -14,6 +14,7 @@ The **contract** package defines the pure domain interfaces (`@abstractmethod`),
 | `connection`   | Session connection protocol (`IConnection`) and lifecycle state machine (`ConnectionState`)                                       |
 | `controller`   | Controller request/result DTOs and declarative action signals (`CONTINUE`, `TERMINATE`)                                           |
 | `entry_point`  | Generic `IEntryPoint[T]` protocol for Python package entry point discovery                                                        |
+| `extension`    | Shared `IExtension[T]` base contract with `contract_api_version`, metadata, and CLI option hooks                                  |
 | `implant`      | Abstractions for autonomous implants (`IImplantExtension`, `IImplantRuntime`, `IImplantProcessor`)                                |
 | `input_source` | Interactive operator input and readline adapter interfaces (`IInputSource`, `IReadlineAdapter`)                                   |
 | `parser`       | Argument parser protocol (`IArgumentParser`) and typed option base (`ParsedArguments`)                                            |

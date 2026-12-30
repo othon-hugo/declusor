@@ -6,12 +6,13 @@ from dataclasses import dataclass
 from pathlib import Path
 from string import Template
 from types import MappingProxyType
-from typing import TYPE_CHECKING, Final
+from typing import TYPE_CHECKING, Final, final
 
 from declusor import config
 
 from ._validation import validate_endpoint_fields
 from .compatibility import ImplantCapabilities
+from .extension import IExtension
 
 if TYPE_CHECKING:
     from .connection import IConnection
@@ -74,6 +75,15 @@ class ImplantConfig[T: ParsedArguments]:
     launcher_wrapper: str | None = None
     """Optional shell invocation wrapper template."""
 
+    connect_host: str | None = None
+    """Optional remote connect address embedded in client launchers when binding a wildcard host."""
+
+    @property
+    def effective_connect_host(self) -> str:
+        """Return the remote address clients should dial (``connect_host`` or ``host``)."""
+
+        return self.connect_host if self.connect_host is not None else self.host
+
     def __post_init__(self) -> None:
         """Enforce fail-fast invariants on implant configuration fields."""
 
@@ -83,10 +93,14 @@ class ImplantConfig[T: ParsedArguments]:
             host=self.host,
             port=self.port,
             timeout=self.timeout,
+            connect_host=self.connect_host,
         )
 
         if self.launcher_output_mode is config.LauncherOutputMode.FILE and self.launcher_output_path is None:
             raise ValueError("ImplantConfig.launcher_output_path must be set when launcher_output_mode is FILE.")
+
+        if self.launcher_output_mode is not config.LauncherOutputMode.FILE and self.launcher_output_path is not None:
+            raise ValueError("ImplantConfig.launcher_output_path is only valid when launcher_output_mode is FILE.")
 
 
 @dataclass(frozen=True)
@@ -146,7 +160,7 @@ class ImplantFilesystem:
         )
 
 
-class IImplantExtension[T: ParsedArguments](ABC):
+class IImplantExtension[T: ParsedArguments](IExtension[T], ABC):
     """Extension point for registering configurable client implant implementations.
 
     Each autonomous implant subclasses ``ParsedArguments`` to declare its own
@@ -159,23 +173,8 @@ class IImplantExtension[T: ParsedArguments](ABC):
     wire transports.
     """
 
-    name: str = ""
-    """Unique identifier used to select the implant from the command line."""
-
-    description: str = ""
-    """Brief human-readable description shown in CLI help."""
-
-    version: str = "1.0.0"
-    """Semantic version of the client implant."""
-
-    author: str = ""
-    """Author or maintainer of the client implant."""
-
     target_runtime: str = ""
-    """Target runtime environment identifier (e.g. 'python', 'posix_sh') for M x N transport composition."""
-
-    options_type: type[T]
-    """The concrete TypedDict class for this implant's parsed options."""
+    """Target runtime environment identifier (e.g. 'python', 'bash') for M x N transport composition."""
 
     routes: "RouteTable" = MappingProxyType({})
     """Routes provided by this implant, keyed by their command names."""
@@ -190,6 +189,7 @@ class IImplantExtension[T: ParsedArguments](ABC):
     """Whether the implant protocol requires a binary-safe wire channel."""
 
     @classmethod
+    @final
     def capabilities(cls) -> ImplantCapabilities:
         """Return the immutable capability descriptor for this implant extension."""
 
@@ -486,7 +486,6 @@ class IImplantProcessor(ABC):
         port: int,
         /,
         *,
-        acknowledge: bytes = b"",
         kind: config.LauncherKind = config.LauncherKind.STAGELESS,
         client_connector: str = "",
     ) -> bytes:
@@ -495,7 +494,6 @@ class IImplantProcessor(ABC):
         Args:
             host: Host address embedded in the client script.
             port: Port embedded in the client script.
-            acknowledge: Optional client acknowledgment bytes embedded in the script.
             kind: Launcher strategy kind (STAGED or STAGELESS).
             client_connector: Target-side transport connector snippet rendered by the active transport.
 

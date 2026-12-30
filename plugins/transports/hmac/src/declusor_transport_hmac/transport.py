@@ -1,14 +1,15 @@
 """HMAC-SHA256 transport extension, runtime, and target-side initiator client connector."""
 
 import json
+import secrets
 from collections.abc import Mapping
 from pathlib import Path
 
-from declusor import config, contract, core, transport, util
+from declusor import config, contract, sdk, transport, util
 
 from .layer import HmacRole, HmacTransport
 
-_TEMPLATES = core.ConnectorTemplateStore(
+_TEMPLATES = sdk.ConnectorTemplateStore(
     "declusor_transport_hmac",
     Path(__file__).resolve().parent / "templates",
     transport_name="hmac",
@@ -48,7 +49,7 @@ class HmacTransportRuntime(contract.ITransportRuntime):
         self._config = transport_config
         self._role: HmacRole = role
         raw_key = transport_config.options.get("transport_key")
-        self._key = util.validate_non_empty_key(raw_key, label="HMAC transport key") if raw_key is not None else config.DEFAULT_HMAC_KEY
+        self._key = util.validate_non_empty_key(raw_key, label="HMAC transport key") if raw_key is not None else secrets.token_bytes(32)
 
     @property
     def key(self) -> bytes:
@@ -72,11 +73,20 @@ class HmacTransportRuntime(contract.ITransportRuntime):
 
         return HmacTransport(base_transport, self._key, role=self._role)
 
-    def render_client_connector(self, target_runtime: contract.TargetRuntimeId, /) -> str:
+    def render_client_connector(
+        self,
+        target_runtime: contract.TargetRuntimeId,
+        /,
+        *,
+        host: str | None = None,
+        port: int | None = None,
+    ) -> str:
         """Render the target-side HMAC initiator client connector for ``target_runtime``."""
 
-        validated_host = util.validate_host(self._config.host, label="HMAC transport host")
-        validated_port = util.validate_port(self._config.port, label="HMAC transport port")
+        effective_host = host if host is not None else self._config.effective_connect_host
+        effective_port = port if port is not None else self._config.port
+        validated_host = util.validate_host(effective_host, label="HMAC transport host")
+        validated_port = util.validate_port(effective_port, label="HMAC transport port")
 
         return _TEMPLATES.render(
             target_runtime,
@@ -105,7 +115,7 @@ class HmacTransportExtension(contract.ITransportExtension[HmacTransportConfig]):
     options_type = HmacTransportConfig
     """Parsed options schema type."""
 
-    supported_target_runtimes: frozenset[str] = _TEMPLATES.supported_runtimes
+    supported_runtimes: frozenset[str] = _TEMPLATES.supported_runtimes
     """Target runtimes derived directly from embedded connector templates."""
 
     @classmethod
@@ -115,7 +125,7 @@ class HmacTransportExtension(contract.ITransportExtension[HmacTransportConfig]):
         parser.add_argument(
             "--transport-key",
             dest="transport_key",
-            help="pre-shared key for HMAC-SHA256 transport authentication (default: built-in fallback key)",
+            help="pre-shared key for HMAC-SHA256 transport authentication (default: random 32-byte session key)",
             default=None,
             type=str,
         )

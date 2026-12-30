@@ -3,7 +3,7 @@
 from collections.abc import Mapping
 from pathlib import Path
 
-from declusor import config, contract, core
+from declusor import config, contract, sdk
 
 from .connection import DummyConnection
 from .filestore import DummyImplantFileStore
@@ -78,7 +78,7 @@ class DummyImplant(contract.IImplantExtension[DummyImplantConfig]):
     options_type = DummyImplantConfig
     """Parsed options schema type."""
 
-    routes = core.OFFICIAL_ROUTES
+    routes = sdk.OFFICIAL_ROUTES
     """Registered route mappings."""
 
     supported_launcher_kinds: frozenset[config.LauncherKind] = frozenset({config.LauncherKind.STAGED, config.LauncherKind.STAGELESS})

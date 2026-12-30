@@ -29,10 +29,10 @@ class Router(contract.IRouter):
 
         return self._locate_registration(route).help
 
-    def completion_mode(self, route: str, /) -> config.RouteCompletionMode:
-        """Return the argument completion mode registered for *route*."""
+    def completion_modes(self, route: str, /) -> tuple[config.RouteCompletionMode, ...]:
+        """Return the positional argument completion modes registered for *route*."""
 
-        return self._locate_registration(route).completion_mode
+        return self._locate_registration(route).completion_modes
 
     def connect(
         self,

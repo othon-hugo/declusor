@@ -141,7 +141,7 @@ class TestDeclusorParserTwoPassParsing:
 
         class _PosixOnlyTx(testing.DummyTransportExtension):
             name = "posix_only_tx"
-            supported_target_runtimes = frozenset({config.TargetRuntime.POSIX_SH.value})
+            supported_runtimes = frozenset({config.TargetRuntime.BASH.value})
 
         i_mgr = core.ImplantManager()
         i_mgr.register(testing.DummyImplant)

@@ -23,14 +23,16 @@ class DummyInputSource(contract.IInputSource):
         self.prompts: list[str] = []
         self.completer_configured: bool = False
         self.completer_routes: Sequence[str] = ()
-        self.completer_completions: Mapping[str, config.RouteCompletionMode] | None = None
+        self.completer_completions: Mapping[str, tuple[config.RouteCompletionMode, ...]] | None = None
         self.completer_assets_dir: Path | None = None
+        self.completer_modules_dir: Path | None = None
 
     def setup_completer(
         self,
         command_routes: Sequence[str],
         assets_dir: Path | None = None,
-        route_completions: Mapping[str, config.RouteCompletionMode] | None = None,
+        route_completions: Mapping[str, tuple[config.RouteCompletionMode, ...]] | None = None,
+        modules_dir: Path | None = None,
         /,
     ) -> None:
         """Record completer setup parameters for test assertion."""
@@ -39,6 +41,7 @@ class DummyInputSource(contract.IInputSource):
         self.completer_routes = command_routes
         self.completer_assets_dir = assets_dir
         self.completer_completions = route_completions
+        self.completer_modules_dir = modules_dir
 
     def feed_inputs(self, *lines: str) -> None:
         """Enqueue simulated input lines for read_command and read_raw."""

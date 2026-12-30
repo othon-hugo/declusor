@@ -4,7 +4,7 @@ import pytest
 
 from declusor import config, core, testing
 
-_ShellImplant = testing.make_dummy_implant("shell_test", target_runtime=config.TargetRuntime.POSIX_SH.value)
+_ShellImplant = testing.make_dummy_implant("shell_test", target_runtime=config.TargetRuntime.BASH.value)
 _BinaryImplant = testing.make_dummy_implant(
     "binary_test",
     target_runtime=config.TargetRuntime.PYTHON.value,
@@ -12,17 +12,17 @@ _BinaryImplant = testing.make_dummy_implant(
 )
 _TextOnlyTransport = testing.make_dummy_transport(
     "text_only",
-    supported_target_runtimes=frozenset({config.TargetRuntime.PYTHON.value}),
+    supported_runtimes=frozenset({config.TargetRuntime.PYTHON.value}),
     binary_safe=False,
     supports_socket_upgrade=False,
 )
 _PosixTransport = testing.make_dummy_transport(
     "posix_ok",
-    supported_target_runtimes=frozenset({config.TargetRuntime.PYTHON.value, config.TargetRuntime.POSIX_SH.value}),
+    supported_runtimes=frozenset({config.TargetRuntime.PYTHON.value, config.TargetRuntime.BASH.value}),
 )
 _PythonOnlyTransport = testing.make_dummy_transport(
     "py_only",
-    supported_target_runtimes=frozenset({config.TargetRuntime.PYTHON.value}),
+    supported_runtimes=frozenset({config.TargetRuntime.PYTHON.value}),
 )
 
 
@@ -62,7 +62,7 @@ class TestSessionCompatibilityEvaluation:
 
         assert report.is_compatible is False
         assert len(report.reasons) == 1
-        assert "posix_sh" in report.reasons[0]
+        assert "bash" in report.reasons[0]
         assert report.compatible_transports == ("posix_ok",)
         assert report.compatible_implants == ("binary_test",)
         with pytest.raises(config.IncompatibleSessionError, match=r"Try '-t posix_ok' or '-i binary_test'\."):

@@ -85,12 +85,13 @@ class TestITransportLayer:
         assert layer.timeout == 4.0
 
     def test_transport_layer_peer_address__delegates_to_underlying_transport(self) -> None:
-        """Verify peer_address property delegates directly to underlying transport."""
+        """Verify peer_address and metadata properties delegate directly to underlying transport."""
 
         inner = DummyTransport(peer_address="192.168.1.100:9999")
         layer = ConcreteTransportLayer(inner)
 
         assert layer.peer_address == "192.168.1.100:9999"
+        assert dict(layer.metadata) == dict(inner.metadata)
 
     def test_transport_layer_close__delegates_to_underlying_transport(self) -> None:
         """Verify close method delegates directly to underlying transport."""

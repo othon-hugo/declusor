@@ -7,22 +7,17 @@ import pytest
 from declusor import config
 
 
-class TestDeclusorImplantsEnum:
-    """Tests for DeclusorImplants enumeration."""
+class TestTargetRuntimeEnum:
+    """Tests for TargetRuntime enumeration."""
 
-    def test_declusor_implants__members__match_expected_string_values(self) -> None:
-        """Verify DeclusorImplants members map to their registered string identifiers."""
+    def test_target_runtime__members__match_expected_string_values(self) -> None:
+        """Verify TargetRuntime exposes only canonical runtime identifiers."""
 
-        assert config.DeclusorImplants.SHELL_SOCKET.value == "shell_socket"
-        assert config.DeclusorImplants.PY_SOCKET.value == "py_socket"
-        assert len(config.DeclusorImplants) == 2
-
-    def test_declusor_implants__subclass__is_str_enum(self) -> None:
-        """Verify DeclusorImplants is a StrEnum that behaves as a string."""
-
-        assert issubclass(config.DeclusorImplants, StrEnum)
-        assert isinstance(config.DeclusorImplants.SHELL_SOCKET, str)
-        assert config.DeclusorImplants.SHELL_SOCKET.value == "shell_socket"
+        assert issubclass(config.TargetRuntime, StrEnum)
+        assert config.TargetRuntime.PYTHON.value == "python"
+        assert config.TargetRuntime.BASH.value == "bash"
+        assert len(config.TargetRuntime) == 2
+        assert "POSIX_SH" not in dir(config.TargetRuntime)
 
 
 class TestLauncherOutputModeEnum:
@@ -283,23 +278,3 @@ class TestRouteCompletionModeEnum:
         """Verify RouteCompletionMode is a StrEnum."""
 
         assert issubclass(config.RouteCompletionMode, StrEnum)
-
-
-class TestDeclusorTransportsEnum:
-    """Tests for DeclusorTransports and TargetRuntime enumerations."""
-
-    def test_declusor_transports__members__match_expected_string_values(self) -> None:
-        """Verify DeclusorTransports members map to recognized built-in transport names."""
-
-        assert config.DeclusorTransports.TCP.value == "tcp"
-        assert config.DeclusorTransports.XOR.value == "xor"
-        assert config.DeclusorTransports.HMAC.value == "hmac"
-        assert len(config.DeclusorTransports) == 3
-
-    def test_declusor_transports__subclass__is_str_enum(self) -> None:
-        """Verify DeclusorTransports and TargetRuntime are StrEnums."""
-
-        assert issubclass(config.DeclusorTransports, StrEnum)
-        assert issubclass(config.TargetRuntime, StrEnum)
-        assert config.TargetRuntime.PYTHON.value == "python"
-        assert config.TargetRuntime.POSIX_SH.value == "posix_sh"

@@ -96,6 +96,7 @@ class TestTcpListenerLifecycle:
 
         assert not tcp_listener.is_closed
         assert tcp_listener.port > 0
+        assert tcp_listener.local_port == tcp_listener.port
 
     def test_tcp_listener_init__custom_int_subclass_port__binds_successfully(self) -> None:
         """Verify custom int subclass (such as parser Port) binds without CPython socket errors."""

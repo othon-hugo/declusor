@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from declusor import config, contract, core, testing
+from declusor import config, contract, core, sdk, testing
 
 
 class DummyValidPlugin(testing.DummyImplant):
@@ -13,7 +13,7 @@ class DummyValidPlugin(testing.DummyImplant):
 
     name = "dummy_valid"
     description = "A valid dummy implant for unit tests"
-    routes = {"eval": core.OFFICIAL_ROUTES["eval"]}
+    routes = {"eval": sdk.OFFICIAL_ROUTES["eval"]}
 
 
 def _write_synthetic_implant(
@@ -126,7 +126,7 @@ class TestPluginValidation:
         """A plugin route name must be non-empty after trimming."""
 
         class EmptyRouteNamePlugin(DummyValidPlugin):
-            routes = {"  ": core.OFFICIAL_ROUTES["eval"]}
+            routes = {"  ": sdk.OFFICIAL_ROUTES["eval"]}
 
         manager = core.ImplantManager()
 
@@ -137,7 +137,7 @@ class TestPluginValidation:
         """Routes that normalize to the same name are rejected before application setup."""
 
         class DuplicateNormalizedRoutesPlugin(DummyValidPlugin):
-            routes = {"custom": core.OFFICIAL_ROUTES["eval"], " custom ": core.OFFICIAL_ROUTES["eval"]}
+            routes = {"custom": sdk.OFFICIAL_ROUTES["eval"], " custom ": sdk.OFFICIAL_ROUTES["eval"]}
 
         manager = core.ImplantManager()
 
@@ -148,7 +148,7 @@ class TestPluginValidation:
         """Plugins cannot replace the application-owned help and exit routes."""
 
         class ReservedRoutePlugin(DummyValidPlugin):
-            routes = {"help": core.OFFICIAL_ROUTES["eval"]}
+            routes = {"help": sdk.OFFICIAL_ROUTES["eval"]}
 
         manager = core.ImplantManager()
 

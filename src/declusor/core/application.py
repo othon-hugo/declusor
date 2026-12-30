@@ -200,14 +200,15 @@ class Application:
             )
 
     def _prepare_completer(self, implant_config: contract.ImplantConfig[contract.ParsedArguments], /) -> None:
-        """Bind route names and completion policies to the active input source."""
+        """Bind route names, positional completion policies, and module directory to the input source."""
 
-        route_completions = {route: self._router.completion_mode(route) for route in self._router.routes}
+        route_completions = {route: self._router.completion_modes(route) for route in self._router.routes}
 
         self._input_source.setup_completer(
             self._router.routes,
             implant_config.filesystem.assets,
             route_completions,
+            implant_config.filesystem.modules,
         )
 
     def _deliver_launcher(

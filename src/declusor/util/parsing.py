@@ -8,16 +8,28 @@ from typing import Final, NoReturn, Protocol, Union, get_args, get_origin, get_t
 
 from declusor import config
 
+from .security import sanitize_terminal_text
+
 __all__ = [
+    "STATUS_ERR_PREFIX",
+    "STATUS_OK_PREFIX",
     "ArgumentDefinitions",
     "ParsedCommandArguments",
     "Parser",
     "build_command_parser",
     "extract_argument_definitions",
+    "format_status_error",
+    "format_status_ok",
     "parse_command_arguments",
     "parse_status_envelope",
     "split_command_line",
 ]
+
+STATUS_OK_PREFIX: Final[str] = "OK:"
+"""Canonical prefix marking a successful implant operation status envelope."""
+
+STATUS_ERR_PREFIX: Final[str] = "ERR:"
+"""Canonical prefix marking a failed implant operation status envelope."""
 
 _UNION_TYPES: Final = (Union, types.UnionType)
 _POSITIONAL_ONLY_PREFIX_CHAR: Final[str] = "\uffff"
@@ -234,12 +246,26 @@ def build_command_parser(definitions: ArgumentDefinitions) -> Parser:
     return parser
 
 
+def format_status_ok(payload: str = "", /) -> str:
+    """Format a canonical ``OK:<payload>`` status envelope line."""
+
+    return f"{STATUS_OK_PREFIX}{payload}"
+
+
+def format_status_error(reason: str, /) -> str:
+    """Format a sanitized canonical ``ERR:<reason>`` status envelope line."""
+
+    cleaned = sanitize_terminal_text(reason).strip() or "operation failed"
+
+    return f"{STATUS_ERR_PREFIX}{cleaned}"
+
+
 def parse_status_envelope(
     raw_response: bytes,
     /,
     *,
-    ok_prefix: str = "OK:",
-    err_prefix: str = "ERR:",
+    ok_prefix: str = STATUS_OK_PREFIX,
+    err_prefix: str = STATUS_ERR_PREFIX,
 ) -> tuple[bool, str]:
     """Parse a line-oriented ``OK:<payload>`` or ``ERR:<reason>`` protocol response.
 

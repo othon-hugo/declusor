@@ -7,6 +7,12 @@ from declusor import config
 type TargetRuntimeId = config.TargetRuntime | str
 
 
+def _is_canonical_token(value: object) -> bool:
+    """Return True when ``value`` is a non-empty string with no surrounding whitespace."""
+
+    return isinstance(value, str) and bool(value.strip()) and value == value.strip()
+
+
 @dataclass(frozen=True)
 class TransportCapabilities:
     """Declarative capability descriptor for a wire transport extension."""
@@ -26,9 +32,9 @@ class TransportCapabilities:
         if (
             not isinstance(self.supported_runtimes, frozenset)
             or not self.supported_runtimes
-            or not all(isinstance(rt, str) and rt.strip() for rt in self.supported_runtimes)
+            or not all(_is_canonical_token(rt) for rt in self.supported_runtimes)
         ):
-            raise ValueError("TransportCapabilities.supported_runtimes must be a non-empty frozenset of non-empty strings.")
+            raise ValueError("TransportCapabilities.supported_runtimes must be a non-empty frozenset of canonical strings.")
 
         if not isinstance(self.binary_safe, bool):
             raise TypeError("TransportCapabilities.binary_safe must be a bool.")
@@ -42,7 +48,7 @@ class ImplantCapabilities:
     """Declarative capability descriptor for a client implant extension."""
 
     target_runtime: str
-    """Target runtime environment required by this implant (e.g. 'python', 'posix_sh')."""
+    """Target runtime environment required by this implant (e.g. 'python', 'bash')."""
 
     supported_launcher_kinds: frozenset[config.LauncherKind]
     """Launcher delivery strategies supported by this implant (STAGED, STAGELESS)."""
@@ -56,8 +62,8 @@ class ImplantCapabilities:
     def __post_init__(self) -> None:
         """Enforce fail-fast invariants on declared implant capabilities."""
 
-        if not isinstance(self.target_runtime, str) or not self.target_runtime.strip():
-            raise ValueError("ImplantCapabilities.target_runtime must be a non-empty string.")
+        if not _is_canonical_token(self.target_runtime):
+            raise ValueError("ImplantCapabilities.target_runtime must be a non-empty string without surrounding whitespace.")
 
         if (
             not isinstance(self.supported_launcher_kinds, frozenset)
@@ -67,9 +73,11 @@ class ImplantCapabilities:
             raise ValueError("ImplantCapabilities.supported_launcher_kinds must be a non-empty frozenset of LauncherKind.")
 
         if self.supported_transports is not None and (
-            not isinstance(self.supported_transports, frozenset) or not all(isinstance(t, str) and t.strip() for t in self.supported_transports)
+            not isinstance(self.supported_transports, frozenset)
+            or not self.supported_transports
+            or not all(_is_canonical_token(t) for t in self.supported_transports)
         ):
-            raise ValueError("ImplantCapabilities.supported_transports must be None or a frozenset of non-empty strings.")
+            raise ValueError("ImplantCapabilities.supported_transports must be None or a non-empty frozenset of canonical strings.")
 
         if not isinstance(self.requires_binary_stream, bool):
             raise TypeError("ImplantCapabilities.requires_binary_stream must be a bool.")
@@ -95,13 +103,13 @@ class CompatibilityReport:
     """Sorted names of discovered implants compatible with the selected transport."""
 
     def __post_init__(self) -> None:
-        """Enforce non-empty implant and transport identifiers."""
+        """Enforce non-empty canonical implant and transport identifiers."""
 
-        if not isinstance(self.implant_name, str) or not self.implant_name.strip():
-            raise ValueError("CompatibilityReport.implant_name must be a non-empty string.")
+        if not _is_canonical_token(self.implant_name):
+            raise ValueError("CompatibilityReport.implant_name must be a non-empty string without surrounding whitespace.")
 
-        if not isinstance(self.transport_name, str) or not self.transport_name.strip():
-            raise ValueError("CompatibilityReport.transport_name must be a non-empty string.")
+        if not _is_canonical_token(self.transport_name):
+            raise ValueError("CompatibilityReport.transport_name must be a non-empty string without surrounding whitespace.")
 
     @property
     def is_compatible(self) -> bool:

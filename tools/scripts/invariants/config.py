@@ -53,10 +53,11 @@ LAYER_ALLOWED_IMPORTS: Final[dict[str, frozenset[str]]] = {
     "command": frozenset({"config", "util", "contract", "command"}),
     "presentation": frozenset({"config", "util", "contract", "presentation"}),
     "controller": frozenset({"config", "util", "contract", "command", "controller"}),
-    "core": frozenset({"config", "util", "contract", "controller", "core"}),
-    "app": frozenset({"config", "util", "contract", "controller", "presentation", "core", "app"}),
-    "main": frozenset({"config", "util", "contract", "presentation", "core", "app", "main"}),
-    "testing": frozenset({"config", "util", "contract", "command", "controller", "presentation", "core", "testing"}),
+    "sdk": frozenset({"config", "util", "contract", "controller", "sdk"}),
+    "core": frozenset({"config", "util", "contract", "controller", "sdk", "core"}),
+    "app": frozenset({"config", "util", "contract", "controller", "presentation", "sdk", "core", "app"}),
+    "main": frozenset({"config", "util", "contract", "presentation", "sdk", "core", "app", "main"}),
+    "testing": frozenset({"config", "util", "contract", "command", "controller", "presentation", "sdk", "core", "testing"}),
 }
 
 README_EXEMPT_PACKAGES: Final[frozenset[Path]] = frozenset({Path("."), Path("testing/doubles")})

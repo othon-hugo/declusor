@@ -22,10 +22,13 @@ class TestTransportCapabilities:
         assert caps.supports_socket_upgrade is False
 
     def test_init__empty_runtimes__raises_value_error(self) -> None:
-        """Reject empty supported_runtimes frozenset."""
+        """Reject empty or whitespace-padded supported_runtimes entries."""
 
         with pytest.raises(ValueError, match="non-empty frozenset"):
             contract.TransportCapabilities(supported_runtimes=frozenset())
+
+        with pytest.raises(ValueError, match="non-empty frozenset"):
+            contract.TransportCapabilities(supported_runtimes=frozenset({" python "}))
 
     def test_init__non_bool_flags__raises_type_error(self) -> None:
         """Reject non-boolean binary_safe or supports_socket_upgrade flags."""
@@ -55,11 +58,17 @@ class TestImplantCapabilities:
         assert caps.supported_transports == frozenset({"tcp", "hmac"})
 
     def test_init__empty_runtime_or_launchers__raises_value_error(self) -> None:
-        """Reject empty target_runtime or empty supported_launcher_kinds."""
+        """Reject empty or padded target_runtime, empty launchers, empty allowlist, or padded transports."""
 
         with pytest.raises(ValueError, match="target_runtime"):
             contract.ImplantCapabilities(
                 target_runtime="  ",
+                supported_launcher_kinds=frozenset({config.LauncherKind.STAGED}),
+            )
+
+        with pytest.raises(ValueError, match="target_runtime"):
+            contract.ImplantCapabilities(
+                target_runtime=" python ",
                 supported_launcher_kinds=frozenset({config.LauncherKind.STAGED}),
             )
 
@@ -69,9 +78,32 @@ class TestImplantCapabilities:
                 supported_launcher_kinds=frozenset(),
             )
 
+        with pytest.raises(ValueError, match="supported_transports"):
+            contract.ImplantCapabilities(
+                target_runtime="python",
+                supported_launcher_kinds=frozenset({config.LauncherKind.STAGELESS}),
+                supported_transports=frozenset(),
+            )
+
+        with pytest.raises(ValueError, match="supported_transports"):
+            contract.ImplantCapabilities(
+                target_runtime="python",
+                supported_launcher_kinds=frozenset({config.LauncherKind.STAGELESS}),
+                supported_transports=frozenset({" tcp "}),
+            )
+
 
 class TestCompatibilityReport:
     """Verify CompatibilityReport status properties and exception raising."""
+
+    def test_init__padded_names__raises_value_error(self) -> None:
+        """Reject leading or trailing whitespace in implant_name and transport_name."""
+
+        with pytest.raises(ValueError, match="implant_name"):
+            contract.CompatibilityReport(implant_name=" py_socket ", transport_name="tcp")
+
+        with pytest.raises(ValueError, match="transport_name"):
+            contract.CompatibilityReport(implant_name="py_socket", transport_name=" tcp ")
 
     def test_raise_if_incompatible__compatible_report__is_noop(self) -> None:
         """Do not raise when reasons tuple is empty."""

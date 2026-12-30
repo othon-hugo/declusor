@@ -28,13 +28,6 @@ _EXPLICIT_RELATIVE_PREFIXES: Final[tuple[str, str]] = ("./", "../")
 _MODULES_DIR_NAME: Final[str] = "modules"
 _HISTORY_FILE_MODE: Final[int] = 0o600
 _TOKEN_SPLIT_RE: Final[re.Pattern[str]] = re.compile(r"[ \t]+")
-_SINGLE_ARG_COMPLETION_ROUTES: Final[frozenset[str]] = frozenset(
-    {
-        config.OfficialRoute.LOAD.value,
-        config.OfficialRoute.EXECUTE.value,
-        config.OfficialRoute.UPLOAD.value,
-    }
-)
 
 
 class SystemReadlineAdapter(contract.IReadlineAdapter):
@@ -185,7 +178,8 @@ class TerminalInputSource(contract.IInputSource):
         self,
         command_routes: Sequence[str],
         assets_dir: Path | None = None,
-        route_completions: Mapping[str, config.RouteCompletionMode] | None = None,
+        route_completions: Mapping[str, tuple[config.RouteCompletionMode, ...]] | None = None,
+        modules_dir: Path | None = None,
         /,
         *,
         blocked_names: Collection[str] | None = None,
@@ -209,6 +203,7 @@ class TerminalInputSource(contract.IInputSource):
                 readline_adapter=self._readline,
                 command_routes=tuple(command_routes),
                 assets_dir=assets_dir,
+                modules_dir=modules_dir,
                 route_completions=route_completions,
                 blocked_names=active_blocked_names,
                 blocked_extensions=active_blocked_extensions,
@@ -343,7 +338,8 @@ class _CompleterConfig:
     readline_adapter: contract.IReadlineAdapter
     command_routes: tuple[str, ...]
     assets_dir: Path | None
-    route_completions: Mapping[str, config.RouteCompletionMode] | None
+    modules_dir: Path | None
+    route_completions: Mapping[str, tuple[config.RouteCompletionMode, ...]] | None
     blocked_names: frozenset[str]
     blocked_extensions: frozenset[str]
     working_dir: Path | None
@@ -394,31 +390,24 @@ class _LineCompleter:
             return []
 
         if leading_cmd == config.CoreRoute.HELP.value:
-            if _has_completed_first_arg(remainder):
+            if _count_completed_args(remainder) >= 1:
                 return []
 
             return [route for route in self._config.command_routes if route.startswith(text)]
 
-        if leading_cmd == config.OfficialRoute.DOWNLOAD.value:
-            if _has_completed_first_arg(remainder):
-                return self._complete_for_mode(config.RouteCompletionMode.HOST_PATH, text)
-
-            return []
-
-        if leading_cmd in _SINGLE_ARG_COMPLETION_ROUTES and _has_completed_first_arg(remainder):
-            return []
-
-        mode = self._resolve_completion_mode(leading_cmd)
+        arg_index = _count_completed_args(remainder)
+        mode = self._resolve_completion_mode(leading_cmd, arg_index)
 
         return self._complete_for_mode(mode, text)
 
-    def _resolve_completion_mode(self, leading_cmd: str) -> config.RouteCompletionMode:
-        """Determine the completion mode for a recognized route."""
+    def _resolve_completion_mode(self, leading_cmd: str, arg_index: int) -> config.RouteCompletionMode:
+        """Determine the positional completion mode for a recognized route and argument index."""
 
         if self._config.route_completions is not None:
-            return self._config.route_completions.get(leading_cmd, config.RouteCompletionMode.NONE)
+            modes = self._config.route_completions.get(leading_cmd, ())
+            return modes[arg_index] if arg_index < len(modes) else config.RouteCompletionMode.NONE
 
-        if self._config.assets_dir is None:
+        if self._config.assets_dir is None and arg_index == 0:
             return config.RouteCompletionMode.HOST_PATH
 
         return config.RouteCompletionMode.NONE
@@ -430,9 +419,17 @@ class _LineCompleter:
             case config.RouteCompletionMode.HOST_PATH:
                 return self._search_files(text, base_dir=None, restrict_to_base=False)
             case config.RouteCompletionMode.MODULE_PATH:
-                modules_dir = self._config.assets_dir / _MODULES_DIR_NAME if self._config.assets_dir is not None else None
-                base = modules_dir if modules_dir is not None and modules_dir.is_dir() else self._config.assets_dir
-                return self._search_files(text, base_dir=base, restrict_to_base=True)
+                if self._config.modules_dir is not None:
+                    base = self._config.modules_dir
+                elif self._config.assets_dir is not None:
+                    base = self._config.assets_dir / _MODULES_DIR_NAME
+                else:
+                    return []
+
+                if not base.is_dir():
+                    return []
+
+                return self._search_files(text, base_dir=base, restrict_to_base=True, strip_extension=True)
             case config.RouteCompletionMode.ASSET_PATH:
                 return self._search_files(text, base_dir=self._config.assets_dir, restrict_to_base=True)
             case config.RouteCompletionMode.NONE:
@@ -486,6 +483,7 @@ class _LineCompleter:
         *,
         base_dir: Path | None,
         restrict_to_base: bool,
+        strip_extension: bool = False,
     ) -> list[str]:
         """Search for files and directories matching ``search_term``."""
 
@@ -526,7 +524,7 @@ class _LineCompleter:
                 if os.path.isdir(filepath):
                     files.append(os.path.join(match_string, ""))
                 elif os.path.isfile(filepath):
-                    files.append(match_string)
+                    files.append(os.path.splitext(match_string)[0] if strip_extension else match_string)
         except OSError as error:
             warnings.warn(
                 f"Autocompletion skipped directory {target_dir!r}: {error}",
@@ -548,40 +546,42 @@ def _is_interactive_tty() -> bool:
         return False
 
 
-def _has_completed_first_arg(remainder: str) -> bool:
-    """Return True when a complete first argument is followed by unquoted whitespace."""
+def _count_completed_args(remainder: str) -> int:
+    """Count completed quote-aware argument tokens before the current cursor position."""
 
     in_quote: str | None = None
     escaped = False
-    seen_token = False
+    in_token = False
+    completed = 0
 
     for char in remainder:
         if escaped:
             escaped = False
-            seen_token = True
+            in_token = True
             continue
 
         if char == "\\" and in_quote != "'":
             escaped = True
-            seen_token = True
+            in_token = True
             continue
 
         if in_quote is not None:
             if char == in_quote:
                 in_quote = None
-            seen_token = True
+            in_token = True
             continue
 
         if char in ("'", '"'):
             in_quote = char
-            seen_token = True
+            in_token = True
             continue
 
         if char in (" ", "\t"):
-            if seen_token:
-                return True
+            if in_token:
+                completed += 1
+                in_token = False
             continue
 
-        seen_token = True
+        in_token = True
 
-    return False
+    return completed

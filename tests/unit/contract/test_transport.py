@@ -1,5 +1,7 @@
 """Unit tests verifying ITransport contracts and default methods."""
 
+import inspect
+
 import pytest
 
 from declusor import config, contract
@@ -101,6 +103,13 @@ class TestITransport:
         with pytest.raises(TypeError, match="positional-only"):
             transport.read_exact(count=5)  # type: ignore[call-arg]
 
+    def test_transport_metadata__defaults_to_empty_mapping(self) -> None:
+        """Verify ITransport.metadata returns an empty read-only mapping by default."""
+
+        transport = DummyTransport()
+
+        assert dict(transport.metadata) == {}
+
     def test_transport_read_exact__invalid_max_bytes__raises_type_or_value_error(self) -> None:
         """Reject boolean max_bytes with TypeError and negative max_bytes with ValueError."""
 
@@ -121,6 +130,11 @@ class TestITransportListener:
 
         with pytest.raises(TypeError, match="Can't instantiate abstract class"):
             contract.ITransportListener()  # type: ignore[abstract]
+
+    def test_transport_listener_abstract_methods__includes_local_port(self) -> None:
+        """Verify ITransportListener requires local_port property."""
+
+        assert "local_port" in contract.ITransportListener.__abstractmethods__
 
     def test_transport_listener_context_manager_scope__returns_self_and_closes_on_exit(self) -> None:
         """Verify context manager protocol returns self and closes listener upon exit."""
@@ -148,14 +162,14 @@ class TestITransportListener:
 class TestTransportConfig:
     """Test suite for TransportConfig fail-fast validation invariants."""
 
-    @pytest.mark.parametrize("bad_timeout", [float("nan"), float("inf"), float("-inf"), -1.0, True])
+    @pytest.mark.parametrize("bad_timeout", [float("nan"), float("inf"), float("-inf"), -1.0, 0.0, True])
     def test_transport_config_init__invalid_timeout__raises_value_error(
         self,
         bad_timeout: float | bool,
     ) -> None:
-        """Verify TransportConfig rejects NaN, infinite, negative, and boolean timeouts."""
+        """Verify TransportConfig rejects NaN, infinite, non-positive, and boolean timeouts."""
 
-        with pytest.raises(ValueError, match="TransportConfig.timeout must be finite and non-negative"):
+        with pytest.raises(ValueError, match="TransportConfig.timeout must be finite and positive"):
             contract.TransportConfig(
                 kind="tcp",
                 host="127.0.0.1",
@@ -164,3 +178,26 @@ class TestTransportConfig:
                 options_type=contract.ParsedArguments,
                 timeout=bad_timeout,
             )
+
+    def test_transport_config_and_extension__connect_host_and_capabilities_contract(self) -> None:
+        """Verify connect_host, render_client_connector signature, supported_runtimes, and @final capabilities."""
+
+        cfg = contract.TransportConfig(
+            kind="tcp",
+            host="0.0.0.0",
+            port=9000,
+            options=contract.ParsedArguments(),
+            options_type=contract.ParsedArguments,
+            connect_host="10.0.0.5",
+        )
+        assert cfg.effective_connect_host == "10.0.0.5"
+
+        sig = inspect.signature(contract.ITransportRuntime.render_client_connector)
+        assert sig.parameters["host"].kind is inspect.Parameter.KEYWORD_ONLY
+        assert sig.parameters["host"].default is None
+        assert sig.parameters["port"].kind is inspect.Parameter.KEYWORD_ONLY
+        assert sig.parameters["port"].default is None
+
+        assert "supported_runtimes" in dir(contract.ITransportExtension)
+        assert "supported_target_runtimes" not in dir(contract.ITransportExtension)
+        assert getattr(contract.ITransportExtension.__dict__["capabilities"].__func__, "__final__", False) is True

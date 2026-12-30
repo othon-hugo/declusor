@@ -74,7 +74,7 @@ class TestImplantConfigFactory:
             options=custom_opts,
             mode=config.ExecutionMode.CLI,
             timeout=15.0,
-            launcher_output_mode=config.LauncherOutputMode.SILENT,
+            launcher_output_mode=config.LauncherOutputMode.FILE,
             launcher_output_path=Path("/tmp/out.sh"),
             launcher_wrapper="bash -c '{}'",
         )
@@ -86,7 +86,7 @@ class TestImplantConfigFactory:
         assert cfg.options is custom_opts
         assert cfg.mode == config.ExecutionMode.CLI
         assert cfg.timeout == 15.0
-        assert cfg.launcher_output_mode == config.LauncherOutputMode.SILENT
+        assert cfg.launcher_output_mode == config.LauncherOutputMode.FILE
         assert cfg.launcher_output_path == Path("/tmp/out.sh")
         assert cfg.launcher_wrapper == "bash -c '{}'"
 

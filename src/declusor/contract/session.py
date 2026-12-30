@@ -29,13 +29,39 @@ class SessionConfig:
     """Validated configuration for the selected wire transport."""
 
     def __post_init__(self) -> None:
-        """Enforce non-null composition dependencies."""
+        """Enforce non-null composition dependencies and cross-axis endpoint consistency."""
 
         if self.implant is None:
             raise TypeError("SessionConfig: 'implant' cannot be None.")
 
         if self.transport is None:
             raise TypeError("SessionConfig: 'transport' cannot be None.")
+
+        if self.implant.host != self.transport.host:
+            raise ValueError(f"SessionConfig host mismatch: implant host {self.implant.host!r} must match transport host {self.transport.host!r}.")
+
+        if self.implant.port != self.transport.port:
+            raise ValueError(f"SessionConfig port mismatch: implant port {self.implant.port} must match transport port {self.transport.port}.")
+
+        if self.implant.connect_host != self.transport.connect_host:
+            raise ValueError(
+                f"SessionConfig connect_host mismatch: implant {self.implant.connect_host!r} must match transport {self.transport.connect_host!r}."
+            )
+
+        if self.implant.host in config.WILDCARD_BIND_HOSTS and self.implant.connect_host is None:
+            raise ValueError(f"SessionConfig requires 'connect_host' when binding to wildcard host {self.implant.host!r}.")
+
+    @property
+    def bind_host(self) -> str:
+        """Return the local listener bind address."""
+
+        return self.implant.host
+
+    @property
+    def connect_host(self) -> str:
+        """Return the remote address clients should dial."""
+
+        return self.implant.effective_connect_host
 
 
 @dataclass(frozen=True)
@@ -49,7 +75,7 @@ class SessionMetadata:
     """Identifier of the active wire transport (e.g. 'tcp')."""
 
     target_runtime: str | None = None
-    """Target runtime environment identifier (e.g. 'python', 'posix_sh')."""
+    """Target runtime environment identifier (e.g. 'python', 'bash')."""
 
     launcher_kind: config.LauncherKind | None = None
     """Launcher delivery strategy used to bootstrap the session."""

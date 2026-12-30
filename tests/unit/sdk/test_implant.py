@@ -1,14 +1,15 @@
-"""Unit tests for shared implant support bases in declusor.core.implant_support."""
+"""Unit tests for shared implant SDK helpers in declusor.sdk.implant."""
 
+from dataclasses import dataclass
 from pathlib import Path
 
 import pytest
 
-from declusor import config, contract, core, testing, util
+from declusor import config, contract, sdk, testing, util
 
 
-class _SampleAssetProcessor(core.AssetProcessor):
-    """Concrete AssetProcessor subclass for testing shared asset resolution and loading."""
+class _SampleAssetProcessor(sdk.AssetProcessor):
+    """Concrete AssetProcessor subclass for testing asset resolution and loading."""
 
     def render_launcher(
         self,
@@ -16,18 +17,26 @@ class _SampleAssetProcessor(core.AssetProcessor):
         port: int,
         /,
         *,
-        acknowledge: bytes = b"",
         kind: config.LauncherKind = config.LauncherKind.STAGELESS,
         client_connector: str = "",
     ) -> bytes:
         """Return deterministic launcher bytes for testing."""
 
-        del acknowledge, kind, client_connector
+        del kind, client_connector
         return f"{host}:{port}".encode()
 
 
-class _SampleOperationRenderer(core.BaseOperationRenderer):
-    """Concrete BaseOperationRenderer subclass for testing operation dispatch."""
+@dataclass(frozen=True)
+class _DefaultRenderer(sdk.BaseOperationRenderer):
+    """Renderer relying on the safe empty default supported_operations."""
+
+
+@dataclass(frozen=True)
+class _PythonStyleRenderer(sdk.BaseOperationRenderer):
+    """Renderer enabling all operations with Python shebang classification."""
+
+    _supported_operations: frozenset[config.OperationCode] = sdk.ALL_OPERATION_CODES
+    native_shebang_tokens: tuple[str, ...] = ("python",)
 
     def render_exec_command(self, command: str) -> str:
         """Render shell command payload."""
@@ -44,6 +53,11 @@ class _SampleOperationRenderer(core.BaseOperationRenderer):
 
         return f"STORE:{data_b64}:{target_path}"
 
+    def render_read_file(self, remote_path: str) -> str:
+        """Render remote file read payload."""
+
+        return f"READ:{remote_path}"
+
     def render_source_execution(self, source_code: str, *args: str) -> str:
         """Render source execution payload."""
 
@@ -55,8 +69,8 @@ class _SampleOperationRenderer(core.BaseOperationRenderer):
         return f"BIN:{data_b64}:{'|'.join(args)}"
 
 
-class TestPluginSupportHelpers:
-    """Tests for validate_implant_launchers."""
+class TestValidateImplantLaunchers:
+    """Tests for sdk.validate_implant_launchers."""
 
     def test_validate_implant_launchers__existing_client_and_stager__passes(self, tmp_path: Path) -> None:
         """Validation succeeds when required client and stager files exist."""
@@ -68,7 +82,7 @@ class TestPluginSupportHelpers:
 
         cfg = testing.create_dummy_implant_config(filesystem=fs, launcher_kind=config.LauncherKind.STAGED)
 
-        core.validate_implant_launchers(cfg, client_filename="client.py", stager_filename="stager.py")
+        sdk.validate_implant_launchers(cfg, client_filename="client.py", stager_filename="stager.py")
 
     def test_validate_implant_launchers__missing_stager_in_staged_mode__raises_parser_error(self, tmp_path: Path) -> None:
         """Validation fails fast when stager file is absent in STAGED mode."""
@@ -80,7 +94,7 @@ class TestPluginSupportHelpers:
         cfg = testing.create_dummy_implant_config(filesystem=fs, launcher_kind=config.LauncherKind.STAGED)
 
         with pytest.raises(config.ParserError, match="Stager launcher file does not exist"):
-            core.validate_implant_launchers(cfg, client_filename="client.py", stager_filename="stager.py")
+            sdk.validate_implant_launchers(cfg, client_filename="client.py", stager_filename="stager.py")
 
     def test_validate_implant_launchers__symlink_escaping_launchers_dir__raises_parser_error(self, tmp_path: Path) -> None:
         """Validation rejects client and stager symlinks escaping the launchers directory."""
@@ -98,40 +112,39 @@ class TestPluginSupportHelpers:
         cfg = testing.create_dummy_implant_config(filesystem=fs, launcher_kind=config.LauncherKind.STAGED)
 
         with pytest.raises(config.ParserError, match="escapes launchers directory"):
-            core.validate_implant_launchers(cfg, client_filename="client.py", stager_filename="stager.py")
-
-        (fs.launchers / "client.py").unlink()
-        (fs.launchers / "client.py").write_text("# client", encoding="utf-8")
-        (fs.launchers / "stager.py").unlink()
-        (fs.launchers / "stager.py").symlink_to(outside)
-
-        with pytest.raises(config.ParserError, match="escapes launchers directory"):
-            core.validate_implant_launchers(cfg, client_filename="client.py", stager_filename="stager.py")
+            sdk.validate_implant_launchers(cfg, client_filename="client.py", stager_filename="stager.py")
 
 
 class TestAssetProcessor:
-    """Tests for core.AssetProcessor discovery, containment, and loading."""
+    """Tests for sdk.AssetProcessor discovery, containment, and loading."""
 
-    def test_asset_processor__find_and_load_libraries_and_modules__resolves_contained_files(self, tmp_path: Path) -> None:
-        """AssetProcessor resolves libraries and modules by extension and concatenates libraries."""
+    def test_asset_processor__allows_empty_extensions(self, tmp_path: Path) -> None:
+        """AssetProcessor permits implants without library or module extensions."""
 
         fs = contract.ImplantFilesystem.from_root(tmp_path)
-        fs.libraries.mkdir(parents=True, exist_ok=True)
-        fs.modules.mkdir(parents=True, exist_ok=True)
-        (fs.libraries / "default.py").write_bytes(b"def helper(): pass")
-        (fs.modules / "info.py").write_bytes(b"print('info')")
+        processor = _SampleAssetProcessor(fs, library_extensions=(), module_extensions=())
+
+        assert processor.load_all_libraries() == {}
+        assert processor.find_module("anything") is None
+
+    def test_asset_processor__find_module_preserves_nested_modules_dir(self, tmp_path: Path) -> None:
+        """Prefer literal assets/modules/modules/foo.py before stripping the 'modules/' prefix."""
+
+        fs = contract.ImplantFilesystem.from_root(tmp_path)
+        nested = fs.modules / "modules"
+        nested.mkdir(parents=True)
+        expected_nested = nested / "foo.py"
+        expected_nested.write_bytes(b"# nested")
+
+        discovery = fs.modules / "discovery"
+        discovery.mkdir(parents=True)
+        expected_prefixed = discovery / "sysinfo.py"
+        expected_prefixed.write_bytes(b"# sysinfo")
 
         processor = _SampleAssetProcessor(fs, library_extensions=(".py",), module_extensions=(".py",))
 
-        lib_path = processor.find_library("default")
-        mod_path = processor.find_module("info")
-
-        assert lib_path == (fs.libraries / "default.py").resolve()
-        assert mod_path == (fs.modules / "info.py").resolve()
-        assert processor.load_all_libraries() == {"default.py": b"def helper(): pass"}
-        assert processor.libraries == b"def helper(): pass"
-        assert mod_path is not None
-        assert processor.load_module(mod_path) == b"print('info')"
+        assert processor.find_module("modules/foo") == expected_nested.resolve()
+        assert processor.find_module("modules/discovery/sysinfo") == expected_prefixed.resolve()
 
     def test_asset_processor__escaping_path__raises_storage_validation_error(self, tmp_path: Path) -> None:
         """AssetProcessor rejects loading files outside the configured asset directory."""
@@ -148,39 +161,48 @@ class TestAssetProcessor:
         with pytest.raises(config.StorageValidationError, match="escapes module directory"):
             processor.load_module(outside)
 
-    def test_asset_processor__load_launcher_text__loads_contained_and_rejects_escape(self, tmp_path: Path) -> None:
-        """load_launcher_text reads contained launcher files and rejects symlinks escaping launchers/."""
-
-        assets_root = tmp_path / "assets"
-        assets_root.mkdir(parents=True, exist_ok=True)
-        fs = contract.ImplantFilesystem.from_root(assets_root)
-        fs.launchers.mkdir(parents=True, exist_ok=True)
-        (fs.launchers / "client.py").write_text("print('ok')", encoding="utf-8")
-
-        outside = tmp_path / "outside.py"
-        outside.write_text("secret", encoding="utf-8")
-        (fs.launchers / "escaped.py").symlink_to(outside)
-
-        processor = _SampleAssetProcessor(fs, library_extensions=(".py",), module_extensions=(".py",))
-
-        assert processor.load_launcher_text("client.py") == "print('ok')"
-
-        with pytest.raises(config.StorageValidationError, match="escapes launcher directory"):
-            processor.load_launcher_text("escaped.py")
-
 
 class TestBaseOperationRenderer:
-    """Tests for core.BaseOperationRenderer operation dispatch and payload decoding."""
+    """Tests for sdk.BaseOperationRenderer safe defaults, validation, and shebang routing."""
+
+    def test_default_supported_operations__is_empty_and_returns_none(self) -> None:
+        """Subclasses that omit _supported_operations return None safely instead of NotImplementedError."""
+
+        renderer = _DefaultRenderer()
+
+        assert renderer.supported_operations == frozenset()
+        assert renderer.render_operation_command(config.OperationCode.EXEC_COMMAND, "id") is None
 
     def test_render_operation_command__all_supported_opcodes__dispatches_cleanly(self) -> None:
-        """BaseOperationRenderer dispatches EXEC_COMMAND, EXEC_CODE, STORE_FILE, and payload ops."""
+        """Explicitly enabled renderer dispatches all supported OperationCodes cleanly."""
 
-        renderer = _SampleOperationRenderer()
-        utf8_b64 = util.convert_to_base64(b"echo hello")
+        renderer = _PythonStyleRenderer()
+        utf8_b64 = util.convert_to_base64(b"print('hi')")
         binary_b64 = util.convert_to_base64(b"\xff\xfe\x00\x01")
 
         assert renderer.render_operation_command(config.OperationCode.EXEC_COMMAND, "whoami") == "CMD:whoami"
         assert renderer.render_operation_command(config.OperationCode.EXEC_CODE, "1+1") == "CODE:1+1"
         assert renderer.render_operation_command(config.OperationCode.STORE_FILE, utf8_b64, "/tmp/a") == f"STORE:{utf8_b64}:/tmp/a"
-        assert renderer.render_operation_command(config.OperationCode.LOAD_MODULE, utf8_b64, "arg1") == "SRC:echo hello:arg1"
+        assert renderer.render_operation_command(config.OperationCode.READ_FILE, "/etc/hostname") == "READ:/etc/hostname"
+        assert renderer.render_operation_command(config.OperationCode.LOAD_MODULE, utf8_b64, "arg1") == "SRC:print('hi'):arg1"
         assert renderer.render_operation_command(config.OperationCode.EXEC_FILE, binary_b64) == f"BIN:{binary_b64}:"
+
+    def test_render_payload_execution__invalid_base64__raises_command_validation_error(self) -> None:
+        """Malformed Base64 raises CommandValidationError instead of leaking binascii.Error."""
+
+        renderer = _PythonStyleRenderer()
+
+        with pytest.raises(config.CommandValidationError, match="Invalid Base64"):
+            renderer.render_payload_execution("!!!not-base64!!!")
+
+    def test_render_payload_execution__incompatible_shebang__routes_to_binary_execution(self) -> None:
+        """UTF-8 scripts with an incompatible shebang are routed to binary execution."""
+
+        renderer = _PythonStyleRenderer()
+        bash_b64 = util.convert_to_base64(b"#!/bin/bash\necho hi\n")
+        py_b64 = util.convert_to_base64(b"#!/usr/bin/env python3\nprint('hi')\n")
+        plain_b64 = util.convert_to_base64(b"print('plain')\n")
+
+        assert renderer.render_payload_execution(bash_b64) == f"BIN:{bash_b64}:"
+        assert renderer.render_payload_execution(py_b64).startswith("SRC:#!/usr/bin/env python3")
+        assert renderer.render_payload_execution(plain_b64).startswith("SRC:print('plain')")

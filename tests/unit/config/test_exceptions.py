@@ -58,6 +58,8 @@ class TestExceptionHierarchy:
         assert issubclass(config.ParserError, config.DeclusorException)
         assert issubclass(config.PromptError, config.DeclusorException)
         assert issubclass(config.InvalidOperation, config.DeclusorException)
+        assert issubclass(config.ExtensionRegistrationError, config.DeclusorException)
+        assert issubclass(config.ContractVersionMismatchError, config.DeclusorException)
 
 
 class TestDeclusorWarning:
@@ -420,6 +422,36 @@ class TestPromptError:
         assert str(err) == "invalid argument: '-p' (missing port value)"
 
 
+class TestExtensionLifecycleExceptions:
+    """Tests for ExtensionRegistrationError and ContractVersionMismatchError."""
+
+    def test_extension_registration_error__stores_message_and_name(self) -> None:
+        """Verify ExtensionRegistrationError preserves message and optional extension_name."""
+
+        err = config.ExtensionRegistrationError("duplicate extension", extension_name="demo")
+
+        assert str(err) == "duplicate extension"
+        assert err.extension_name == "demo"
+        assert isinstance(err, config.DeclusorException)
+
+    def test_contract_version_mismatch_error__stores_versions_and_formats_message(self) -> None:
+        """Verify ContractVersionMismatchError records versions and formats diagnostic text."""
+
+        err = config.ContractVersionMismatchError(
+            extension_name="legacy_agent",
+            declared_version=2,
+            expected_version=1,
+        )
+
+        assert err.extension_name == "legacy_agent"
+        assert err.declared_version == 2
+        assert err.expected_version == 1
+        assert "legacy_agent" in str(err)
+        assert "2" in str(err)
+        assert "1" in str(err)
+        assert isinstance(err, config.DeclusorException)
+
+
 class TestCatchAllDeclusorException:
     """Tests validating universal catchability via DeclusorException."""
 
@@ -446,6 +478,8 @@ class TestCatchAllDeclusorException:
             config.TransportNotFoundError("tx_not_found"),
             config.TransportValidationError("tx_val"),
             config.LauncherDeliveryError("launcher_delivery"),
+            config.ExtensionRegistrationError("ext_reg", extension_name="demo"),
+            config.ContractVersionMismatchError(extension_name="demo", declared_version=0, expected_version=1),
         ],
     )
     def test_catch_all__all_concrete_exceptions__caught_by_declusor_exception(self, exc_instance: config.DeclusorException) -> None:

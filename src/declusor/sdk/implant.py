@@ -1,12 +1,25 @@
-"""Shared implant infrastructure bases for asset processing, operation rendering, and validation."""
+"""Reusable implant SDK bases for asset processing, operation rendering, and launcher validation."""
 
+import binascii
 import os
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
-from typing import final
+from typing import Final, final
 
 from declusor import config, contract, util
+
+ALL_OPERATION_CODES: Final[frozenset[config.OperationCode]] = frozenset(
+    {
+        config.OperationCode.EXEC_COMMAND,
+        config.OperationCode.EXEC_CODE,
+        config.OperationCode.EXEC_FILE,
+        config.OperationCode.STORE_FILE,
+        config.OperationCode.READ_FILE,
+        config.OperationCode.LOAD_MODULE,
+    }
+)
+"""Complete set of canonical remote operation codes for explicit opt-in by renderers."""
 
 
 def validate_implant_launchers(
@@ -45,8 +58,8 @@ class AssetProcessor(contract.IImplantProcessor):
         filesystem: contract.ImplantFilesystem,
         /,
         *,
-        library_extensions: tuple[str, ...],
-        module_extensions: tuple[str, ...],
+        library_extensions: tuple[str, ...] = (),
+        module_extensions: tuple[str, ...] = (),
         library_separator: bytes = b"\n",
     ) -> None:
         """Initialize the asset processor with filesystem paths and permitted extensions."""
@@ -54,18 +67,12 @@ class AssetProcessor(contract.IImplantProcessor):
         if filesystem is None:
             raise TypeError("AssetProcessor: 'filesystem' cannot be None.")
 
-        if not library_extensions:
-            raise ValueError("AssetProcessor: 'library_extensions' must be non-empty.")
-
-        if not module_extensions:
-            raise ValueError("AssetProcessor: 'module_extensions' must be non-empty.")
-
         if library_separator is None:
             raise TypeError("AssetProcessor: 'library_separator' cannot be None.")
 
         self._filesystem = filesystem
-        self._library_extensions = library_extensions
-        self._module_extensions = module_extensions
+        self._library_extensions = tuple(library_extensions)
+        self._module_extensions = tuple(module_extensions)
         self._library_separator = library_separator
 
     @property
@@ -85,13 +92,33 @@ class AssetProcessor(contract.IImplantProcessor):
     def find_library(self, library_name: str, /) -> Path | None:
         """Find a standard library file by name within the implant's libraries directory."""
 
+        if not self._library_extensions:
+            return None
+
         return self._find_asset(library_name, base_dir=self._filesystem.libraries, extensions=self._library_extensions)
 
     def find_module(self, module_name: str, /) -> Path | None:
-        """Find a module file by name or relative path within the implant's modules directory."""
+        """Find a module file by name or relative path within the implant's modules directory.
+
+        Prefers the literal relative path first so genuine ``assets/modules/modules/*``
+        layouts resolve accurately before falling back to stripping an autocompleted
+        ``modules/`` prefix.
+        """
+
+        if not self._module_extensions:
+            return None
 
         stripped = module_name.strip()
+        direct = self._find_asset(stripped, base_dir=self._filesystem.modules, extensions=self._module_extensions)
+
+        if direct is not None:
+            return direct
+
         clean_name = stripped.removeprefix("modules/").removeprefix(f"modules{os.sep}")
+
+        if clean_name == stripped:
+            return None
+
         return self._find_asset(clean_name, base_dir=self._filesystem.modules, extensions=self._module_extensions)
 
     def load_library(self, library_path: Path | str, /) -> bytes:
@@ -113,7 +140,7 @@ class AssetProcessor(contract.IImplantProcessor):
         libraries: dict[str, bytes] = {}
         libraries_dir = self._filesystem.libraries
 
-        if not libraries_dir.is_dir():
+        if not self._library_extensions or not libraries_dir.is_dir():
             return libraries
 
         for item in sorted(libraries_dir.rglob("*")):
@@ -197,23 +224,19 @@ class AssetProcessor(contract.IImplantProcessor):
 
 @dataclass(frozen=True)
 class BaseOperationRenderer(contract.IOperationRenderer):
-    """Shared frozen base renderer implementing operation dispatch and payload decoding."""
+    """Shared frozen base renderer implementing explicit opt-in operation dispatch and payload decoding."""
 
-    _supported_operations: frozenset[config.OperationCode] = frozenset(
-        {
-            config.OperationCode.EXEC_COMMAND,
-            config.OperationCode.EXEC_CODE,
-            config.OperationCode.EXEC_FILE,
-            config.OperationCode.STORE_FILE,
-            config.OperationCode.READ_FILE,
-            config.OperationCode.LOAD_MODULE,
-        }
-    )
+    _supported_operations: frozenset[config.OperationCode] = frozenset()
+    """Explicitly supported operation codes; empty by default so unimplemented opcodes return None."""
+
+    native_shebang_tokens: tuple[str, ...] = ()
+    """Optional shebang tokens compatible with in-memory source execution (e.g. ``('python',)``)."""
 
     def __post_init__(self) -> None:
-        """Ensure supported operations remain an immutable frozenset."""
+        """Ensure supported operations and shebang tokens remain immutable tuples/frozensets."""
 
         object.__setattr__(self, "_supported_operations", frozenset(self._supported_operations))
+        object.__setattr__(self, "native_shebang_tokens", tuple(self.native_shebang_tokens))
 
     @property
     def supported_operations(self) -> frozenset[config.OperationCode]:
@@ -273,17 +296,34 @@ class BaseOperationRenderer(contract.IOperationRenderer):
         raise NotImplementedError
 
     def render_payload_execution(self, data_b64: str, *args: str) -> str:
-        """Decode UTF-8 text scripts to source execution, or fall back to binary execution.
+        """Decode UTF-8 scripts matching the native runtime to source execution, else binary execution.
 
         Raises:
-            binascii.Error: If ``data_b64`` is not valid Base64.
+            config.CommandValidationError: If ``data_b64`` is not valid Base64.
         """
 
-        raw_bytes = util.convert_base64_to_bytes(data_b64)
+        try:
+            raw_bytes = util.convert_base64_to_bytes(data_b64)
+        except (binascii.Error, ValueError, TypeError) as error:
+            raise config.CommandValidationError(f"Invalid Base64 payload: {error}", field="payload") from error
 
         try:
             source_code = raw_bytes.decode("utf-8")
         except UnicodeDecodeError:
             return self.render_binary_execution(data_b64, *args)
 
+        if self.native_shebang_tokens and not _matches_native_shebang(source_code, self.native_shebang_tokens):
+            return self.render_binary_execution(data_b64, *args)
+
         return self.render_source_execution(source_code, *args)
+
+
+def _matches_native_shebang(source_code: str, tokens: tuple[str, ...]) -> bool:
+    """Return True when source has no shebang or its first-line shebang names a compatible runtime."""
+
+    if not source_code.startswith("#!"):
+        return True
+
+    first_line = source_code.splitlines()[0].lower()
+
+    return any(token.lower() in first_line for token in tokens)

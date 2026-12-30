@@ -54,9 +54,9 @@ class TestIRouter:
                 registration = self._routes.get(route)
                 return registration.help if registration is not None else contract.RouteHelp()
 
-            def completion_mode(self, route: str, /) -> config.RouteCompletionMode:
+            def completion_modes(self, route: str, /) -> tuple[config.RouteCompletionMode, ...]:
                 registration = self._routes.get(route)
-                return registration.completion_mode if registration is not None else config.RouteCompletionMode.NONE
+                return registration.completion_modes if registration is not None else ()
 
             def connect(self, route: str, registration: contract.RouteRegistration, /) -> None:
                 self._routes[route] = registration
@@ -70,10 +70,27 @@ class TestIRouter:
         assert len(router.routes) == 0
 
         registration = contract.RouteRegistration(_sample_controller, contract.RouteHelp("Sample.", "More details."))
+        assert registration.completion_modes == ()
         router.connect("sample", registration)
         assert tuple(router.routes) == ("sample",)
         assert router.locate("sample") is _sample_controller
         assert router.help("sample") == contract.RouteHelp("Sample.", "More details.")
+        assert router.completion_modes("sample") == ()
+
+    def test_route_registration__invalid_completion_modes__raises_type_error(self) -> None:
+        """Reject non-tuple or non-RouteCompletionMode completion_modes entries."""
+
+        with pytest.raises(TypeError, match="tuple"):
+            contract.RouteRegistration(
+                _sample_controller,
+                completion_modes=[config.RouteCompletionMode.HOST_PATH],  # type: ignore[arg-type]
+            )
+
+        with pytest.raises(TypeError, match="RouteCompletionMode"):
+            contract.RouteRegistration(
+                _sample_controller,
+                completion_modes=("host_path",),  # type: ignore[arg-type]
+            )
 
 
 class TestDummyRouterContract:

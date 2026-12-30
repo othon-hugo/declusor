@@ -162,28 +162,28 @@ class TestRouterResolution:
         assert exc_info.value.route == "SAMPLE"
 
 
-class TestRouterCompletionMode:
-    """Tests verifying route completion mode resolution on Router."""
+class TestRouterCompletionModes:
+    """Tests verifying positional route completion mode resolution on Router."""
 
-    def test_router__completion_mode__returns_registered_completion_mode(self) -> None:
-        """Completion mode returns the mode stored in route registration."""
+    def test_router__completion_modes__returns_registered_completion_modes(self) -> None:
+        """Completion modes return the positional tuple stored in route registration."""
 
         router = core.Router()
         registration = contract.RouteRegistration(
             _sample_controller,
-            completion_mode=config.RouteCompletionMode.HOST_PATH,
+            completion_modes=(config.RouteCompletionMode.HOST_PATH,),
         )
         router.connect("upload", registration)
 
-        assert router.completion_mode("upload") == config.RouteCompletionMode.HOST_PATH
+        assert router.completion_modes("upload") == (config.RouteCompletionMode.HOST_PATH,)
 
-    def test_router__completion_mode_unregistered_route__raises_router_error(self) -> None:
-        """Completion mode raises RouterError when querying an unregistered route."""
+    def test_router__completion_modes_unregistered_route__raises_router_error(self) -> None:
+        """Completion modes raise RouterError when querying an unregistered route."""
 
         router = core.Router()
 
         with pytest.raises(config.RouterError) as exc_info:
-            router.completion_mode("nonexistent")
+            router.completion_modes("nonexistent")
 
         assert exc_info.value.route == "nonexistent"
 

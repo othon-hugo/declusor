@@ -120,9 +120,9 @@ def render_transport_files(name: str) -> dict[str, str]:
         from collections.abc import Mapping
         from pathlib import Path
 
-        from declusor import config, contract, core, transport, util
+        from declusor import config, contract, sdk, transport, util
 
-        _TEMPLATES = core.ConnectorTemplateStore(
+        _TEMPLATES = sdk.ConnectorTemplateStore(
             "{pkg_name}",
             Path(__file__).resolve().parent / "templates",
             transport_name="{name}",
@@ -164,11 +164,20 @@ def render_transport_files(name: str) -> dict[str, str]:
 
                 return base_transport
 
-            def render_client_connector(self, target_runtime: contract.TargetRuntimeId, /) -> str:
+            def render_client_connector(
+                self,
+                target_runtime: contract.TargetRuntimeId,
+                /,
+                *,
+                host: str | None = None,
+                port: int | None = None,
+            ) -> str:
                 """Render the target-side client connector for ``target_runtime``."""
 
-                validated_host = util.validate_host(self._config.host, label="{name} transport host")
-                validated_port = util.validate_port(self._config.port, label="{name} transport port")
+                effective_host = host if host is not None else self._config.effective_connect_host
+                effective_port = port if port is not None else self._config.port
+                validated_host = util.validate_host(effective_host, label="{name} transport host")
+                validated_port = util.validate_port(effective_port, label="{name} transport port")
 
                 return _TEMPLATES.render(
                     target_runtime,
@@ -195,7 +204,7 @@ def render_transport_files(name: str) -> dict[str, str]:
             options_type = {cfg_cls}
             """Parsed options schema type."""
 
-            supported_target_runtimes: frozenset[str] = _TEMPLATES.supported_runtimes
+            supported_runtimes: frozenset[str] = _TEMPLATES.supported_runtimes
             """Target runtimes derived from embedded connector templates."""
 
             @classmethod
@@ -573,7 +582,7 @@ def render_implant_files(name: str) -> dict[str, str]:
         from types import MappingProxyType
         from typing import Final
 
-        from declusor import config, contract, core
+        from declusor import config, contract, sdk
 
         from .connection import {conn_cls}
         from .renderer import {renderer_cls}
@@ -610,8 +619,8 @@ def render_implant_files(name: str) -> dict[str, str]:
 
             routes = MappingProxyType(
                 {{
-                    config.OfficialRoute.COMMAND.value: core.OFFICIAL_ROUTES[config.OfficialRoute.COMMAND.value],
-                    config.OfficialRoute.INFO.value: core.OFFICIAL_ROUTES[config.OfficialRoute.INFO.value],
+                    config.OfficialRoute.COMMAND.value: sdk.OFFICIAL_ROUTES[config.OfficialRoute.COMMAND.value],
+                    config.OfficialRoute.INFO.value: sdk.OFFICIAL_ROUTES[config.OfficialRoute.INFO.value],
                 }}
             )
             """Immutable supported route table mappings."""
@@ -663,7 +672,7 @@ def render_implant_files(name: str) -> dict[str, str]:
             def validate(cls, implant_config: contract.ImplantConfig[{cfg_cls}], /) -> None:
                 """Validate the {name} client configuration."""
 
-                core.validate_implant_launchers(
+                sdk.validate_implant_launchers(
                     implant_config,
                     client_filename=_CLIENT_FILENAME,
                     stager_filename=_STAGER_FILENAME,
@@ -682,7 +691,7 @@ def render_implant_files(name: str) -> dict[str, str]:
                 return {runtime_cls}(implant_config, client_connector=client_connector)
 
 
-        class {proc_cls}(core.AssetProcessor):
+        class {proc_cls}(sdk.AssetProcessor):
             """Filesystem adapter for {name} launchers, libraries, and modules."""
 
             def __init__(
@@ -705,7 +714,6 @@ def render_implant_files(name: str) -> dict[str, str]:
                 port: int,
                 /,
                 *,
-                acknowledge: bytes = b"",
                 kind: config.LauncherKind = config.LauncherKind.STAGELESS,
                 client_connector: str = "",
             ) -> bytes:

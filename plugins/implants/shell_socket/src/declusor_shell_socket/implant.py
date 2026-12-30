@@ -5,7 +5,7 @@ from pathlib import Path
 from types import MappingProxyType
 from typing import Final
 
-from declusor import config, contract, core, util
+from declusor import config, contract, sdk, util
 
 from .connection import ShellSocketConnection
 from .renderer import ShellSocketRenderer
@@ -40,7 +40,7 @@ class ShellSocketImplant(contract.IImplantExtension[ShellSocketConfig]):
     author = "Declusor Team"
     """Author identifier."""
 
-    target_runtime = config.TargetRuntime.POSIX_SH.value
+    target_runtime = config.TargetRuntime.BASH.value
     """Target runtime environment identifier for M x N transport composition."""
 
     options_type = ShellSocketConfig
@@ -48,13 +48,13 @@ class ShellSocketImplant(contract.IImplantExtension[ShellSocketConfig]):
 
     routes = MappingProxyType(
         {
-            config.OfficialRoute.LOAD.value: core.OFFICIAL_ROUTES[config.OfficialRoute.LOAD.value],
-            config.OfficialRoute.COMMAND.value: core.OFFICIAL_ROUTES[config.OfficialRoute.COMMAND.value],
-            config.OfficialRoute.SHELL.value: core.OFFICIAL_ROUTES[config.OfficialRoute.SHELL.value],
-            config.OfficialRoute.UPLOAD.value: core.OFFICIAL_ROUTES[config.OfficialRoute.UPLOAD.value],
-            config.OfficialRoute.DOWNLOAD.value: core.OFFICIAL_ROUTES[config.OfficialRoute.DOWNLOAD.value],
-            config.OfficialRoute.EXECUTE.value: core.OFFICIAL_ROUTES[config.OfficialRoute.EXECUTE.value],
-            config.OfficialRoute.INFO.value: core.OFFICIAL_ROUTES[config.OfficialRoute.INFO.value],
+            config.OfficialRoute.LOAD.value: sdk.OFFICIAL_ROUTES[config.OfficialRoute.LOAD.value],
+            config.OfficialRoute.COMMAND.value: sdk.OFFICIAL_ROUTES[config.OfficialRoute.COMMAND.value],
+            config.OfficialRoute.SHELL.value: sdk.OFFICIAL_ROUTES[config.OfficialRoute.SHELL.value],
+            config.OfficialRoute.UPLOAD.value: sdk.OFFICIAL_ROUTES[config.OfficialRoute.UPLOAD.value],
+            config.OfficialRoute.DOWNLOAD.value: sdk.OFFICIAL_ROUTES[config.OfficialRoute.DOWNLOAD.value],
+            config.OfficialRoute.EXECUTE.value: sdk.OFFICIAL_ROUTES[config.OfficialRoute.EXECUTE.value],
+            config.OfficialRoute.INFO.value: sdk.OFFICIAL_ROUTES[config.OfficialRoute.INFO.value],
         }
     )
     """Immutable supported route table mappings."""
@@ -66,6 +66,9 @@ class ShellSocketImplant(contract.IImplantExtension[ShellSocketConfig]):
         }
     )
     """Set of supported launcher delivery kinds."""
+
+    requires_binary_stream: bool = True
+    """Protocol frames use raw NUL delimiters and require a binary-safe wire transport."""
 
     @classmethod
     def configure_parser(cls, parser: contract.IArgumentParser, /) -> None:
@@ -107,7 +110,7 @@ class ShellSocketImplant(contract.IImplantExtension[ShellSocketConfig]):
     def validate(cls, implant_config: contract.ImplantConfig[ShellSocketConfig], /) -> None:
         """Validate the shell_socket client configuration."""
 
-        core.validate_implant_launchers(
+        sdk.validate_implant_launchers(
             implant_config,
             client_filename=_CLIENT_FILENAME,
             stager_filename=_STAGER_FILENAME,
@@ -213,7 +216,7 @@ class ShellSocketRuntime(contract.IImplantRuntime):
         )
 
 
-class ShellSocketProcessor(core.AssetProcessor):
+class ShellSocketProcessor(sdk.AssetProcessor):
     """Filesystem adapter for shell implant templates, libraries and payloads."""
 
     def __init__(
@@ -237,13 +240,11 @@ class ShellSocketProcessor(core.AssetProcessor):
         port: int,
         /,
         *,
-        acknowledge: bytes = b"",
         kind: config.LauncherKind = config.LauncherKind.STAGELESS,
         client_connector: str = "",
     ) -> bytes:
         """Read, interpolate, and render the client launcher script."""
 
-        del acknowledge
         validated_host = util.validate_host(host, label="Host")
         validated_port = util.validate_port(port, label="Port")
 

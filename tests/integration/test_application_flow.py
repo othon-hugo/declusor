@@ -77,7 +77,7 @@ class TestApplicationIntegration:
 
         class _PosixOnlyTransport(testing.DummyTransportExtension):
             name = "posix_only_transport"
-            supported_target_runtimes = frozenset({config.TargetRuntime.POSIX_SH.value})
+            supported_runtimes = frozenset({config.TargetRuntime.BASH.value})
 
         harness = make_in_memory_app(transport_ext=_PosixOnlyTransport)
         session_config = testing.create_dummy_session_config(

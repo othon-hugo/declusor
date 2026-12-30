@@ -2,17 +2,20 @@
 
 from dataclasses import dataclass
 
-from declusor import core, util
+from declusor import config, sdk, util
 
 
 @dataclass(frozen=True)
-class ShellSocketRenderer(core.BaseOperationRenderer):
+class ShellSocketRenderer(sdk.BaseOperationRenderer):
     """Translates OperationCode values to Bash shell command strings.
 
     Composes primitive helper calls (storage, execution, encoding) into
     executable Bash shell statements evaluated by the client launcher. This
     renderer is pure data — it never performs I/O.
     """
+
+    _supported_operations: frozenset[config.OperationCode] = sdk.ALL_OPERATION_CODES
+    native_shebang_tokens: tuple[str, ...] = ("sh", "bash")
 
     def render_exec_command(self, command: str) -> str:
         """Render shell command execution statement."""

@@ -4,9 +4,9 @@ import json
 from collections.abc import Mapping
 from pathlib import Path
 
-from declusor import config, contract, core, transport, util
+from declusor import config, contract, sdk, transport, util
 
-_TEMPLATES = core.ConnectorTemplateStore(
+_TEMPLATES = sdk.ConnectorTemplateStore(
     "declusor_transport_tcp",
     Path(__file__).resolve().parent / "templates",
     transport_name="tcp",
@@ -48,11 +48,20 @@ class TcpTransportRuntime(contract.ITransportRuntime):
 
         return base_transport
 
-    def render_client_connector(self, target_runtime: contract.TargetRuntimeId, /) -> str:
+    def render_client_connector(
+        self,
+        target_runtime: contract.TargetRuntimeId,
+        /,
+        *,
+        host: str | None = None,
+        port: int | None = None,
+    ) -> str:
         """Render the target-side plain TCP client connector for ``target_runtime``."""
 
-        validated_host = util.validate_host(self._config.host, label="TCP transport host")
-        validated_port = util.validate_port(self._config.port, label="TCP transport port")
+        effective_host = host if host is not None else self._config.effective_connect_host
+        effective_port = port if port is not None else self._config.port
+        validated_host = util.validate_host(effective_host, label="TCP transport host")
+        validated_port = util.validate_port(effective_port, label="TCP transport port")
 
         if target_runtime == config.TargetRuntime.PYTHON.value:
             return _TEMPLATES.render(
@@ -86,7 +95,7 @@ class TcpTransportExtension(contract.ITransportExtension[TcpTransportConfig]):
     options_type = TcpTransportConfig
     """Parsed options schema type."""
 
-    supported_target_runtimes: frozenset[str] = _TEMPLATES.supported_runtimes
+    supported_runtimes: frozenset[str] = _TEMPLATES.supported_runtimes
     """Target runtimes derived directly from embedded connector templates."""
 
     @classmethod
