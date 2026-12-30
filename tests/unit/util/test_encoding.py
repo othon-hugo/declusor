@@ -360,3 +360,25 @@ class TestXorBytes:
 
         with pytest.raises(TypeError, match="integer"):
             encoding.xor_bytes(b"data", b"key", offset=True)
+
+    def test_xor_bytes__multi_block_large_payload_with_offset_and_leading_zeros__matches_bytewise_reference(self) -> None:
+        """Block-wise XOR matches byte-by-byte reference across multiple 64 KiB blocks and oversized keys."""
+
+        prime_key = bytes((i * 13 + 7) % 256 for i in range(17))
+        large_key = bytes((i * 29 + 3) % 256 for i in range(70_000))
+        payload = prime_key[:10] + bytes(i % 256 for i in range(150_000))
+        offset = 13
+
+        expected_prime = bytes(b ^ prime_key[(offset + i) % len(prime_key)] for i, b in enumerate(payload))
+        actual_prime = encoding.xor_bytes(payload, prime_key, offset=offset)
+        assert actual_prime == expected_prime
+        assert actual_prime.startswith(bytes(b ^ prime_key[(offset + i) % len(prime_key)] for i, b in enumerate(payload[:10])))
+
+        # Force leading zero bytes after XOR with prime_key starting at offset 0.
+        zero_prefix_payload = prime_key + b"\x00\x01\x02" + b"Z" * 100_000
+        expected_zero = bytes(b ^ prime_key[i % len(prime_key)] for i, b in enumerate(zero_prefix_payload))
+        assert encoding.xor_bytes(zero_prefix_payload, prime_key, offset=0) == expected_zero
+
+        # Oversized key (> 64 KiB) with non-zero offset and multi-block payload.
+        expected_large = bytes(b ^ large_key[(offset + i) % len(large_key)] for i, b in enumerate(payload))
+        assert encoding.xor_bytes(payload, large_key, offset=offset) == expected_large

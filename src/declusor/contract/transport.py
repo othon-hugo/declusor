@@ -188,9 +188,16 @@ class ITransport(ABC):
 
         while len(buffer) < count:
             remaining = count - len(buffer)
-            chunk = self.read(min(remaining, config.DEFAULT_BUFFER_SIZE))
+
+            try:
+                chunk = self.read(min(remaining, config.DEFAULT_BUFFER_SIZE))
+            except (config.ConnectionTimeoutError, config.ConnectionClosed, config.ConnectionError):
+                if buffer:
+                    self.close()
+                raise
 
             if not chunk:
+                self.close()
                 raise config.ConnectionClosed(f"Transport closed prematurely: expected {count} bytes, received {len(buffer)}.")
 
             buffer.extend(chunk)

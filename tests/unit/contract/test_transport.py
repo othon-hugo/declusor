@@ -66,12 +66,50 @@ class TestITransport:
         assert remaining_chunk == b"EFGHIJ"
 
     def test_transport_read_exact_premature_eof__raises_connection_closed(self) -> None:
-        """Verify read_exact raises ConnectionClosed if EOF occurs before count bytes are read."""
+        """Verify read_exact closes fail-closed and raises ConnectionClosed on premature EOF."""
 
         transport = DummyTransport(incoming_data=b"short")
 
         with pytest.raises(config.ConnectionClosed, match="Transport closed prematurely: expected 10 bytes, received 5."):
             transport.read_exact(10)
+
+        assert transport.is_closed is True
+
+    def test_transport_read_exact__timeout_at_zero_bytes__leaves_transport_open(self) -> None:
+        """Verify timeout before any byte is consumed leaves the transport open."""
+
+        transport = DummyTransport()
+        transport.simulate_error_on_next_read(config.ConnectionTimeoutError("boundary timeout"))
+
+        with pytest.raises(config.ConnectionTimeoutError, match="boundary timeout"):
+            transport.read_exact(8)
+
+        assert transport.is_closed is False
+
+    def test_transport_read_exact__timeout_after_partial_bytes__closes_transport_fail_closed(self) -> None:
+        """Verify timeout after partial bytes closes the transport to prevent stream desync."""
+
+        class _PartialFailTransport(DummyTransport):
+            def __init__(self, error: Exception) -> None:
+                super().__init__(incoming_chunks=[b"ABCD"])
+                self._error = error
+                self._calls = 0
+
+            def read(self, max_bytes: int = config.DEFAULT_BUFFER_SIZE, /) -> bytes:
+                self._calls += 1
+                if self._calls == 2:
+                    raise self._error
+                return super().read(max_bytes)
+
+        timeout_transport = _PartialFailTransport(config.ConnectionTimeoutError("mid-read timeout"))
+        with pytest.raises(config.ConnectionTimeoutError, match="mid-read timeout"):
+            timeout_transport.read_exact(8)
+        assert timeout_transport.is_closed is True
+
+        error_transport = _PartialFailTransport(config.ConnectionError("mid-read error"))
+        with pytest.raises(config.ConnectionError, match="mid-read error"):
+            error_transport.read_exact(8)
+        assert error_transport.is_closed is True
 
     def test_transport_context_manager_scope__returns_self_and_closes_on_exit(self) -> None:
         """Verify context manager protocol returns self and closes transport upon exit."""

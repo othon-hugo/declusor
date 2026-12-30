@@ -1,1 +1,1 @@
-exec 3<>"/dev/tcp/{host}/{port}" || exit 1
+if ! {{ true >&3; }} 2>/dev/null; then exec 3<>"/dev/tcp/{host}/{port}" || exit 1; fi

@@ -3,94 +3,216 @@ import hmac
 import os
 import socket
 import struct
+import threading
 _HMAC_MAX = {max_frame_size}
+_TO = {timeout}
+_HTO = 10.0
+_MAX_CTR = (1 << 64) - 1
 def _re(s, n):
     b = bytearray()
     while len(b) < n:
-        c = s.recv(n - len(b))
+        c = s.recv(min(n - len(b), 4096))
         if not c:
+            if b:
+                raise EOFError("Truncated HMAC stream read")
             return None
         b.extend(c)
     return bytes(b)
 class _HmacChannel:
-    _FH = struct.Struct(">8sQI")
+    _FP = struct.Struct(">8sQI")
     _FM = b"DHMACFR1"
+    _HM = b"DECLHMAC1"
     _HI = b"DECLHMAC1I"
     _HR = b"DECLHMAC1R"
     _HP = b"DECLHMAC1P"
     _HA = b"DECLHMAC1A"
     _NS = 32
     _TS = 32
-    _HS = 20
+    _HTS = 16
+    _FPS = 20
+    _HS = 36
     _PS = 10
     def __init__(self, s, k):
         if not k:
             raise ValueError("HMAC key cannot be empty")
         self._s = s
         self._k = k
+        self._sk = b""
+        self._rk = b""
         self._sc = 0
         self._rc = 0
         self._est = False
+        self._c = False
         self._buf = bytearray()
-    def _t(self, lbl, *ps):
-        h = hmac.new(self._k, digestmod=hashlib.sha256)
+        self._sl = threading.Lock()
+        self._rl = threading.Lock()
+        self._wl = threading.Lock()
+    def _t(self, k, lbl, *ps):
+        h = hmac.new(k, digestmod=hashlib.sha256)
         h.update(lbl)
         for p in ps:
             h.update(p)
         return h.digest()
+    def _ht(self, k, px):
+        return self._t(k, b"hdr", px)[:self._HTS]
+    def _ft(self, k, hd, pl):
+        return self._t(k, b"frm", hd, pl)
     def establish(self):
-        if self._est:
-            return
-        in_ = os.urandom(self._NS)
-        self._s.sendall(self._HI + in_)
-        rs = _re(self._s, self._PS + self._NS + self._TS)
-        if not rs or rs[:self._PS] != self._HR:
-            raise ValueError("Invalid HMAC responder")
-        rn = rs[self._PS:self._PS + self._NS]
-        tr = in_ + rn
-        if not hmac.compare_digest(rs[self._PS + self._NS:], self._t(b"response", tr)):
-            raise ValueError("HMAC responder auth failed")
-        self._s.sendall(self._HP + self._t(b"proof", tr))
-        ak = _re(self._s, self._PS + self._TS)
-        if not ak or ak[:self._PS] != self._HA or not hmac.compare_digest(ak[self._PS:], self._t(b"ack", tr)):
-            raise ValueError("Invalid HMAC ack")
-        self._est = True
-    def read_exact(self, n):
-        if not self._est:
-            raise ValueError("HMAC channel not established")
-        while len(self._buf) < n:
+        with self._sl:
+            if self._c:
+                raise ValueError("HMAC channel is closed")
+            if self._est:
+                return
+        ap = False
+        try:
+            ap = self._s.gettimeout() is None
+            if ap:
+                self._s.settimeout(_HTO)
+            in_ = os.urandom(self._NS)
+            self._s.sendall(self._HI + in_)
+            rs = _re(self._s, self._PS + self._NS + self._TS)
+            if not rs or rs[:self._PS] != self._HR:
+                raise ValueError("Invalid HMAC responder")
+            rn = rs[self._PS:self._PS + self._NS]
+            tr = self._HM + in_ + rn
+            if not hmac.compare_digest(rs[self._PS + self._NS:], self._t(self._k, b"response", tr)):
+                raise ValueError("HMAC responder auth failed")
+            self._s.sendall(self._HP + self._t(self._k, b"proof", tr))
+            ak = _re(self._s, self._PS + self._TS)
+            if not ak or ak[:self._PS] != self._HA or not hmac.compare_digest(ak[self._PS:], self._t(self._k, b"ack", tr)):
+                raise ValueError("Invalid HMAC ack")
+            i2r = self._t(self._k, b"declusor-hmac-kdf-i2r", tr)
+            r2i = self._t(self._k, b"declusor-hmac-kdf-r2i", tr)
+        except BaseException:
+            self.close()
+            raise
+        finally:
+            if ap and not self._c:
+                try:
+                    self._s.settimeout(None)
+                except OSError:
+                    pass
+        with self._sl:
+            if self._c:
+                raise ValueError("HMAC channel is closed")
+            self._sk = i2r
+            self._rk = r2i
+            self._est = True
+    def _pull_frame(self):
+        with self._sl:
+            if self._c or not self._est:
+                raise ValueError("HMAC channel not established")
+            rk = self._rk
+            rc = self._rc
+        try:
             hd = _re(self._s, self._HS)
-            if hd is None:
-                return None
-            mg, ct, ln = self._FH.unpack(hd)
-            if mg != self._FM or ct != self._rc or ln == 0 or ln > _HMAC_MAX:
-                raise ValueError("Invalid HMAC frame")
+        except BaseException:
+            self.close()
+            raise
+        if hd is None:
+            return False
+        px = hd[:self._FPS]
+        if not hmac.compare_digest(hd[self._FPS:], self._ht(rk, px)):
+            self.close()
+            raise ValueError("HMAC header auth failed")
+        mg, ct, ln = self._FP.unpack(px)
+        if mg != self._FM or ct != rc or ln == 0 or ln > _HMAC_MAX:
+            self.close()
+            raise ValueError("Invalid HMAC frame")
+        try:
             pl = _re(self._s, ln)
             tg = _re(self._s, self._TS)
-            if pl is None or tg is None or not hmac.compare_digest(tg, self._t(b"responder-frame", hd, pl)):
-                raise ValueError("HMAC auth failed")
+        except BaseException:
+            self.close()
+            raise
+        if pl is None or tg is None or not hmac.compare_digest(tg, self._ft(rk, hd, pl)):
+            self.close()
+            raise ValueError("HMAC auth failed")
+        with self._sl:
+            if self._c or not self._est:
+                raise ValueError("HMAC channel is closed")
             self._rc += 1
             self._buf.extend(pl)
-        out = bytes(self._buf[:n])
-        del self._buf[:n]
-        return out
+        return True
+    def read(self, max_bytes=4096):
+        with self._rl:
+            with self._sl:
+                if self._c or not self._est:
+                    raise ValueError("HMAC channel not established")
+                if self._buf:
+                    out = bytes(self._buf[:max_bytes])
+                    del self._buf[:len(out)]
+                    return out
+            if not self._pull_frame():
+                return b""
+            with self._sl:
+                out = bytes(self._buf[:max_bytes])
+                del self._buf[:len(out)]
+                return out
+    def read_exact(self, n):
+        with self._rl:
+            with self._sl:
+                if self._c or not self._est:
+                    raise ValueError("HMAC channel not established")
+            if n == 0:
+                return b""
+            while True:
+                with self._sl:
+                    if len(self._buf) >= n:
+                        out = bytes(self._buf[:n])
+                        del self._buf[:n]
+                        return out
+                if not self._pull_frame():
+                    with self._sl:
+                        if self._buf:
+                            raise EOFError("Truncated HMAC stream read")
+                    return None
     def write(self, d):
-        if not self._est:
-            raise ValueError("HMAC channel not established")
-        for i in range(0, len(d), _HMAC_MAX):
-            ch = d[i:i + _HMAC_MAX]
-            hd = self._FH.pack(self._FM, self._sc, len(ch))
-            self._s.sendall(hd + ch + self._t(b"initiator-frame", hd, ch))
-            self._sc += 1
+        with self._wl:
+            with self._sl:
+                if self._c or not self._est:
+                    raise ValueError("HMAC channel not established")
+                if not d:
+                    return
+                sk = self._sk
+            for i in range(0, len(d), _HMAC_MAX):
+                with self._sl:
+                    if self._c or not self._est:
+                        raise ValueError("HMAC channel is closed")
+                    sc = self._sc
+                if sc > _MAX_CTR:
+                    self.close()
+                    raise ValueError("HMAC outbound frame counter exhausted")
+                ch = d[i:i + _HMAC_MAX]
+                px = self._FP.pack(self._FM, sc, len(ch))
+                hd = px + self._ht(sk, px)
+                try:
+                    self._s.sendall(hd + ch + self._ft(sk, hd, ch))
+                except BaseException:
+                    self.close()
+                    raise
+                with self._sl:
+                    if not self._c:
+                        self._sc += 1
     def close(self):
-        self._buf.clear()
-        self._est = False
+        with self._sl:
+            self._c = True
+            self._est = False
+            self._sk = b""
+            self._rk = b""
+            self._buf.clear()
         try:
             self._s.close()
         except OSError:
             pass
 def _connect(sock=None):
-    s = sock if sock is not None else socket.create_connection(({host}, {port}))
+    if sock is not None:
+        try:
+            sock.close()
+        except OSError:
+            pass
+        raise ValueError("HMAC transport does not support socket upgrade")
+    s = socket.create_connection(({host}, {port}), timeout=_TO) if _TO is not None else socket.create_connection(({host}, {port}))
     c = None
     try:
         c = _HmacChannel(s, bytes.fromhex("{key_hex}"))

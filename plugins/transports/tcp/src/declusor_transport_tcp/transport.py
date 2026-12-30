@@ -68,6 +68,7 @@ class TcpTransportRuntime(contract.ITransportRuntime):
                 target_runtime,
                 host=json.dumps(validated_host),
                 port=validated_port,
+                timeout=repr(self._config.timeout),
             )
 
         return _TEMPLATES.render(

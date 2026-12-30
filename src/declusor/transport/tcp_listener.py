@@ -2,12 +2,22 @@
 
 import contextlib
 import errno
+import ipaddress
+import os
 import socket
+import sys
+import threading
 from collections.abc import Sequence
+from typing import Final
 
 from declusor import config, contract, util
 
 from .socket_transport import SocketTransport
+
+if sys.platform == "win32":
+    _SO_EXCLUSIVEADDRUSE: Final[int | None] = socket.SO_EXCLUSIVEADDRUSE
+else:
+    _SO_EXCLUSIVEADDRUSE = None
 
 
 class TcpListener(contract.ITransportListener):
@@ -38,6 +48,8 @@ class TcpListener(contract.ITransportListener):
 
         self._host = validated_host
         self._closed = False
+        self._state_lock = threading.Lock()
+        self._accept_lock = threading.Lock()
 
         try:
             addresses = socket.getaddrinfo(str(validated_host), int(validated_port), type=socket.SOCK_STREAM, flags=socket.AI_PASSIVE)
@@ -45,6 +57,9 @@ class TcpListener(contract.ITransportListener):
             self._closed = True
             hint = " (hostname could not be resolved; check the host or IP address)" if isinstance(err, socket.gaierror) else ""
             raise config.ConnectionError(f"Failed to bind TCP listener on {validated_host}:{validated_port}: {err}{hint}") from err
+
+        if ":" not in validated_host:
+            addresses = sorted(addresses, key=lambda entry: 0 if entry[0] == socket.AF_INET else 1)
 
         listener, bound_port = _bind_first_address(addresses, host=validated_host, port=validated_port, backlog=backlog)
 
@@ -59,7 +74,8 @@ class TcpListener(contract.ITransportListener):
     def is_closed(self) -> bool:
         """Return True if the listener is closed."""
 
-        return self._closed
+        with self._state_lock:
+            return self._closed
 
     @property
     def host(self) -> str:
@@ -104,22 +120,31 @@ class TcpListener(contract.ITransportListener):
 
         validated_timeout = util.validate_timeout(timeout, allow_zero=True, label="Timeout") if timeout is not None else None
 
-        if self._closed:
+        if self.is_closed:
             raise config.ConnectionClosed("Cannot accept on closed listener.")
 
-        try:
-            self._socket.settimeout(validated_timeout)
-            client_sock, _ = self._socket.accept()
-        except TimeoutError as err:
-            raise config.ConnectionTimeoutError(
-                f"Timed out after {validated_timeout}s waiting for incoming connection.",
-                timeout=validated_timeout,
-                operation="accept",
-            ) from err
-        except OSError as err:
-            if self._closed:
-                raise config.ConnectionClosed("Listener was closed.") from err
-            raise config.ConnectionError(f"Failed to accept connection: {err}") from err
+        with self._accept_lock:
+            if self.is_closed:
+                raise config.ConnectionClosed("Cannot accept on closed listener.")
+
+            try:
+                self._socket.settimeout(validated_timeout)
+                client_sock, _ = self._socket.accept()
+            except (TimeoutError, BlockingIOError) as err:
+                raise config.ConnectionTimeoutError(
+                    f"Timed out after {validated_timeout}s waiting for incoming connection.",
+                    timeout=validated_timeout,
+                    operation="accept",
+                ) from err
+            except OSError as err:
+                if self.is_closed:
+                    raise config.ConnectionClosed("Listener was closed.") from err
+                raise config.ConnectionError(f"Failed to accept connection: {err}") from err
+
+        if self.is_closed:
+            with contextlib.suppress(OSError):
+                client_sock.close()
+            raise config.ConnectionClosed("Listener was closed.")
 
         try:
             return SocketTransport(client_sock)
@@ -131,10 +156,14 @@ class TcpListener(contract.ITransportListener):
     def close(self) -> None:
         """Stop listening and release the bound port idempotently."""
 
-        if self._closed:
-            return
+        with self._state_lock:
+            if self._closed:
+                return
 
-        self._closed = True
+            self._closed = True
+
+        with contextlib.suppress(OSError):
+            self._socket.shutdown(socket.SHUT_RDWR)
 
         with contextlib.suppress(OSError):
             self._socket.close()
@@ -156,7 +185,7 @@ def _bind_first_address(
 
         try:
             candidate = socket.socket(family, socket_type, protocol)
-            candidate.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            _configure_bind_options(candidate, family=family, host=host)
             candidate.bind(address)  # type: ignore[arg-type]
             candidate.listen(backlog)
             return candidate, int(candidate.getsockname()[1])
@@ -177,6 +206,38 @@ def _bind_first_address(
         raise config.ConnectionError(f"Failed to bind TCP listener on {host}:{port}: {last_error}{hint}") from last_error
 
     return None, 0
+
+
+def _configure_bind_options(
+    candidate: socket.socket,
+    *,
+    family: int,
+    host: str,
+    is_windows: bool = os.name == "nt",
+    exclusive_addr_opt: int | None = _SO_EXCLUSIVEADDRUSE,
+) -> None:
+    """Apply platform-safe address reuse and optional IPv6 dual-stack socket options."""
+
+    if is_windows and exclusive_addr_opt is not None:
+        candidate.setsockopt(socket.SOL_SOCKET, exclusive_addr_opt, 1)
+    else:
+        candidate.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+
+    if family == socket.AF_INET6 and _is_ipv6_unspecified(host):
+        with contextlib.suppress(OSError):
+            candidate.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY, 0)
+
+
+def _is_ipv6_unspecified(host: str, /) -> bool:
+    """Return True when ``host`` is the unspecified IPv6 wildcard address (``::``)."""
+
+    if ":" not in host:
+        return False
+
+    try:
+        return ipaddress.ip_address(host).is_unspecified
+    except ValueError:
+        return False
 
 
 def _format_bind_hint(err: OSError, /) -> str:

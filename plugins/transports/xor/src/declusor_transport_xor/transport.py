@@ -7,7 +7,7 @@ from pathlib import Path
 
 from declusor import config, contract, sdk, transport, util
 
-from .layer import XorTransport
+from .layer import XorRole, XorTransport
 
 _TEMPLATES = sdk.ConnectorTemplateStore(
     "declusor_transport_xor",
@@ -24,26 +24,36 @@ class XorTransportConfig(contract.ParsedArguments, total=False):
 
 
 class XorTransportRuntime(contract.ITransportRuntime):
-    """Runtime for repeating-key XOR stream obfuscation over TCP."""
+    """Runtime for directional SHA-256 keyed XOR stream obfuscation over TCP."""
 
-    def __init__(self, transport_config: contract.TransportConfig[XorTransportConfig], /) -> None:
+    def __init__(
+        self,
+        transport_config: contract.TransportConfig[XorTransportConfig],
+        /,
+        *,
+        role: XorRole = "responder",
+    ) -> None:
         """Initialize the XOR transport runtime with validated configuration.
 
         Raises:
             TypeError: If ``transport_config`` is ``None``.
-            ValueError: If an explicit ``transport_key`` is empty.
+            ValueError: If ``role`` is unsupported or an explicit ``transport_key`` is empty.
         """
 
         if transport_config is None:
             raise TypeError("XorTransportRuntime: 'transport_config' cannot be None.")
 
+        if role not in ("initiator", "responder"):
+            raise ValueError(f"Unsupported XOR role: {role!r}.")
+
         self._config = transport_config
+        self._role: XorRole = role
         raw_key = transport_config.options.get("transport_key")
         self._key = util.validate_non_empty_key(raw_key, label="XOR transport key") if raw_key is not None else secrets.token_bytes(32)
 
     @property
     def key(self) -> bytes:
-        """Active repeating XOR key bytes."""
+        """Active pre-shared XOR key bytes."""
 
         return self._key
 
@@ -61,7 +71,7 @@ class XorTransportRuntime(contract.ITransportRuntime):
         if self._config.timeout is not None:
             base_transport.timeout = self._config.timeout
 
-        return XorTransport(base_transport, self._key)
+        return XorTransport(base_transport, self._key, role=self._role)
 
     def render_client_connector(
         self,
@@ -83,16 +93,17 @@ class XorTransportRuntime(contract.ITransportRuntime):
             host=json.dumps(validated_host),
             port=validated_port,
             key_hex=self._key.hex(),
+            timeout=repr(self._config.timeout),
         )
 
 
 class XorTransportExtension(contract.ITransportExtension[XorTransportConfig]):
-    """Transport extension providing repeating-key XOR obfuscation over TCP."""
+    """Transport extension providing directional SHA-256 keyed XOR obfuscation over TCP."""
 
     name = "xor"
     """Unique transport identifier."""
 
-    description = "Symmetric repeating-key XOR stream obfuscation over TCP."
+    description = "Directional SHA-256 keyed XOR stream obfuscation over TCP."
     """Human-readable transport description."""
 
     version = "1.0.0"
@@ -106,6 +117,9 @@ class XorTransportExtension(contract.ITransportExtension[XorTransportConfig]):
 
     supported_runtimes: frozenset[str] = _TEMPLATES.supported_runtimes
     """Target runtimes derived directly from embedded connector templates."""
+
+    supports_socket_upgrade: bool = False
+    """Raw STAGED socket upgrade is disabled so pre-shared keys never travel in plaintext."""
 
     @classmethod
     def configure_parser(cls, parser: contract.IArgumentParser, /) -> None:

@@ -260,3 +260,117 @@ class TestTcpListenerAccept:
             assert client_recv == b"server welcome"
         finally:
             accepted.close()
+
+    def test_configure_bind_options__windows_vs_posix__sets_exclusiveaddruse_or_reuseaddr(self) -> None:
+        """Use SO_EXCLUSIVEADDRUSE on Windows and SO_REUSEADDR on POSIX platforms."""
+
+        from declusor.transport import tcp_listener as listener_module
+
+        class _RecordingSocket:
+            def __init__(self) -> None:
+                self.options: list[tuple[int, int, int]] = []
+
+            def setsockopt(self, level: int, optname: int, value: int) -> None:
+                self.options.append((level, optname, value))
+
+        win_sock = _RecordingSocket()
+        listener_module._configure_bind_options(
+            win_sock,  # type: ignore[arg-type]
+            family=socket.AF_INET,
+            host="127.0.0.1",
+            is_windows=True,
+            exclusive_addr_opt=9999,
+        )
+        assert (socket.SOL_SOCKET, 9999, 1) in win_sock.options
+        assert (socket.SOL_SOCKET, socket.SO_REUSEADDR, 1) not in win_sock.options
+
+        posix_sock = _RecordingSocket()
+        listener_module._configure_bind_options(
+            posix_sock,  # type: ignore[arg-type]
+            family=socket.AF_INET,
+            host="127.0.0.1",
+            is_windows=False,
+            exclusive_addr_opt=9999,
+        )
+        assert (socket.SOL_SOCKET, socket.SO_REUSEADDR, 1) in posix_sock.options
+        assert (socket.SOL_SOCKET, 9999, 1) not in posix_sock.options
+
+    def test_configure_bind_options__ipv6_wildcard__disables_ipv6_v6only(self) -> None:
+        """Disable IPV6_V6ONLY when binding IPv6 unspecified wildcard '::' and skip for '::1'."""
+
+        from declusor.transport import tcp_listener as listener_module
+
+        class _RecordingSocket:
+            def __init__(self, *, reject_v6only: bool = False) -> None:
+                self.options: list[tuple[int, int, int]] = []
+                self._reject_v6only = reject_v6only
+
+            def setsockopt(self, level: int, optname: int, value: int) -> None:
+                if self._reject_v6only and level == socket.IPPROTO_IPV6 and optname == socket.IPV6_V6ONLY:
+                    raise OSError("dual-stack unsupported")
+                self.options.append((level, optname, value))
+
+        wildcard_sock = _RecordingSocket()
+        listener_module._configure_bind_options(
+            wildcard_sock,  # type: ignore[arg-type]
+            family=socket.AF_INET6,
+            host="::",
+            is_windows=False,
+        )
+        assert (socket.IPPROTO_IPV6, socket.IPV6_V6ONLY, 0) in wildcard_sock.options
+
+        # OS rejecting IPV6_V6ONLY must not fail binding.
+        unsupported_sock = _RecordingSocket(reject_v6only=True)
+        listener_module._configure_bind_options(
+            unsupported_sock,  # type: ignore[arg-type]
+            family=socket.AF_INET6,
+            host="::",
+            is_windows=False,
+        )
+
+        loopback_sock = _RecordingSocket()
+        listener_module._configure_bind_options(
+            loopback_sock,  # type: ignore[arg-type]
+            family=socket.AF_INET6,
+            host="::1",
+            is_windows=False,
+        )
+        assert (socket.IPPROTO_IPV6, socket.IPV6_V6ONLY, 0) not in loopback_sock.options
+
+    def test_tcp_listener_accept__blocking_io_error_zero_timeout__raises_connection_timeout_error(
+        self,
+        tcp_listener: transport.TcpListener,
+    ) -> None:
+        """Non-blocking accept(timeout=0.0) with no pending client raises ConnectionTimeoutError."""
+
+        with pytest.raises(config.ConnectionTimeoutError) as exc_info:
+            tcp_listener.accept(timeout=0.0)
+
+        assert isinstance(exc_info.value.__cause__, (TimeoutError, BlockingIOError))
+
+    def test_tcp_listener__concurrent_close_during_accept__raises_connection_closed(self) -> None:
+        """Closing a TcpListener while accept() is waiting raises ConnectionClosed cleanly."""
+
+        import threading
+
+        listener = transport.TcpListener("127.0.0.1", 0)
+        accept_error: list[BaseException] = []
+
+        def run_accept() -> None:
+            try:
+                listener.accept(timeout=2.0)
+            except BaseException as exc:
+                accept_error.append(exc)
+
+        thread = threading.Thread(target=run_accept, daemon=True)
+        thread.start()
+
+        try:
+            threading.Event().wait(0.05)
+            listener.close()
+            thread.join(timeout=2.0)
+            assert not thread.is_alive()
+            assert len(accept_error) == 1
+            assert isinstance(accept_error[0], config.ConnectionClosed)
+        finally:
+            listener.close()

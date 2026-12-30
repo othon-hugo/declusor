@@ -1,9 +1,16 @@
-"""Unit tests for the XOR repeating-key stream obfuscation transport."""
+"""Unit tests for the directional SHA-256 keyed XOR stream obfuscation transport."""
+
+import hashlib
+import threading
 
 import pytest
 from declusor import config, testing
 
 from declusor_transport_xor import XorTransport
+
+
+def _expected_key(key: bytes, direction: bytes) -> bytes:
+    return hashlib.sha256(direction + key).digest()
 
 
 class TestXorTransportLifecycle:
@@ -25,6 +32,22 @@ class TestXorTransportLifecycle:
 
         with pytest.raises(ValueError, match="XOR key cannot be empty"):
             XorTransport(raw, b"")
+
+    def test_xor_transport__invalid_role__raises_value_error(self) -> None:
+        """Reject unsupported XOR direction roles."""
+
+        raw = testing.DummyTransport()
+
+        with pytest.raises(ValueError, match="Unsupported XOR role"):
+            XorTransport(raw, b"key", role="invalid")  # type: ignore[arg-type]
+
+    def test_xor_transport__metadata__exposes_transport_identifier(self) -> None:
+        """Expose read-only metadata identifying the directional XOR transport."""
+
+        raw = testing.DummyTransport()
+        xor_trans = XorTransport(raw, b"key")
+
+        assert xor_trans.metadata["Transport"] == "xor-sha256-stream"
 
     def test_xor_transport_close__open_transport__closes_underlying_transport(self) -> None:
         """Verify close delegates directly to the underlying transport."""
@@ -53,49 +76,53 @@ class TestXorTransportEgress:
         assert xor_trans._write_offset == 0
 
     def test_xor_transport_write__non_empty_bytes__forwards_encrypted_bytes_to_underlying(self) -> None:
-        """Verify write encrypts bytes with key and transmits ciphertext to underlying transport."""
+        """Verify write encrypts bytes with derived directional key and advances offset."""
 
         raw = testing.DummyTransport()
-        xor_trans = XorTransport(raw, b"K")
+        key = b"K"
+        xor_trans = XorTransport(raw, key, role="responder")
+        write_key = _expected_key(key, b"xor-r2i:")
 
         xor_trans.write(b"A")
 
-        # 'A' (65) ^ 'K' (75) = 10 (b"\n")
-        assert raw.written_bytes == bytes([ord("A") ^ ord("K")])
-        assert xor_trans._write_offset == 0  # 1 byte len with 1 byte key wraps to 0
-
-    def test_xor_transport_write__multiple_chunks__advances_write_offset_across_key_boundaries(self) -> None:
-        """Verify sequential writes maintain continuous keystream alignment."""
-
-        raw = testing.DummyTransport()
-        key = b"KEY"  # 3 bytes
-        xor_trans = XorTransport(raw, key)
-
-        xor_trans.write(b"AB")  # offsets 0, 1 -> next is 2
-        assert xor_trans._write_offset == 2
-
-        xor_trans.write(b"CD")  # offset 2, then (2+2)%3 = 1 -> next is 1
+        assert raw.written_bytes == bytes([ord("A") ^ write_key[0]])
         assert xor_trans._write_offset == 1
 
-        expected = bytes(
-            [
-                ord("A") ^ ord("K"),
-                ord("B") ^ ord("E"),
-                ord("C") ^ ord("Y"),
-                ord("D") ^ ord("K"),
-            ]
-        )
-        assert raw.written_bytes == expected
-
-    def test_xor_transport_write__single_byte_key__applies_uniform_byte_mask(self) -> None:
-        """Verify single-byte key uniformly masks every byte."""
+    def test_xor_transport_write__multiple_chunks__advances_write_offset_across_key_boundaries(self) -> None:
+        """Verify sequential writes maintain continuous derived keystream alignment."""
 
         raw = testing.DummyTransport()
-        xor_trans = XorTransport(raw, b"\xff")
+        key = b"KEY"
+        xor_trans = XorTransport(raw, key, role="initiator")
+        write_key = _expected_key(key, b"xor-i2r:")
 
-        xor_trans.write(b"\x00\x0f\xf0\xff")
+        xor_trans.write(b"AB")
+        assert xor_trans._write_offset == 2
 
-        assert raw.written_bytes == b"\xff\xf0\x0f\x00"
+        xor_trans.write(b"CD" * 17)
+        assert xor_trans._write_offset == (2 + 34) % len(write_key)
+
+        plaintext = b"AB" + b"CD" * 17
+        expected = bytes(b ^ write_key[i % len(write_key)] for i, b in enumerate(plaintext))
+        assert raw.written_bytes == expected
+
+    def test_xor_transport__directional_keystreams__c2s_and_s2c_ciphertexts_do_not_cancel_at_offset_zero(self) -> None:
+        """Initiator and responder use distinct directional keystreams starting at offset 0."""
+
+        raw_i = testing.DummyTransport()
+        raw_r = testing.DummyTransport()
+        key = b"shared-directional-secret"
+        initiator = XorTransport(raw_i, key, role="initiator")
+        responder = XorTransport(raw_r, key, role="responder")
+
+        initiator.write(b"AAAA")
+        responder.write(b"BBBB")
+
+        c_i2r = raw_i.written_bytes
+        c_r2i = raw_r.written_bytes
+        assert len(c_i2r) == 4
+        assert len(c_r2i) == 4
+        assert bytes(a ^ b for a, b in zip(c_i2r, c_r2i, strict=True)) != bytes([ord("A") ^ ord("B")] * 4)
 
     def test_xor_transport_write__closed_transport_with_empty_bytes__raises_connection_closed(self) -> None:
         """Verify write(b'') on a closed XOR transport fails fast with ConnectionClosed."""
@@ -133,12 +160,13 @@ class TestXorTransportIngress:
         assert xor_trans._read_offset == 0
 
     def test_xor_transport_read__encrypted_chunk__decrypts_and_advances_read_offset(self) -> None:
-        """Verify read decrypts ciphertext chunk and advances read offset."""
+        """Verify read decrypts ciphertext chunk with derived ingress key and advances read offset."""
 
-        # 'A' ^ 'K' = ciphertext
-        ciphertext = bytes([ord("A") ^ ord("K")])
+        key = b"KEY"
+        read_key = _expected_key(key, b"xor-i2r:")
+        ciphertext = bytes([ord("A") ^ read_key[0]])
         raw = testing.DummyTransport(incoming_data=ciphertext)
-        xor_trans = XorTransport(raw, b"KEY")
+        xor_trans = XorTransport(raw, key, role="responder")
 
         decrypted = xor_trans.read(1024)
 
@@ -150,18 +178,18 @@ class TestXorTransportIngress:
 
         raw_a, raw_b = testing.create_memory_transport_pair()
         try:
-            key = b"KEY"  # 3 bytes
-            xor_writer = XorTransport(raw_a, key)
-            xor_reader = XorTransport(raw_b, key)
+            key = b"KEY"
+            xor_writer = XorTransport(raw_a, key, role="initiator")
+            xor_reader = XorTransport(raw_b, key, role="responder")
 
-            xor_writer.write(b"ABCDE")
+            payload = b"A" * 17 + b"B" * 23
+            xor_writer.write(payload)
 
-            part1 = xor_reader.read(2)
-            part2 = xor_reader.read(3)
+            part1 = xor_reader.read(19)
+            part2 = xor_reader.read(21)
 
-            assert part1 == b"AB"
-            assert part2 == b"CDE"
-            assert xor_reader._read_offset == 2  # 5 % 3 = 2
+            assert part1 + part2 == payload
+            assert xor_reader._read_offset == len(payload) % 32
         finally:
             raw_a.close()
             raw_b.close()
@@ -201,6 +229,28 @@ class TestXorTransportIngress:
         with pytest.raises(config.ConnectionClosed, match="Cannot read from closed transport"):
             xor_trans.read(1024)
 
+    def test_xor_transport__read_exact_partial_timeout__closes_fail_closed(self) -> None:
+        """Timeout mid-way through read_exact closes XorTransport to avoid keystream desync."""
+
+        class _PartialTimeoutTransport(testing.DummyTransport):
+            def __init__(self) -> None:
+                super().__init__(incoming_chunks=[b"1234"])
+                self._calls = 0
+
+            def read(self, max_bytes: int = config.DEFAULT_BUFFER_SIZE, /) -> bytes:
+                self._calls += 1
+                if self._calls == 2:
+                    raise config.ConnectionTimeoutError("mid-read timeout")
+                return super().read(max_bytes)
+
+        raw = _PartialTimeoutTransport()
+        xor_trans = XorTransport(raw, b"secret-key")
+
+        with pytest.raises(config.ConnectionTimeoutError, match="mid-read timeout"):
+            xor_trans.read_exact(8)
+
+        assert xor_trans.is_closed is True
+
 
 class TestXorTransportEndToEnd:
     """Tests for full bidirectional streaming, fragmentation, and keystream isolation."""
@@ -213,8 +263,8 @@ class TestXorTransportEndToEnd:
 
         client_raw, server_raw = memory_transport_pair
         key = b"test-secret-cipher-key"
-        client = XorTransport(client_raw, key)
-        server = XorTransport(server_raw, key)
+        client = XorTransport(client_raw, key, role="initiator")
+        server = XorTransport(server_raw, key, role="responder")
 
         message = b"Security payload test through encrypted transport"
         client.write(message)
@@ -230,8 +280,8 @@ class TestXorTransportEndToEnd:
 
         client_raw, server_raw = memory_transport_pair
         key = b"prime_len_key_7"
-        client = XorTransport(client_raw, key)
-        server = XorTransport(server_raw, key)
+        client = XorTransport(client_raw, key, role="initiator")
+        server = XorTransport(server_raw, key, role="responder")
 
         chunk1 = b"ABCDEFGHIJ"
         chunk2 = b"1234567890!@#$%^"
@@ -255,25 +305,21 @@ class TestXorTransportEndToEnd:
 
         node_a_raw, node_b_raw = memory_transport_pair
         key = b"duplex_key"
-        node_a = XorTransport(node_a_raw, key)
-        node_b = XorTransport(node_b_raw, key)
+        node_a = XorTransport(node_a_raw, key, role="initiator")
+        node_b = XorTransport(node_b_raw, key, role="responder")
 
-        # Node A writes 5 bytes
         node_a.write(b"HELLO")
         assert node_a._write_offset == 5
         assert node_a._read_offset == 0
 
-        # Node B reads 5 bytes
         assert node_b.read(5) == b"HELLO"
         assert node_b._read_offset == 5
         assert node_b._write_offset == 0
 
-        # Node B replies with 4 bytes
         node_b.write(b"ECHO")
         assert node_b._write_offset == 4
         assert node_b._read_offset == 5
 
-        # Node A reads 4 bytes
         assert node_a.read(4) == b"ECHO"
         assert node_a._read_offset == 4
         assert node_a._write_offset == 5
@@ -289,3 +335,47 @@ class TestXorTransportEndToEnd:
             xor_trans.write(b"payload")
 
         assert xor_trans.is_closed
+
+    def test_xor_transport__concurrent_read_write_close__preserves_stream_integrity(self) -> None:
+        """Concurrent writes, reads, and close maintain coherent stream offsets without errors."""
+
+        client_raw, server_raw = testing.create_memory_transport_pair()
+        key = b"concurrent-xor-key"
+        initiator = XorTransport(client_raw, key, role="initiator")
+        responder = XorTransport(server_raw, key, role="responder")
+        errors: list[BaseException] = []
+        received = bytearray()
+
+        def writer() -> None:
+            try:
+                for i in range(40):
+                    initiator.write(f"msg-{i:02d}|".encode())
+            except BaseException as exc:
+                errors.append(exc)
+
+        def reader() -> None:
+            try:
+                target = 40 * 7
+                while len(received) < target:
+                    chunk = responder.read(16)
+                    if not chunk:
+                        break
+                    received.extend(chunk)
+            except BaseException as exc:
+                errors.append(exc)
+
+        t_write = threading.Thread(target=writer, daemon=True)
+        t_read = threading.Thread(target=reader, daemon=True)
+        t_write.start()
+        t_read.start()
+        t_write.join(timeout=3.0)
+        t_read.join(timeout=3.0)
+
+        try:
+            assert not t_write.is_alive()
+            assert not t_read.is_alive()
+            assert errors == []
+            assert bytes(received) == b"".join(f"msg-{i:02d}|".encode() for i in range(40))
+        finally:
+            initiator.close()
+            responder.close()

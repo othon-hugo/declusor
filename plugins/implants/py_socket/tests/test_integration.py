@@ -424,12 +424,22 @@ class TestPySocketIntegration:
         transport_name: str,
         launcher_kind: config.LauncherKind,
     ) -> None:
-        """Verify py_socket works end-to-end across all built-in transports and launcher kinds."""
+        """Verify py_socket works end-to-end across compatible transports and rejects STAGED on xor/hmac."""
+
+        transport_ext = core.TransportManager().discover(enable_entry_points=False).get(transport_name)
+
+        if launcher_kind is config.LauncherKind.STAGED and not transport_ext.capabilities().supports_socket_upgrade:
+            report = core.evaluate_session_compatibility(
+                py_socket.PySocketImplant,
+                transport_ext,
+                launcher_kind=launcher_kind,
+            )
+            assert report.is_compatible is False
+            return
 
         listener = transport.TcpListener("127.0.0.1", 0)
         port = listener.port
 
-        transport_ext = core.TransportManager().discover(enable_entry_points=False).get(transport_name)
         t_opts = transport_ext.extract_options({"transport_key": "matrix-secret"} if transport_name != "tcp" else {})
         t_cfg = transport_ext.build_config("127.0.0.1", port, t_opts)
         t_runtime = transport_ext.build_runtime(t_cfg)

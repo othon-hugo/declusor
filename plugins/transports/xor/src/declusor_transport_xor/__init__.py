@@ -1,6 +1,7 @@
 """XOR stream obfuscation transport extension package for Declusor."""
 
 from .layer import (
+    XorRole,
     XorTransport,
 )
 from .transport import (
@@ -10,6 +11,7 @@ from .transport import (
 )
 
 __all__ = [
+    "XorRole",
     "XorTransport",
     "XorTransportConfig",
     "XorTransportExtension",

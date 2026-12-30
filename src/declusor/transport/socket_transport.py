@@ -2,6 +2,7 @@
 
 import contextlib
 import socket
+import threading
 from collections.abc import Iterator
 from typing import Final
 
@@ -35,6 +36,9 @@ class SocketTransport(contract.ITransport):
 
         self._socket = sock
         self._closed = False
+        self._state_lock = threading.Lock()
+        self._read_lock = threading.Lock()
+        self._write_lock = threading.Lock()
         self._peer_address = self._resolve_endpoint(sock.getpeername)
         self._local_address = self._resolve_endpoint(sock.getsockname)
         self._timeout: float | None = None
@@ -49,23 +53,25 @@ class SocketTransport(contract.ITransport):
     def is_closed(self) -> bool:
         """Return True if the transport channel is closed, False otherwise."""
 
-        return self._closed
+        with self._state_lock:
+            return self._closed
 
     @property
     def timeout(self) -> float | None:
         """Transport I/O timeout in seconds, or None for indefinite blocking."""
 
-        if self._closed:
-            return None
+        with self._state_lock:
+            if self._closed:
+                return None
 
-        try:
-            current = self._socket.gettimeout()
-        except OSError as err:
-            raise config.ConnectionError(f"Failed to read socket timeout: {err}") from err
+            try:
+                current = self._socket.gettimeout()
+            except OSError as err:
+                raise config.ConnectionError(f"Failed to read socket timeout: {err}") from err
 
-        self._timeout = current
+            self._timeout = current
 
-        return current
+            return current
 
     @timeout.setter
     def timeout(self, value: float | None, /) -> None:
@@ -80,15 +86,16 @@ class SocketTransport(contract.ITransport):
 
         validated = util.validate_timeout(value, allow_zero=True, label="Timeout") if value is not None else None
 
-        if self._closed:
-            raise config.ConnectionClosed("Cannot set timeout on closed transport.")
+        with self._state_lock:
+            if self._closed:
+                raise config.ConnectionClosed("Cannot set timeout on closed transport.")
 
-        try:
-            self._socket.settimeout(validated)
-        except OSError as err:
-            raise config.ConnectionError(f"Failed to set socket timeout: {err}") from err
+            try:
+                self._socket.settimeout(validated)
+            except OSError as err:
+                raise config.ConnectionError(f"Failed to set socket timeout: {err}") from err
 
-        self._timeout = validated
+            self._timeout = validated
 
     @property
     def peer_address(self) -> str:
@@ -125,11 +132,15 @@ class SocketTransport(contract.ITransport):
         if max_bytes <= 0:
             raise ValueError(f"max_bytes must be positive, got {max_bytes}.")
 
-        if self._closed:
+        if self.is_closed:
             raise config.ConnectionClosed("Cannot read from closed transport.")
 
-        with self._map_socket_errors("read"):
-            data = self._socket.recv(max_bytes)
+        with self._read_lock:
+            if self.is_closed:
+                raise config.ConnectionClosed("Cannot read from closed transport.")
+
+            with self._map_socket_errors("read"):
+                data = self._socket.recv(max_bytes)
 
         return data
 
@@ -145,22 +156,27 @@ class SocketTransport(contract.ITransport):
             config.ConnectionError: On underlying OS socket error.
         """
 
-        if self._closed:
+        if self.is_closed:
             raise config.ConnectionClosed("Cannot write to closed transport.")
 
         if not data:
             return
 
-        with self._map_socket_errors("write"):
-            self._socket.sendall(data)
+        with self._write_lock:
+            if self.is_closed:
+                raise config.ConnectionClosed("Cannot write to closed transport.")
+
+            with self._map_socket_errors("write"):
+                self._socket.sendall(data)
 
     def close(self) -> None:
         """Close the socket and release OS resources idempotently."""
 
-        if self._closed:
-            return
+        with self._state_lock:
+            if self._closed:
+                return
 
-        self._closed = True
+            self._closed = True
 
         with contextlib.suppress(OSError):
             self._socket.shutdown(socket.SHUT_RDWR)
@@ -174,10 +190,13 @@ class SocketTransport(contract.ITransport):
 
         try:
             yield
-        except TimeoutError as err:
+        except (TimeoutError, BlockingIOError) as err:
+            with self._state_lock:
+                current_timeout = self._timeout if not self._closed else None
+
             raise config.ConnectionTimeoutError(
                 f"Socket {operation} timed out: {err}",
-                timeout=self._timeout if not self._closed else None,
+                timeout=current_timeout,
                 operation=operation,
             ) from err
         except (ConnectionResetError, ConnectionAbortedError, BrokenPipeError) as err:
@@ -186,6 +205,9 @@ class SocketTransport(contract.ITransport):
 
             raise config.ConnectionClosed(f"Socket connection closed: {err}", peer_address=peer) from err
         except OSError as err:
+            if self.is_closed:
+                raise config.ConnectionClosed(f"Socket connection closed: {err}", peer_address=self._peer_address) from err
+
             raise config.ConnectionError(f"Socket {operation} error: {err}") from err
 
     @staticmethod

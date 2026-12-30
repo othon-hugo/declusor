@@ -129,10 +129,12 @@ class TestHmacTransport:
     def test_read__tampered_payload_or_invalid_magic_or_replay__closes_and_raises(self) -> None:
         """Tampered MACs, invalid magic headers, and replayed frame counters fail closed."""
 
-        # 1. Invalid frame magic
+        # 1. Invalid frame magic (with valid header MAC so post-MAC check executes)
         init_a, resp_a, raw_a, _ = _establish_pair()
         try:
-            raw_a.write(struct.pack(">8sQI", b"BADMAGIC", 0, 1) + b"x" + b"\x00" * 32)
+            bad_prefix = struct.pack(">8sQI", b"BADMAGIC", 0, 1)
+            bad_header = bad_prefix + resp_a._header_tag(init_a._send_key, bad_prefix)
+            raw_a.write(bad_header + b"x" + b"\x00" * 32)
             with pytest.raises(config.ConnectionError, match="magic"):
                 resp_a.read(16)
             assert resp_a.is_closed
@@ -140,11 +142,12 @@ class TestHmacTransport:
             init_a.close()
             resp_a.close()
 
-        # 2. Tampered payload byte
+        # 2. Tampered payload byte (with valid header MAC)
         init_b, resp_b, raw_b, _ = _establish_pair()
         try:
-            fake_header = struct.pack(">8sQI", b"DHMACFR1", 0, 4)
-            raw_b.write(fake_header + b"evil" + b"\xaa" * 32)
+            prefix_b = struct.pack(">8sQI", b"DHMACFR1", 0, 4)
+            header_b = prefix_b + resp_b._header_tag(init_b._send_key, prefix_b)
+            raw_b.write(header_b + b"evil" + b"\xaa" * 32)
             with pytest.raises(config.ConnectionError, match="authentication failed"):
                 resp_b.read(16)
             assert resp_b.is_closed
@@ -152,11 +155,12 @@ class TestHmacTransport:
             init_b.close()
             resp_b.close()
 
-        # 3. Unexpected / replayed counter
+        # 3. Unexpected / replayed counter (with valid header MAC)
         init_c, resp_c, raw_c, _ = _establish_pair()
         try:
-            wrong_counter_header = struct.pack(">8sQI", b"DHMACFR1", 5, 1)
-            raw_c.write(wrong_counter_header + b"a" + b"\x00" * 32)
+            prefix_c = struct.pack(">8sQI", b"DHMACFR1", 5, 1)
+            header_c = prefix_c + resp_c._header_tag(init_c._send_key, prefix_c)
+            raw_c.write(header_c + b"a" + b"\x00" * 32)
             with pytest.raises(config.ConnectionError, match="counter"):
                 resp_c.read(16)
             assert resp_c.is_closed
@@ -164,19 +168,83 @@ class TestHmacTransport:
             init_c.close()
             resp_c.close()
 
-    def test_read__oversized_frame_header__fails_before_reading_body(self) -> None:
-        """Oversized length header aborts immediately and closes the transport."""
+    def test_read__cross_session_frame_replay_with_same_psk__rejected_fail_closed(self) -> None:
+        """Authenticated frame captured from session 1 is rejected in session 2 sharing the same PSK."""
+
+        init_1, resp_1, raw_init_1, raw_resp_1 = _establish_pair(key=b"shared-psk")
+        try:
+            init_1.write(b"command-from-session-1")
+            captured_wire = raw_resp_1.read(4096)
+            assert captured_wire
+        finally:
+            init_1.close()
+            resp_1.close()
+
+        init_2, resp_2, raw_init_2, _ = _establish_pair(key=b"shared-psk")
+        try:
+            raw_init_2.write(captured_wire)
+            with pytest.raises(config.ConnectionError, match="header authentication failed"):
+                resp_2.read(64)
+            assert resp_2.is_closed is True
+        finally:
+            init_2.close()
+            resp_2.close()
+
+    def test_read__unauthenticated_oversized_header_dos__rejected_at_36_bytes_without_reading_body(self) -> None:
+        """Forged 36-byte header claiming 64 MiB is rejected immediately before reading any body bytes."""
 
         initiator, responder, raw_initiator, _ = _establish_pair()
 
         try:
-            oversized_header = struct.pack(">8sQI", b"DHMACFR1", 0, config.MAX_TLV_FRAME_SIZE + 1)
+            forged_header = struct.pack(">8sQI16s", b"DHMACFR1", 0, 64 * 1024 * 1024, b"\x00" * 16)
+            raw_initiator.write(forged_header)
+
+            with pytest.raises(config.ConnectionError, match="header authentication failed"):
+                responder.read(16)
+
+            assert responder.is_closed is True
+        finally:
+            initiator.close()
+            responder.close()
+
+    def test_read__oversized_frame_header__fails_before_reading_body(self) -> None:
+        """Signed header exceeding DEFAULT_TRANSPORT_FRAME_SIZE aborts immediately and closes transport."""
+
+        initiator, responder, raw_initiator, _ = _establish_pair()
+
+        try:
+            prefix = struct.pack(">8sQI", b"DHMACFR1", 0, config.DEFAULT_TRANSPORT_FRAME_SIZE + 1)
+            oversized_header = prefix + responder._header_tag(initiator._send_key, prefix)
             raw_initiator.write(oversized_header)
 
             with pytest.raises(config.ConnectionError, match="exceeds maximum"):
                 responder.read(16)
 
             assert responder.is_closed
+        finally:
+            initiator.close()
+            responder.close()
+
+    def test_write__payload_larger_than_64kib__chunks_across_multiple_authenticated_frames(self) -> None:
+        """Payloads larger than 64 KiB are split into sequential authenticated frames."""
+
+        initiator, responder, raw_initiator, _ = _establish_pair()
+        recorded_writes: list[bytes] = []
+        original_write = raw_initiator.write
+
+        def tracking_write(data: bytes) -> None:
+            recorded_writes.append(data)
+            original_write(data)
+
+        raw_initiator.write = tracking_write  # type: ignore[method-assign]
+        payload = bytes(i % 256 for i in range(200_000))
+
+        try:
+            initiator.write(payload)
+            assert len(recorded_writes) == 4
+            max_wire_frame = 36 + config.DEFAULT_TRANSPORT_FRAME_SIZE + 32
+            assert all(len(frame) <= max_wire_frame for frame in recorded_writes)
+            assert responder.read_exact(len(payload)) == payload
         finally:
             initiator.close()
             responder.close()
@@ -258,8 +326,9 @@ class TestHmacTransport:
         initiator, responder, raw_initiator, _ = _establish_pair()
 
         try:
-            header = responder._FRAME_HEADER.pack(responder._FRAME_MAGIC, 0, 0)
-            tag = util.compute_hmac_sha256(b"test-shared-secret", b"initiator-frame", header, b"")
+            prefix = struct.pack(">8sQI", responder._FRAME_MAGIC, 0, 0)
+            header = prefix + responder._header_tag(initiator._send_key, prefix)
+            tag = util.compute_hmac_sha256(initiator._send_key, b"frm", header, b"")
             raw_initiator.write(header + tag)
 
             with pytest.raises(config.ConnectionError, match="cannot be empty"):
@@ -290,12 +359,13 @@ class TestHmacTransport:
             responder.close()
 
     def test_read__timeout_mid_frame__closes_transport_fail_closed(self) -> None:
-        """Timeout after receiving a frame header closes the transport to avoid desynchronization."""
+        """Timeout after receiving a valid frame header closes the transport to avoid desynchronization."""
 
         initiator, responder, raw_initiator, raw_responder = _establish_pair()
 
         try:
-            header = responder._FRAME_HEADER.pack(responder._FRAME_MAGIC, 0, 8)
+            prefix = struct.pack(">8sQI", responder._FRAME_MAGIC, 0, 8)
+            header = prefix + responder._header_tag(initiator._send_key, prefix)
             raw_initiator.write(header + b"part")
             raw_responder.timeout = 0.05
 
@@ -326,3 +396,111 @@ class TestHmacTransport:
         finally:
             initiator.close()
             responder.close()
+
+    def test_establish__stalled_peer_with_default_handshake_timeout__times_out_and_closes(self) -> None:
+        """Stalled handshake peer times out under handshake_timeout and closes fail-closed."""
+
+        _, responder_raw = testing.create_memory_transport_pair()
+        responder_raw.timeout = None
+        responder = HmacTransport(responder_raw, b"secret", role="responder", handshake_timeout=0.05)
+
+        with pytest.raises(config.ConnectionTimeoutError):
+            responder.establish()
+
+        assert responder.is_closed is True
+
+        # Successful handshake restores initial None timeout.
+        init_raw, resp_raw = testing.create_memory_transport_pair()
+        init_raw.timeout = None
+        resp_raw.timeout = None
+        init = HmacTransport(init_raw, b"secret", role="initiator", handshake_timeout=1.0)
+        resp = HmacTransport(resp_raw, b"secret", role="responder", handshake_timeout=1.0)
+
+        t1 = threading.Thread(target=init.establish, daemon=True)
+        t2 = threading.Thread(target=resp.establish, daemon=True)
+        t1.start()
+        t2.start()
+        t1.join(timeout=2.0)
+        t2.join(timeout=2.0)
+
+        try:
+            assert init.is_established and resp.is_established
+            assert init_raw.timeout is None
+            assert resp_raw.timeout is None
+        finally:
+            init.close()
+            resp.close()
+
+    def test_read_frame_header__initial_connection_error__closes_hmac_transport(self) -> None:
+        """ConnectionError on initial header read closes the HMAC transport fail-closed."""
+
+        initiator, responder, _, raw_responder = _establish_pair()
+
+        try:
+
+            def fail_read(_max_bytes: int = config.DEFAULT_BUFFER_SIZE) -> bytes:
+                raise config.ConnectionError("socket error during header read")
+
+            raw_responder.read = fail_read  # type: ignore[method-assign]
+
+            with pytest.raises(config.ConnectionError, match="socket error during header read"):
+                responder.read(16)
+
+            assert responder.is_closed is True
+            assert responder.is_established is False
+        finally:
+            initiator.close()
+            responder.close()
+
+    def test_concurrent_read_write_and_close__never_leaks_pending_payload_or_races_counters(self) -> None:
+        """Concurrent full-duplex read/write/close never leaks buffered plaintext or races frame counters."""
+
+        initiator, responder, _, _ = _establish_pair()
+        unexpected: list[BaseException] = []
+
+        def writer() -> None:
+            try:
+                for i in range(40):
+                    initiator.write(f"frame-{i:02d}".encode())
+            except (config.ConnectionClosed, config.ConnectionError, config.ConnectionTimeoutError):
+                return
+            except BaseException as exc:
+                unexpected.append(exc)
+
+        def reader() -> None:
+            try:
+                for _ in range(40):
+                    chunk = responder.read(4)
+                    if not chunk:
+                        return
+            except (config.ConnectionClosed, config.ConnectionError, config.ConnectionTimeoutError):
+                return
+            except BaseException as exc:
+                unexpected.append(exc)
+
+        t_write = threading.Thread(target=writer, daemon=True)
+        t_read = threading.Thread(target=reader, daemon=True)
+        t_write.start()
+        t_read.start()
+        threading.Event().wait(0.01)
+        responder.close()
+        initiator.close()
+        t_write.join(timeout=2.0)
+        t_read.join(timeout=2.0)
+
+        assert not t_write.is_alive()
+        assert not t_read.is_alive()
+        assert unexpected == []
+        assert not responder.is_established
+        assert responder._pending_payload == bytearray()
+
+    def test_metadata__exposes_hmac_sha256(self) -> None:
+        """Expose read-only metadata identifying HMAC-SHA256 transport protection."""
+
+        raw, _ = testing.create_memory_transport_pair()
+        layer = HmacTransport(raw, b"secret", role="responder")
+
+        try:
+            assert layer.metadata["Transport"] == "hmac-sha256"
+        finally:
+            layer.close()

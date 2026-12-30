@@ -1,25 +1,53 @@
 import socket
+_TO = {timeout}
 def _re(s, n):
     b = bytearray()
     while len(b) < n:
-        c = s.recv(n - len(b))
+        c = s.recv(min(n - len(b), 4096))
         if not c:
+            if b:
+                raise EOFError("Truncated TCP stream read")
             return None
         b.extend(c)
     return bytes(b)
 class _TcpChannel:
     def __init__(self, s):
         self._s = s
+        self._c = False
     def read_exact(self, n):
-        return _re(self._s, n)
+        if self._c:
+            raise ValueError("TCP channel is closed")
+        if n == 0:
+            return b""
+        try:
+            return _re(self._s, n)
+        except BaseException:
+            self.close()
+            raise
     def write(self, d):
+        if self._c:
+            raise ValueError("TCP channel is closed")
         if d:
-            self._s.sendall(d)
+            try:
+                self._s.sendall(d)
+            except BaseException:
+                self.close()
+                raise
     def close(self):
+        self._c = True
         try:
             self._s.close()
         except OSError:
             pass
 def _connect(sock=None):
-    s = sock if sock is not None else socket.create_connection(({host}, {port}))
-    return _TcpChannel(s)
+    s = sock if sock is not None else (socket.create_connection(({host}, {port}), timeout=_TO) if _TO is not None else socket.create_connection(({host}, {port})))
+    try:
+        if sock is not None and _TO is not None:
+            s.settimeout(_TO)
+        return _TcpChannel(s)
+    except BaseException:
+        try:
+            s.close()
+        except OSError:
+            pass
+        raise

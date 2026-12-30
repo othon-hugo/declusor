@@ -382,3 +382,69 @@ class TestSocketTransportEdgeCases:
         assert trans.is_closed
         assert trans.peer_address == "10.0.0.2:5555"
         assert trans.local_address == "10.0.0.1:4444"
+
+    def test_socket_transport_read_and_write__blocking_io_error_with_zero_timeout__raises_connection_timeout_error(self) -> None:
+        """Translate BlockingIOError to ConnectionTimeoutError under non-blocking timeout=0.0."""
+
+        sock = testing.DummySocket(timeout=0.0)
+        sock.recv_error = BlockingIOError("Resource temporarily unavailable")
+        sock.sendall_error = BlockingIOError("Resource temporarily unavailable")
+        trans = make_transport(sock)
+
+        with pytest.raises(config.ConnectionTimeoutError, match="Socket read timed out") as read_exc:
+            trans.read(64)
+        assert isinstance(read_exc.value.__cause__, BlockingIOError)
+
+        with pytest.raises(config.ConnectionTimeoutError, match="Socket write timed out") as write_exc:
+            trans.write(b"payload")
+        assert isinstance(write_exc.value.__cause__, BlockingIOError)
+
+    def test_socket_transport__concurrent_read_write_and_close__is_thread_safe(self) -> None:
+        """Concurrent read, write, timeout access, and close do not raise unexpected errors."""
+
+        import threading
+
+        sock = testing.DummySocket(incoming_bytes=b"x" * 1024, timeout=0.5)
+        trans = make_transport(sock)
+        unexpected_errors: list[BaseException] = []
+
+        def reader() -> None:
+            try:
+                for _ in range(50):
+                    trans.read(16)
+            except (config.ConnectionClosed, config.ConnectionTimeoutError):
+                return
+            except BaseException as exc:
+                unexpected_errors.append(exc)
+
+        def writer() -> None:
+            try:
+                for _ in range(50):
+                    trans.write(b"y" * 16)
+                    _ = trans.timeout
+            except (config.ConnectionClosed, config.ConnectionTimeoutError):
+                return
+            except BaseException as exc:
+                unexpected_errors.append(exc)
+
+        def closer() -> None:
+            try:
+                trans.close()
+                trans.close()
+            except BaseException as exc:
+                unexpected_errors.append(exc)
+
+        threads = [
+            threading.Thread(target=reader, daemon=True),
+            threading.Thread(target=writer, daemon=True),
+            threading.Thread(target=closer, daemon=True),
+        ]
+
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join(timeout=2.0)
+            assert not thread.is_alive()
+
+        assert unexpected_errors == []
+        assert trans.is_closed

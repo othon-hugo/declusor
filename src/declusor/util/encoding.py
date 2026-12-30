@@ -19,6 +19,7 @@ __all__ = [
 
 _BASE64_INPUT_BLOCK: Final[int] = 3
 _BASE64_OUTPUT_BLOCK: Final[int] = 4
+_XOR_BLOCK_SIZE: Final[int] = 64 * 1024
 
 
 def quote(s: str) -> str:
@@ -188,6 +189,53 @@ def xor_bytes(data: bytes, key: bytes, offset: int = 0) -> bytes:
     if not data:
         return b""
 
+    data_len = len(data)
     key_len = len(key)
+    start = offset % key_len
 
-    return bytes(b ^ key[(offset + i) % key_len] for i, b in enumerate(data))
+    if data_len <= _XOR_BLOCK_SIZE and key_len <= _XOR_BLOCK_SIZE:
+        rotated_key = key[start:] + key[:start]
+        repeats, remainder = divmod(data_len, key_len)
+        mask = rotated_key * repeats + rotated_key[:remainder]
+
+        return (int.from_bytes(data, "big") ^ int.from_bytes(mask, "big")).to_bytes(data_len, "big")
+
+    view = memoryview(data)
+    out = bytearray(data_len)
+
+    if key_len <= _XOR_BLOCK_SIZE:
+        rotated_key = key[start:] + key[:start]
+        blocks_per_chunk = _XOR_BLOCK_SIZE // key_len
+        chunk_size = blocks_per_chunk * key_len
+        full_mask_int = int.from_bytes(rotated_key * blocks_per_chunk, "big")
+        pos = 0
+
+        while pos + chunk_size <= data_len:
+            block_int = int.from_bytes(view[pos : pos + chunk_size], "big")
+            out[pos : pos + chunk_size] = (block_int ^ full_mask_int).to_bytes(chunk_size, "big")
+            pos += chunk_size
+
+        remaining = data_len - pos
+
+        if remaining > 0:
+            repeats, remainder = divmod(remaining, key_len)
+            tail_mask = rotated_key * repeats + rotated_key[:remainder]
+            out[pos:] = (int.from_bytes(view[pos:], "big") ^ int.from_bytes(tail_mask, "big")).to_bytes(remaining, "big")
+
+        return bytes(out)
+
+    # Bound temporary keystream masks to _XOR_BLOCK_SIZE for oversized keys.
+    pos = 0
+
+    while pos < data_len:
+        window = min(_XOR_BLOCK_SIZE, data_len - pos)
+        key_pos = (start + pos) % key_len
+        end_pos = key_pos + window
+
+        mask = key[key_pos:end_pos] if end_pos <= key_len else key[key_pos:] + key[: end_pos - key_len]
+
+        block_int = int.from_bytes(view[pos : pos + window], "big")
+        out[pos : pos + window] = (block_int ^ int.from_bytes(mask, "big")).to_bytes(window, "big")
+        pos += window
+
+    return bytes(out)

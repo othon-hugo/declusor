@@ -93,7 +93,8 @@ class HmacTransportRuntime(contract.ITransportRuntime):
             host=json.dumps(validated_host),
             port=validated_port,
             key_hex=self._key.hex(),
-            max_frame_size=config.MAX_TLV_FRAME_SIZE,
+            max_frame_size=config.DEFAULT_TRANSPORT_FRAME_SIZE,
+            timeout=repr(self._config.timeout),
         )
 
 
@@ -117,6 +118,9 @@ class HmacTransportExtension(contract.ITransportExtension[HmacTransportConfig]):
 
     supported_runtimes: frozenset[str] = _TEMPLATES.supported_runtimes
     """Target runtimes derived directly from embedded connector templates."""
+
+    supports_socket_upgrade: bool = False
+    """Raw STAGED socket upgrade is disabled so pre-shared keys never travel in plaintext."""
 
     @classmethod
     def configure_parser(cls, parser: contract.IArgumentParser, /) -> None:
