@@ -1,9 +1,12 @@
 """Remote file download command, response decoding, and parameter validation DTO."""
 
+import binascii
 import contextlib
+import os
+import tempfile
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Final
+from typing import BinaryIO, Final
 
 from declusor import config, contract, util
 
@@ -12,6 +15,10 @@ from .base import BaseRenderedCommand, format_transfer_size, suspend_timeout, va
 _ENVELOPE_OVERHEAD_BYTES: Final[int] = 1024
 _COMMAND_NAME: Final[str] = config.OfficialRoute.DOWNLOAD.value
 _DEFAULT_READ_ERROR: Final[str] = "Remote file read failed."
+_OK_PREFIX_BYTES: Final[bytes] = util.STATUS_OK_PREFIX.encode("ascii")
+_ERR_PREFIX_BYTES: Final[bytes] = util.STATUS_ERR_PREFIX.encode("ascii")
+_ATOMIC_TEMP_PREFIX: Final[str] = ".declusor_tmp_"
+_BASE64_QUANTUM: Final[int] = 4
 
 
 @dataclass(frozen=True, init=False)
@@ -103,7 +110,7 @@ class DownloadFile(BaseRenderedCommand):
         self._max_bytes = max_bytes
 
     def read_response(self, session: contract.SessionContext, /) -> None:
-        """Read framed Base64 response, decode payload, and persist it atomically to disk.
+        """Stream and decode Base64 response directly into an atomic sibling temporary file.
 
         Args:
             session: Active session context containing the connection and view.
@@ -112,52 +119,206 @@ class DownloadFile(BaseRenderedCommand):
             config.CommandError: If response envelope is malformed, oversized, or fails decoding.
         """
 
-        raw_response = self._read_bounded_response(session.connection)
+        wire_limit = util.encoded_base64_length(self._max_bytes) + _ENVELOPE_OVERHEAD_BYTES
+        dest = self._dto.destination_path
+        fd, temp_name = tempfile.mkstemp(prefix=_ATOMIC_TEMP_PREFIX, dir=dest.parent)
+        temp_path = Path(temp_name)
+        committed = False
 
         try:
-            is_ok, payload = util.parse_status_envelope(raw_response)
-        except ValueError as error:
-            raise config.CommandError(str(error), command_name=_COMMAND_NAME) from error
+            with os.fdopen(fd, "wb") as handle:
+                decoder = _StreamingDownloadDecoder(handle=handle, max_bytes=self._max_bytes)
+                wire_bytes = 0
 
-        if not is_ok:
-            sanitized_reason = util.sanitize_terminal_text(payload)
+                with suspend_timeout(session.connection):
+                    for chunk in session.connection.read():
+                        wire_bytes += len(chunk)
+
+                        if wire_bytes > wire_limit:
+                            with contextlib.suppress(config.ConnectionClosed, config.ConnectionError):
+                                session.connection.close()
+
+                            raise config.CommandError(
+                                f"Remote file exceeds maximum download size ({self._max_bytes} bytes).",
+                                command_name=_COMMAND_NAME,
+                            )
+
+                        decoder.feed(chunk)
+
+                decoded_size = decoder.finish()
+                handle.flush()
+
+            if dest.is_symlink():
+                raise config.StorageValidationError(f"Destination path {dest!r} cannot be a symlink.", path=dest)
+
+            os.replace(temp_path, dest)
+            committed = True
+        except OSError as error:
+            raise config.StorageValidationError(f"could not write file {dest!r}: {error}", path=dest) from error
+        finally:
+            if not committed:
+                with contextlib.suppress(OSError):
+                    temp_path.unlink()
+
+        session.view.write_success(f"Downloaded {self._dto.source_path!r} to {str(dest)!r} ({format_transfer_size(decoded_size)}).")
+
+
+class _StreamingDownloadDecoder:
+    """Incrementally parses ``OK:<base64>`` / ``ERR:<reason>`` lines straight into a file handle."""
+
+    def __init__(self, *, handle: BinaryIO, max_bytes: int) -> None:
+        """Initialize the streaming Base64 envelope decoder."""
+
+        self._handle = handle
+        self._max_bytes = max_bytes
+        self._in_ok_payload = False
+        self._prefix_buf = bytearray()
+        self._b64_buf = bytearray()
+        self._decoded_total = 0
+        self._last_status: str | None = None
+        self._last_error = ""
+
+    def feed(self, chunk: bytes, /) -> None:
+        """Consume an incoming wire chunk without buffering the full payload in memory."""
+
+        if not chunk:
+            return
+
+        offset = 0
+        length = len(chunk)
+
+        while offset < length:
+            offset = self._consume_ok_bytes(chunk, offset) if self._in_ok_payload else self._consume_prefix_bytes(chunk, offset)
+
+    def finish(self) -> int:
+        """Finalize any partial trailing line and return total decoded byte count."""
+
+        if self._in_ok_payload:
+            self._finalize_ok_line()
+        elif self._prefix_buf:
+            self._process_prefix_line(bytes(self._prefix_buf))
+            self._prefix_buf.clear()
+
+        if self._last_status is None:
+            raise config.CommandError("Malformed or empty status envelope.", command_name=_COMMAND_NAME)
+
+        if self._last_status == "err":
+            sanitized_reason = util.sanitize_terminal_text(self._last_error)
             raise config.CommandError(sanitized_reason or _DEFAULT_READ_ERROR, command_name=_COMMAND_NAME)
 
-        decoded_bytes = _decode_strict_base64(payload)
-        saved_path = util.save_file(self._dto.destination_path, decoded_bytes, max_bytes=self._max_bytes)
+        return self._decoded_total
 
-        session.view.write_success(f"Downloaded {self._dto.source_path!r} to {str(saved_path)!r} ({format_transfer_size(len(decoded_bytes))}).")
+    def _consume_prefix_bytes(self, chunk: bytes, offset: int) -> int:
+        """Scan line prefixes until either ``OK:`` begins streaming or a line completes."""
 
-    def _read_bounded_response(self, connection: contract.IConnection, /) -> bytes:
-        """Accumulate response bytes up to the Base64-expanded wire ceiling.
+        newline_pos = chunk.find(b"\n", offset)
 
-        If the ceiling is exceeded mid-stream, closes the connection so unread
-        protocol bytes cannot desynchronize subsequent commands.
-        """
+        if newline_pos == -1:
+            self._prefix_buf.extend(chunk[offset:])
+            self._try_enter_ok_streaming()
+            return len(chunk)
 
-        wire_limit = util.encoded_base64_length(self._max_bytes) + _ENVELOPE_OVERHEAD_BYTES
-        buffer = bytearray()
+        self._prefix_buf.extend(chunk[offset:newline_pos])
+        self._try_enter_ok_streaming()
 
-        with suspend_timeout(connection):
-            for chunk in connection.read():
-                if len(buffer) + len(chunk) > wire_limit:
-                    with contextlib.suppress(config.ConnectionClosed, config.ConnectionError):
-                        connection.close()
+        if self._in_ok_payload:
+            self._finalize_ok_line()
+        else:
+            self._process_prefix_line(bytes(self._prefix_buf))
+            self._prefix_buf.clear()
 
-                    raise config.CommandError(
-                        f"Remote file exceeds maximum download size ({self._max_bytes} bytes).",
-                        command_name=_COMMAND_NAME,
-                    )
+        return newline_pos + 1
 
-                buffer.extend(chunk)
+    def _try_enter_ok_streaming(self) -> None:
+        """Switch directly into streaming Base64 mode as soon as ``OK:`` is seen."""
 
-        return bytes(buffer)
+        stripped = self._prefix_buf.lstrip(b" \t\r")
 
+        if stripped.startswith(_OK_PREFIX_BYTES):
+            remainder = stripped[len(_OK_PREFIX_BYTES) :]
+            self._prefix_buf.clear()
+            self._in_ok_payload = True
+            self._reset_output_file()
+            self._b64_buf.clear()
 
-def _decode_strict_base64(encoded: str, /) -> bytes:
-    """Strictly decode an ASCII Base64 string into raw file bytes."""
+            if remainder:
+                self._append_b64_bytes(bytes(remainder))
 
-    try:
-        return util.convert_base64_to_bytes(encoded, validate=True)
-    except ValueError as error:
-        raise config.CommandError(f"Failed to decode remote file payload: {error}", command_name=_COMMAND_NAME) from error
+    def _consume_ok_bytes(self, chunk: bytes, offset: int) -> int:
+        """Decode incoming Base64 bytes up to the next newline boundary."""
+
+        newline_pos = chunk.find(b"\n", offset)
+
+        if newline_pos == -1:
+            self._append_b64_bytes(chunk[offset:])
+            return len(chunk)
+
+        if newline_pos > offset:
+            self._append_b64_bytes(chunk[offset:newline_pos])
+
+        self._finalize_ok_line()
+        return newline_pos + 1
+
+    def _append_b64_bytes(self, segment: bytes, /) -> None:
+        """Append Base64 bytes ignoring CR and flush complete 4-byte blocks to disk."""
+
+        cleaned = segment.replace(b"\r", b"")
+
+        if not cleaned:
+            return
+
+        self._b64_buf.extend(cleaned)
+
+        # Keep at least 4 bytes buffered until line end so trailing padding is validated once.
+        if len(self._b64_buf) >= _BASE64_QUANTUM * 2:
+            flush_len = ((len(self._b64_buf) // _BASE64_QUANTUM) - 1) * _BASE64_QUANTUM
+            block = bytes(self._b64_buf[:flush_len])
+            del self._b64_buf[:flush_len]
+            self._write_decoded_block(block)
+
+    def _finalize_ok_line(self) -> None:
+        """Flush trailing Base64 bytes at end-of-line and record an OK status."""
+
+        tail = bytes(self._b64_buf).rstrip(b" \t\r")
+        self._b64_buf.clear()
+        self._in_ok_payload = False
+
+        if tail:
+            self._write_decoded_block(tail)
+
+        self._last_status = "ok"
+        self._last_error = ""
+
+    def _write_decoded_block(self, block: bytes, /) -> None:
+        """Decode one strict Base64 segment and enforce ``max_bytes`` before writing to disk."""
+
+        try:
+            decoded = binascii.a2b_base64(block, strict_mode=True)
+        except (binascii.Error, ValueError) as error:
+            raise config.CommandError(f"Failed to decode remote file payload: {error}", command_name=_COMMAND_NAME) from error
+
+        self._decoded_total += len(decoded)
+
+        if self._decoded_total > self._max_bytes:
+            raise config.CommandError(
+                f"Remote file exceeds maximum download size ({self._max_bytes} bytes).",
+                command_name=_COMMAND_NAME,
+            )
+
+        self._handle.write(decoded)
+
+    def _process_prefix_line(self, raw_line: bytes, /) -> None:
+        """Inspect a non-OK completed line for an ``ERR:<reason>`` status envelope."""
+
+        stripped = raw_line.strip()
+
+        if stripped.startswith(_ERR_PREFIX_BYTES):
+            self._last_status = "err"
+            self._last_error = stripped[len(_ERR_PREFIX_BYTES) :].decode("utf-8", errors="replace").strip()
+
+    def _reset_output_file(self) -> None:
+        """Truncate previously streamed bytes when a later ``OK:`` line supersedes an earlier one."""
+
+        self._handle.seek(0)
+        self._handle.truncate(0)
+        self._decoded_total = 0

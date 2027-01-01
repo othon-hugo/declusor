@@ -1,6 +1,8 @@
 """Unit tests for clipboard utilities in declusor.util.clipboard."""
 
 import base64
+import sys
+import time
 
 import pytest
 
@@ -128,13 +130,27 @@ class TestDefaultCommandRunner:
 
         assert result is True
 
+    def test_default_command_runner__backgrounded_child_inheriting_fds__does_not_hang(self) -> None:
+        """Background daemon child does not block subprocess completion via inherited pipes."""
+
+        start = time.monotonic()
+        result = util.default_command_runner(["sh", "-c", "(sleep 2 &) ; exit 0"], b"data")
+        elapsed = time.monotonic() - start
+
+        assert result is True
+        assert elapsed < 0.8
+
 
 class TestCopyToClipboard:
     """Tests verifying copy_to_clipboard behavior, fallbacks, and error reporting."""
 
-    def test_copy_to_clipboard__with_view__emits_osc52_sequence_to_view(self) -> None:
-        """copy_to_clipboard writes OSC 52 sequence directly to view binary data."""
+    def test_copy_to_clipboard__with_view_on_tty__emits_osc52_sequence_to_view(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """copy_to_clipboard writes OSC 52 sequence to view binary data when stdout is a TTY."""
 
+        monkeypatch.setattr(sys.stdout, "isatty", lambda: True)
         view = testing.DummyView()
         util.copy_to_clipboard("launcher script text", view=view)
 
@@ -142,6 +158,43 @@ class TestCopyToClipboard:
         assert view.binary_data[0].startswith(b"\x1b]52;c;")
         assert view.binary_data[0].endswith(b"\x07")
         assert len(view.messages) == 0
+
+    def test_copy_to_clipboard__with_view_non_tty__suppresses_osc52_and_fails_if_os_commands_fail(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """When stdout is not a TTY, OSC 52 is suppressed even with an injected view."""
+
+        monkeypatch.setattr(sys.stdout, "isatty", lambda: False)
+        view = testing.DummyView()
+
+        with pytest.raises(config.LauncherDeliveryError, match="stdout is not a TTY"):
+            util.copy_to_clipboard(
+                "launcher script text",
+                view=view,
+                command_runner=lambda args, payload: False,
+                platform="unknown_os",
+            )
+
+        assert view.binary_data == []
+
+    def test_copy_to_clipboard__win32_clip_exe__encodes_utf16le_with_bom(self) -> None:
+        """Windows clip.exe receives UTF-16LE bytes prefixed with a BOM."""
+
+        recorded: list[tuple[list[str], bytes]] = []
+
+        def dummy_runner(args: list[str], payload: bytes) -> bool:
+            recorded.append((args, payload))
+            return True
+
+        util.copy_to_clipboard(
+            "echo test",
+            command_runner=dummy_runner,
+            platform="win32",
+            emit_osc52=False,
+        )
+
+        assert recorded == [(["clip.exe"], b"\xff\xfe" + "echo test".encode("utf-16le"))]
 
     def test_copy_to_clipboard__with_command_runner__executes_candidate_command(self) -> None:
         """copy_to_clipboard passes command array and binary payload to injected runner."""
@@ -263,8 +316,13 @@ class TestCopyToClipboard:
                 emit_osc52=False,
             )
 
-    def test_copy_to_clipboard__view_write_fails_and_runner_fails__raises_launcher_delivery_error(self) -> None:
+    def test_copy_to_clipboard__view_write_fails_and_runner_fails__raises_launcher_delivery_error(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
         """When view.write_binary_data raises and commands fail, LauncherDeliveryError is raised."""
+
+        monkeypatch.setattr(sys.stdout, "isatty", lambda: True)
 
         class BrokenView:
             def write_binary_data(self, data: bytes, /) -> None:

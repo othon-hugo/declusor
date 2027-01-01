@@ -17,14 +17,25 @@ class TestTransportRegistry:
         assert registry.get(testing.DummyTransportExtension.name) is testing.DummyTransportExtension
         assert registry.names() == (testing.DummyTransportExtension.name,)
 
-    def test_register__duplicate_name__raises_value_error(self) -> None:
-        """Registering a duplicate transport name raises ValueError."""
+    def test_register__duplicate_name__raises_extension_registration_error(self) -> None:
+        """Registering a duplicate transport name raises ExtensionRegistrationError."""
 
         registry = core.TransportRegistry()
         registry.register(testing.DummyTransportExtension)
 
-        with pytest.raises(ValueError, match="already registered"):
+        with pytest.raises(config.ExtensionRegistrationError, match="already registered"):
             registry.register(testing.DummyTransportExtension)
+
+    def test_register__invalid_class__raises_validation_error(self) -> None:
+        """TransportRegistry.register validates contracts just like TransportManager.register (LSP)."""
+
+        class _NotATransport:
+            name = "bad_transport"
+
+        registry = core.TransportRegistry()
+
+        with pytest.raises(config.TransportValidationError):
+            registry.register(_NotATransport)  # type: ignore[arg-type]
 
     def test_get__unknown_name__raises_transport_not_found_error(self) -> None:
         """Retrieving an unregistered transport raises TransportNotFoundError with available names."""

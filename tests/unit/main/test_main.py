@@ -420,3 +420,18 @@ class TestRunAgentOrchestration:
         assert not thread.is_alive()
         assert errors == []
         assert results == [config.ExitCode.SUCCESS]
+
+    def test_main__session_runner_reports_failure_exit_code__propagates_exit_code_one(self) -> None:
+        """main.run propagates ExitCode.FAILURE when session_runner ends with failure."""
+
+        class _FailingExitCodeRunner(testing.DummySessionRunner):
+            @property
+            def exit_code(self) -> config.ExitCode:
+                return config.ExitCode.FAILURE
+
+        deps, _, _, _, _ = _build_in_memory_dependencies()
+        failing_deps = dataclasses.replace(deps, session_runner=_FailingExitCodeRunner())
+
+        exit_code = main.run(["127.0.0.1", "9000"], dependencies=failing_deps)
+
+        assert exit_code == config.ExitCode.FAILURE

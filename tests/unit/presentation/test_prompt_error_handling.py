@@ -124,6 +124,7 @@ class TestPromptLoopConnectionClosed:
 
         assert dummy_view.errors == [closed_exc]
         assert dummy_router.locate_calls == ["disconnect_cmd"]
+        assert prompt.exit_code == config.ExitCode.FAILURE
 
 
 class TestPromptLoopDeclusorException:
@@ -295,6 +296,39 @@ class TestPromptLoopDeclusorException:
 
         assert dummy_view.errors == [invalid_op_exc]
         assert dummy_router.locate_calls == ["invalid_op_cmd", "exit"]
+        assert prompt.exit_code == config.ExitCode.SUCCESS
+
+    def test_prompt_loop_non_interactive_declusor_exception__sets_failure_exit_code(
+        self,
+        dummy_router: testing.DummyRouter,
+        dummy_connection: testing.DummyConnection,
+        dummy_view: testing.DummyView,
+        dummy_file_store: testing.DummyImplantFileStore,
+    ) -> None:
+        """Non-interactive input source marks PromptLoop.exit_code as FAILURE on DeclusorException."""
+
+        non_interactive = testing.DummyInputSource(["failing_cmd", "exit"], is_interactive=False)
+        session = contract.SessionContext(
+            connection=dummy_connection,
+            view=dummy_view,
+            input_source=non_interactive,
+            implant_processor=dummy_file_store,
+        )
+
+        def fail_controller(
+            session: contract.SessionContext,
+            req: contract.IControllerRequest[contract.ControllerArguments],
+        ) -> contract.ControllerResult:
+            raise config.CommandError("scripted command failed")
+
+        dummy_router.connect("failing_cmd", contract.RouteRegistration(fail_controller))
+        dummy_router.connect("exit", contract.RouteRegistration(_terminate_controller))
+
+        prompt = presentation.PromptLoop("test_cli", router=dummy_router, session=session)
+        prompt.run()
+
+        assert len(dummy_view.errors) == 1
+        assert prompt.exit_code == config.ExitCode.FAILURE
 
 
 class TestPromptLoopDefensiveGuards:

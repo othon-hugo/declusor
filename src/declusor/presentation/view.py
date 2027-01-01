@@ -3,7 +3,7 @@
 import io
 import os
 import sys
-from typing import BinaryIO, Final, TextIO, cast
+from typing import BinaryIO, Final, Protocol, TextIO, cast, runtime_checkable
 
 from declusor import contract, util
 
@@ -128,12 +128,18 @@ class TerminalView(contract.IView):
             return buffer
 
         target_stdout = stdout if stdout is not None else sys.stdout
-        attached_buffer = getattr(target_stdout, "buffer", None)
 
-        if attached_buffer is not None:
-            return cast(BinaryIO, attached_buffer)
+        if isinstance(target_stdout, _BufferedTextStream):
+            return target_stdout.buffer
 
         return cast(BinaryIO, _TextStreamBinaryAdapter(target_stdout))
+
+
+@runtime_checkable
+class _BufferedTextStream(Protocol):
+    """Structural protocol for text streams exposing a raw binary ``buffer`` attribute."""
+
+    buffer: BinaryIO
 
 
 class _TextStreamBinaryAdapter(io.RawIOBase):

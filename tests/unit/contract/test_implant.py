@@ -249,6 +249,65 @@ class TestLauncherDelivery:
         assert delivery.wrapped_text == "echo raw"
         assert str(delivery) == "echo raw"
 
+    def test_launcher_delivery_wrapped_text__adjacent_single_quoted_or_nested_double_quotes__escapes_single_quotes(self) -> None:
+        """Single-quoted placeholders escape single quotes even with adjacent code or nested double quotes."""
+
+        delivery_adjacent = contract.LauncherDelivery(
+            script=b"print('ok')",
+            wrapper_template="python3 -c 'x=1;$DECLUSOR_SCRIPT'",
+        )
+        assert delivery_adjacent.wrapped_text == "python3 -c 'x=1;print('\"'\"'ok'\"'\"')'"
+
+        delivery_nested = contract.LauncherDelivery(
+            script=b"dead'beef",
+            wrapper_template="python3 -c 'exec(bytes.fromhex(\"$DECLUSOR_SCRIPT\"))'",
+        )
+        assert delivery_nested.wrapped_text == "python3 -c 'exec(bytes.fromhex(\"dead'\"'\"'beef\"))'"
+
+    def test_launcher_delivery_wrapped_text__unquoted_placeholder__wraps_in_posix_single_quotes(self) -> None:
+        """Unquoted placeholders wrap payload in POSIX single quotes with embedded quotes escaped."""
+
+        delivery = contract.LauncherDelivery(
+            script=b"echo 'hi'",
+            wrapper_template="bash -c $DECLUSOR_SCRIPT",
+        )
+        assert delivery.wrapped_text == "bash -c 'echo '\"'\"'hi'\"'\"''"
+
+        delivery_flag = contract.LauncherDelivery(
+            script=b"payload",
+            wrapper_template="-i $DECLUSOR_SCRIPT",
+        )
+        assert delivery_flag.wrapped_text == "-i 'payload'"
+
+    @pytest.mark.parametrize(
+        "bad_template",
+        [
+            "python3 -c '$DECLUSOR_TYPO'",
+            "echo no placeholder",
+            'bash -c "$DECLUSOR_SCRIPT"',
+            "bash -c `$DECLUSOR_SCRIPT`",
+            "python3 -c '$DECLUSOR_SCRIPT",
+            "echo '$DECLUSOR_SCRIPT'\\",
+        ],
+    )
+    def test_launcher_delivery__unsafe_or_missing_placeholder_wrapper__raises_delivery_error(self, bad_template: str) -> None:
+        """LauncherDelivery rejects missing placeholders, double quotes, backticks, unclosed quotes, and trailing backslash."""
+
+        with pytest.raises(config.LauncherDeliveryError):
+            contract.LauncherDelivery(
+                script=b"echo hi",
+                wrapper_template=bad_template,
+            )
+
+    def test_launcher_delivery_wrapped_text__preserves_double_dollar_and_other_vars(self) -> None:
+        """Literal $$ and unrelated $VAR references in wrapper_template are preserved verbatim."""
+
+        delivery = contract.LauncherDelivery(
+            script=b"echo ok",
+            wrapper_template="echo $$ $HOME; eval '$DECLUSOR_SCRIPT'",
+        )
+        assert delivery.wrapped_text == "echo $$ $HOME; eval 'echo ok'"
+
     def test_launcher_delivery_file_mode__with_output_path__instantiates_successfully(self, tmp_path: Path) -> None:
         """Verify LauncherDelivery allows FILE mode when output_path is provided."""
 

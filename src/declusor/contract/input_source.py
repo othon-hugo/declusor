@@ -57,6 +57,12 @@ class IInputSource(ABC):
     manage an in-memory input queue.
     """
 
+    @property
+    def is_interactive(self) -> bool:
+        """Return True when backed by an interactive operator terminal."""
+
+        return True
+
     @abstractmethod
     def setup_completer(
         self,

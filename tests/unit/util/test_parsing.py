@@ -73,6 +73,15 @@ class TestParser:
         assert formatter._max_help_position <= parsing.Parser.MAX_HELP_POSITION
         assert epilog in help_text
 
+    def test_parser__disables_option_abbreviation(self) -> None:
+        """Parser sets allow_abbrev=False so partial long flags do not match core options."""
+
+        parser = parsing.Parser(prog="declusor")
+        parser.add_argument("--transport", default="tcp")
+
+        with pytest.raises(config.ParserError, match="unrecognized arguments"):
+            parser.parse_args(["--trans", "hmac"])
+
 
 class TestBuildCommandParser:
     """Verify dynamic argument parser construction from type definitions."""
@@ -254,6 +263,30 @@ class TestParseCommandArguments:
             [],
         )
         assert parsing.parse_command_arguments("-42", {"offset": int}) == ({"offset": -42}, [])
+
+    def test_parse_command_arguments__windows_backslashes__preserves_literal_separators(self) -> None:
+        """parse_command_arguments preserves Windows backslashes in unquoted and double-quoted paths."""
+
+        assert parsing.parse_command_arguments(r"C:\Users\Admin\x.exe", {"path": str}) == (
+            {"path": r"C:\Users\Admin\x.exe"},
+            [],
+        )
+        assert parsing.parse_command_arguments(r"\\server\share\file.bin", {"path": str}) == (
+            {"path": r"\\server\share\file.bin"},
+            [],
+        )
+        assert parsing.parse_command_arguments("C:\\", {"path": str}) == (
+            {"path": "C:\\"},
+            [],
+        )
+        assert parsing.parse_command_arguments(r'"C:\Program Files\app.exe"', {"path": str}) == (
+            {"path": r"C:\Program Files\app.exe"},
+            [],
+        )
+        assert parsing.parse_command_arguments(r"/tmp/my\ file.txt", {"path": str}) == (
+            {"path": "/tmp/my file.txt"},
+            [],
+        )
 
 
 class TestParseStatusEnvelope:

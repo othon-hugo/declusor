@@ -1,5 +1,8 @@
 """Unit tests for the SessionContext and ISessionRunner contracts."""
 
+from types import MappingProxyType
+from typing import cast
+
 import pytest
 
 from declusor import contract, testing
@@ -75,6 +78,25 @@ class TestSessionConfig:
 
             with pytest.raises(ValueError, match="connect_host"):
                 contract.SessionConfig(implant=implant_cfg, transport=transport_cfg)
+
+    def test_session_metadata__transport_metadata__defaults_empty_and_freezes_mapping(self) -> None:
+        """SessionMetadata defaults transport_metadata to empty immutable mapping and freezes dict inputs."""
+
+        default_meta = contract.SessionMetadata()
+        assert default_meta.transport_metadata == {}
+        assert isinstance(default_meta.transport_metadata, MappingProxyType)
+
+        with pytest.raises(TypeError):
+            cast(dict[str, str], default_meta.transport_metadata)["cipher"] = "none"
+
+        mutable = {"cipher": "hmac-sha256"}
+        meta = contract.SessionMetadata(transport_metadata=mutable)
+        mutable["cipher"] = "tampered"
+
+        assert meta.transport_metadata == {"cipher": "hmac-sha256"}
+        assert isinstance(meta.transport_metadata, MappingProxyType)
+        with pytest.raises(TypeError):
+            cast(dict[str, str], meta.transport_metadata)["extra"] = "bad"
 
 
 class TestSessionContextLifecycle:
@@ -246,3 +268,12 @@ class TestISessionRunnerContract:
 
         assert len(runner.run_calls) == 1
         assert runner.run_calls[0] == (test_session, dummy_router)
+
+    def test_isession_runner__default_exit_code__is_success(self) -> None:
+        """ISessionRunner defaults exit_code to ExitCode.SUCCESS."""
+
+        from declusor import config
+
+        runner = ConcreteSessionRunner()
+
+        assert runner.exit_code == config.ExitCode.SUCCESS

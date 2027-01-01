@@ -44,6 +44,7 @@ class TestUploadController:
         test_file.write_bytes(b"binary-content-12345")
         expected_b64 = util.convert_to_base64(b"binary-content-12345")
         dummy_renderer.set_rendered_command(config.OperationCode.STORE_FILE, "rendered_upload")
+        dummy_connection.incoming_chunks = [b"OK:/tmp/upload.bin\n"]
         req = testing.create_dummy_controller_request(str(test_file), upload_module.UploadArguments)
 
         result = upload_module.call_upload(test_session, req)
@@ -52,7 +53,8 @@ class TestUploadController:
         assert result.action == contract.ControllerAction.CONTINUE
         assert dummy_connection.written == [b"rendered_upload"]
         assert dummy_renderer.render_calls == [(config.OperationCode.STORE_FILE, (expected_b64,))]
-        assert dummy_view.binary_data == [b"chunk1\n", b"chunk2\n"]
+        assert dummy_view.binary_data == []
+        assert len(dummy_view.success_messages) == 1
 
     def test_call_upload__filepath_and_destination__passes_destination_to_renderer(
         self,
@@ -68,6 +70,7 @@ class TestUploadController:
         expected_b64 = util.convert_to_base64(b"payload")
         destination = "/tmp/target_remote.bin"
         dummy_renderer.set_rendered_command(config.OperationCode.STORE_FILE, "rendered_dest_upload")
+        dummy_connection.incoming_chunks = [f"OK:{destination}\n".encode()]
         req = testing.create_dummy_controller_request(
             f"{test_file} {destination}",
             upload_module.UploadArguments,
@@ -95,6 +98,7 @@ class TestUploadController:
         expected_b64 = util.convert_to_base64(b"spaced payload")
         destination = "/var/log/spaced target.bin"
         dummy_renderer.set_rendered_command(config.OperationCode.STORE_FILE, "rendered_spaced_upload")
+        dummy_connection.incoming_chunks = [f"OK:{destination}\n".encode()]
         req = testing.create_dummy_controller_request(
             f'"{source_file}" "{destination}"',
             upload_module.UploadArguments,

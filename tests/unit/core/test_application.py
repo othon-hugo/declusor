@@ -98,15 +98,16 @@ class TestApplicationInitialization:
             "eval": contract.RouteRegistration(custom_controller, contract.RouteHelp("Custom eval.")),
             "custom": contract.RouteRegistration(custom_controller, contract.RouteHelp("Custom route.")),
         }
-        app._connect_routes(implant_routes)
+        run_router = app._build_session_router(implant_routes)
 
-        assert set(router.routes) == {"help", "exit", "clear", "eval", "custom"}
-        assert router.locate("eval") is custom_controller
-        assert router.help("eval") == contract.RouteHelp("Custom eval.")
-        assert router.locate("custom") is custom_controller
-        assert router.locate("exit") is controller.call_exit
-        assert router.locate("clear") is controller.call_clear
-        assert callable(router.locate("help"))
+        assert router.routes == ()
+        assert set(run_router.routes) == {"help", "exit", "clear", "eval", "custom"}
+        assert run_router.locate("eval") is custom_controller
+        assert run_router.help("eval") == contract.RouteHelp("Custom eval.")
+        assert run_router.locate("custom") is custom_controller
+        assert run_router.locate("exit") is controller.call_exit
+        assert run_router.locate("clear") is controller.call_clear
+        assert callable(run_router.locate("help"))
 
     def test_application__init_positional_only__rejects_keyword_arguments(self) -> None:
         """Application.__init__ enforces positional-only router and view parameters."""
@@ -142,7 +143,7 @@ class TestApplicationInitialization:
         )
 
         with pytest.raises(config.DuplicateRouteError) as exc_info:
-            app._connect_routes(testing.DummyImplant.routes)
+            app._build_session_router(testing.DummyImplant.routes)
 
         assert exc_info.value.route == "help"
         assert router.routes == ("help",)
@@ -214,8 +215,8 @@ class TestApplicationInitialization:
 class TestApplicationLifecycle:
     """Tests verifying Application.run lifecycle coordination."""
 
-    def test_application_run__implant_route_map__adds_custom_route_and_rejects_reconfiguration(self, tmp_path: Path) -> None:
-        """Application routes include implant registrations and reject switching to another implant."""
+    def test_application_run__multiple_implants_sequentially__isolates_per_run_routes(self, tmp_path: Path) -> None:
+        """Reusing the same Application across distinct implants isolates route tables per run."""
 
         class EvalOnlyImplant(testing.DummyImplant):
             name = "eval_only"
@@ -225,26 +226,32 @@ class TestApplicationLifecycle:
             name = "command_only"
             routes = {"other": sdk.OFFICIAL_ROUTES["command"]}
 
-        dummy_conn = testing.DummyConnection()
         EvalOnlyImplant.reset()
-        EvalOnlyImplant.runtime_instance = testing.DummyImplantRuntime(connection_to_return=dummy_conn)
+        CommandOnlyImplant.reset()
+        EvalOnlyImplant.runtime_instance = testing.DummyImplantRuntime(connection_to_return=testing.DummyConnection())
+        CommandOnlyImplant.runtime_instance = testing.DummyImplantRuntime(connection_to_return=testing.DummyConnection())
         testing.DummyTransportExtension.reset()
 
         i_mgr, t_mgr = _make_managers(EvalOnlyImplant, CommandOnlyImplant)
         router = core.Router()
+        router.connect("preexisting", contract.RouteRegistration(controller.call_exit))
         input_source = CompleterInputSource()
-        listener = testing.MemoryTransportListener()
-        _ = listener.create_client()
+        listener_first = testing.MemoryTransportListener()
+        _ = listener_first.create_client()
+        listener_second = testing.MemoryTransportListener()
+        _ = listener_second.create_client()
+        listeners = iter((listener_first, listener_second))
+        testing.DummyTransportExtension.runtime_instance = testing.DummyTransportRuntime(listener_factory=lambda: next(listeners))
         view = testing.DummyView()
+        runner = testing.DummySessionRunner()
 
         app = core.Application(
             router,
             view,
             implant_manager=i_mgr,
             transport_manager=t_mgr,
-            session_runner=testing.DummySessionRunner(),
+            session_runner=runner,
             input_source=input_source,
-            transport_listener=listener,
             launcher_renderer=core.LauncherRenderer(view),
         )
         session_cfg = testing.create_dummy_session_config(
@@ -255,17 +262,28 @@ class TestApplicationLifecycle:
 
         app.run(session_cfg)
 
-        assert "extra" in router.routes
-        assert input_source.completer_routes == router.routes
-        assert router.locate("extra") is controller.call_eval
+        first_router = runner.run_calls[0][1]
+        assert "preexisting" in first_router.routes
+        assert "extra" in first_router.routes
+        assert "other" not in first_router.routes
+        assert input_source.completer_routes == first_router.routes
+        assert first_router.locate("extra") is controller.call_eval
+        assert router.routes == ("preexisting",)
 
         other_cfg = testing.create_dummy_session_config(
             implant_kind=CommandOnlyImplant.name,
             transport_kind=testing.DummyTransportExtension.name,
             filesystem=contract.ImplantFilesystem.from_root(tmp_path),
         )
-        with pytest.raises(config.InvalidOperation, match="already configured"):
-            app.run(other_cfg)
+        app.run(other_cfg)
+
+        second_router = runner.run_calls[1][1]
+        assert "preexisting" in second_router.routes
+        assert "other" in second_router.routes
+        assert "extra" not in second_router.routes
+        assert input_source.completer_routes == second_router.routes
+        assert second_router.locate("other") is controller.call_command
+        assert router.routes == ("preexisting",)
 
     def test_application_run__standard_lifecycle__renders_launcher_completes_handshake_and_runs_session(self, tmp_path: Path) -> None:
         """Application.run orchestrates launcher delivery, listener accept, handshake, and runner."""
@@ -309,7 +327,9 @@ class TestApplicationLifecycle:
         assert len(runner.run_calls) == 1
 
         active_session, active_router = runner.run_calls[0]
-        assert active_router is router
+        assert active_router is not router
+        assert "help" in active_router.routes
+        assert router.routes == ()
         assert active_session.connection is dummy_conn
         assert active_session.view is view
         assert active_session.input is input_source
@@ -806,5 +826,161 @@ class TestApplicationTransportComposition:
             assert listener.is_closed is True
         finally:
             client.close()
+            testing.DummyImplant.reset()
+            testing.DummyTransportExtension.reset()
+
+    def test_application_run__ephemeral_port_and_connect_host__binds_before_rendering(self, tmp_path: Path) -> None:
+        """Application binds listener before rendering connector and launcher with resolved port and connect_host."""
+
+        events: list[str] = []
+        connector_calls: list[tuple[str, str | None, int | None]] = []
+        received_implant_configs: list[contract.ImplantConfig[contract.ParsedArguments]] = []
+
+        class _TrackingListener(testing.MemoryTransportListener):
+            def __enter__(self) -> "_TrackingListener":
+                events.append("listener_enter")
+                return self
+
+        class _TrackingTransportRuntime(testing.DummyTransportRuntime):
+            def render_client_connector(
+                self,
+                target_runtime: str,
+                /,
+                *,
+                host: str | None = None,
+                port: int | None = None,
+            ) -> str:
+                events.append("render_connector")
+                connector_calls.append((target_runtime, host, port))
+                return "def _connect(sock=None):\n    return sock"
+
+        class _TrackingImplant(testing.DummyImplant):
+            name = "tracking_imp"
+
+            @classmethod
+            def build_runtime(
+                cls,
+                implant_config: contract.ImplantConfig[contract.ParsedArguments],
+                /,
+                *,
+                client_connector: str = "",
+            ) -> contract.IImplantRuntime:
+                events.append("build_implant_runtime")
+                received_implant_configs.append(implant_config)
+                return super().build_runtime(implant_config, client_connector=client_connector)
+
+        listener = _TrackingListener(local_port=45678)
+        _ = listener.create_client()
+        testing.DummyImplant.reset()
+        testing.DummyTransportExtension.reset()
+        testing.DummyTransportExtension.runtime_instance = _TrackingTransportRuntime()
+
+        try:
+            i_mgr, t_mgr = _make_managers(_TrackingImplant)
+            view = testing.DummyView()
+            app = core.Application(
+                core.Router(),
+                view,
+                implant_manager=i_mgr,
+                transport_manager=t_mgr,
+                session_runner=testing.DummySessionRunner(),
+                launcher_renderer=core.LauncherRenderer(view),
+                input_source=testing.DummyInputSource(),
+                transport_listener=listener,
+            )
+            fs = contract.ImplantFilesystem.from_root(tmp_path)
+            session_cfg = contract.SessionConfig(
+                implant=testing.create_dummy_implant_config(
+                    kind=_TrackingImplant.name,
+                    host="0.0.0.0",
+                    port=0,
+                    connect_host="10.20.30.40",
+                    filesystem=fs,
+                ),
+                transport=testing.create_dummy_transport_config(
+                    host="0.0.0.0",
+                    port=0,
+                    connect_host="10.20.30.40",
+                ),
+            )
+
+            app.run(session_cfg)
+
+            assert events == ["listener_enter", "render_connector", "build_implant_runtime"]
+            assert connector_calls == [(config.TargetRuntime.PYTHON.value, "10.20.30.40", 45678)]
+            assert received_implant_configs[0].host == "10.20.30.40"
+            assert received_implant_configs[0].port == 45678
+        finally:
+            testing.DummyImplant.reset()
+            testing.DummyTransportExtension.reset()
+
+    def test_application_run__accept_timeout__passes_session_timeout_to_listener_accept(self, tmp_path: Path) -> None:
+        """Application forwards configured session timeout to listener.accept()."""
+
+        listener = testing.MemoryTransportListener()
+        testing.DummyImplant.reset()
+        testing.DummyTransportExtension.reset()
+
+        i_mgr, t_mgr = _make_managers(testing.DummyImplant)
+        view = testing.DummyView()
+        app = core.Application(
+            core.Router(),
+            view,
+            implant_manager=i_mgr,
+            transport_manager=t_mgr,
+            session_runner=testing.DummySessionRunner(),
+            launcher_renderer=core.LauncherRenderer(view),
+            input_source=testing.DummyInputSource(),
+            transport_listener=listener,
+        )
+        base_cfg = testing.create_dummy_session_config(filesystem=contract.ImplantFilesystem.from_root(tmp_path))
+        session_cfg = contract.SessionConfig(
+            implant=dataclasses.replace(base_cfg.implant, timeout=0.05),
+            transport=dataclasses.replace(base_cfg.transport, timeout=0.05),
+        )
+
+        with pytest.raises(config.ConnectionTimeoutError):
+            app.run(session_cfg)
+
+    def test_application_run__sanitizes_endpoints_and_exposes_transport_metadata(self, tmp_path: Path) -> None:
+        """Application sanitizes ANSI/OSC-52 sequences in listener/peer endpoints and copies transport metadata."""
+
+        class _MetadataTransportLayer(testing.DummyTransportLayer):
+            @property
+            def metadata(self) -> Mapping[str, str]:
+                return {"Cipher": "HMAC-SHA256"}
+
+        dummy_conn = testing.DummyConnection(peer_address="10.0.0.5:4444\x1b]52;c;ZXZpbA==\x07")
+        listener = testing.MemoryTransportListener(endpoint="127.0.0.1:4444\x1b[31m")
+        _ = listener.create_client()
+        testing.DummyImplant.reset()
+        testing.DummyTransportExtension.reset()
+        testing.DummyImplant.runtime_instance = testing.DummyImplantRuntime(connection_to_return=dummy_conn)
+        testing.DummyTransportExtension.runtime_instance = testing.DummyTransportRuntime(wrapper=_MetadataTransportLayer)
+
+        try:
+            i_mgr, t_mgr = _make_managers(testing.DummyImplant)
+            view = testing.DummyView()
+            runner = testing.DummySessionRunner()
+            app = core.Application(
+                core.Router(),
+                view,
+                implant_manager=i_mgr,
+                transport_manager=t_mgr,
+                session_runner=runner,
+                launcher_renderer=core.LauncherRenderer(view),
+                input_source=testing.DummyInputSource(),
+                transport_listener=listener,
+            )
+            session_cfg = testing.create_dummy_session_config(filesystem=contract.ImplantFilesystem.from_root(tmp_path))
+
+            app.run(session_cfg)
+
+            assert all("\x1b" not in msg and "\x07" not in msg for msg in view.info_messages)
+            assert all("\x1b" not in msg and "\x07" not in msg for msg in view.success_messages)
+            active_session = runner.run_calls[0][0]
+            assert active_session.metadata.transport_metadata == {"Cipher": "HMAC-SHA256"}
+            assert "\x1b" not in (active_session.metadata.listener_endpoint or "")
+        finally:
             testing.DummyImplant.reset()
             testing.DummyTransportExtension.reset()

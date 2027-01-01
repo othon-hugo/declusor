@@ -1,8 +1,10 @@
 """Interactive REPL session lifecycle contracts, composition configs, and context coordinators."""
 
 from abc import ABC, abstractmethod
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
+from types import MappingProxyType
 from typing import TYPE_CHECKING
 
 from declusor import config
@@ -85,6 +87,14 @@ class SessionMetadata:
 
     started_at: datetime = field(default_factory=lambda: datetime.now(UTC))
     """UTC timestamp when the active session was established."""
+
+    transport_metadata: Mapping[str, str] = field(default_factory=lambda: MappingProxyType({}))
+    """Read-only transport-layer diagnostic metadata captured from the active transport."""
+
+    def __post_init__(self) -> None:
+        """Freeze transport metadata mapping to preserve immutability."""
+
+        object.__setattr__(self, "transport_metadata", MappingProxyType(dict(self.transport_metadata)))
 
 
 class SessionContext:
@@ -186,6 +196,12 @@ class SessionContext:
 
 class ISessionRunner(ABC):
     """Contract for executing a workflow or interaction loop over an active session."""
+
+    @property
+    def exit_code(self) -> config.ExitCode:
+        """Process exit code representing the outcome of the most recent ``run()`` call."""
+
+        return config.ExitCode.SUCCESS
 
     @abstractmethod
     def run(self, session: "SessionContext", router: "IRouter", /) -> None:

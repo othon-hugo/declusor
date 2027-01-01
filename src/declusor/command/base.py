@@ -27,7 +27,9 @@ class BaseStreamCommand(contract.ICommand):
 
         with suspend_timeout(session.connection):
             for data in session.connection.read():
-                session.view.write_binary_data(data)
+                sanitized = util.sanitize_terminal_stream(data)
+                if sanitized:
+                    session.view.write_binary_data(sanitized)
 
 
 class BaseRenderedCommand(BaseStreamCommand):

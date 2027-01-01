@@ -141,3 +141,33 @@ class TestGetInfoExecution:
         output = dummy_view.messages[0]
         assert "Modules" in output
         assert "3 (collection, discovery)" in output
+
+    def test_get_info_execute__transport_metadata_and_hostile_escapes__renders_and_sanitizes(
+        self,
+        dummy_view: testing.DummyView,
+        dummy_file_store: testing.DummyImplantFileStore,
+    ) -> None:
+        """GetInfo renders transport_metadata and strips ANSI/OSC-52 sequences from untrusted metadata."""
+
+        conn = testing.DummyConnection(
+            peer_address="10.0.0.9:1234\x1b]52;c;ZXZpbA==\x07",
+            local_address="127.0.0.1:4444\x1b[31m",
+            metadata={"Key\x1b[31m": "Val\x1b]52;c;AAAA\x07"},
+        )
+        session = contract.SessionContext(
+            connection=conn,
+            view=dummy_view,
+            implant_processor=dummy_file_store,
+            metadata=contract.SessionMetadata(
+                listener_endpoint="127.0.0.1:4444\x1b[2J",
+                transport_metadata={"Cipher": "HMAC-SHA256\x1b]52;c;BBBB\x07"},
+            ),
+        )
+
+        session.execute(GetInfo())
+
+        output = dummy_view.messages[0]
+        assert "Cipher" in output
+        assert "HMAC-SHA256" in output
+        assert "\x1b" not in output
+        assert "\x07" not in output

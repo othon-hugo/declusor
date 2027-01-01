@@ -110,3 +110,41 @@ class TestSessionCompatibilityEvaluation:
         report = core.evaluate_session_compatibility(_RestrictedImplant, testing.DummyTransportExtension)
         assert report.is_compatible is False
         assert any("does not support transport" in reason for reason in report.reasons)
+
+    def test_evaluate__staged_only_implant_with_non_upgradeable_transport__incompatible_even_without_launcher_kind(self) -> None:
+        """When launcher_kind is None, STAGED-only implant paired with non-upgradeable transport is incompatible."""
+
+        staged_only = testing.make_dummy_implant(
+            "staged_only",
+            supported_launcher_kinds=frozenset({config.LauncherKind.STAGED}),
+        )
+        no_upgrade = testing.make_dummy_transport(
+            "no_upgrade",
+            supported_runtimes=frozenset({config.TargetRuntime.PYTHON.value}),
+            supports_socket_upgrade=False,
+        )
+
+        report_none = core.evaluate_session_compatibility(staged_only, no_upgrade, launcher_kind=None)
+        assert report_none.is_compatible is False
+        assert any("only supports staged delivery" in reason for reason in report_none.reasons)
+
+        report_staged = core.evaluate_session_compatibility(staged_only, no_upgrade, launcher_kind=config.LauncherKind.STAGED)
+        assert report_staged.is_compatible is False
+        assert all("-K stageless" not in reason for reason in report_staged.reasons)
+
+    def test_evaluate__dual_launcher_implant_with_non_upgradeable_transport_in_staged__suggests_stageless(self) -> None:
+        """Staged incompatibility includes '-K stageless' hint only when implant supports STAGELESS."""
+
+        dual = testing.make_dummy_implant(
+            "dual_imp",
+            supported_launcher_kinds=frozenset({config.LauncherKind.STAGED, config.LauncherKind.STAGELESS}),
+        )
+        no_upgrade = testing.make_dummy_transport(
+            "no_upgrade_tx",
+            supported_runtimes=frozenset({config.TargetRuntime.PYTHON.value}),
+            supports_socket_upgrade=False,
+        )
+
+        report = core.evaluate_session_compatibility(dual, no_upgrade, launcher_kind=config.LauncherKind.STAGED)
+        assert report.is_compatible is False
+        assert any("use '-K stageless' instead" in reason for reason in report.reasons)

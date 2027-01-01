@@ -20,15 +20,17 @@ class ImplantRegistry(ExtensionRegistry[contract.ImplantExtensionType]):
     _plural_label = "implants"
 
     def register[T: contract.ParsedArguments](self, implant: type[contract.IImplantExtension[T]], /) -> None:
-        """Register a client implant class.
+        """Validate and register a client implant class.
 
         Args:
-            implant: Implant class to register.
+            implant: Implant class to validate and register.
 
         Raises:
-            ValueError: If the name is empty or already registered.
+            config.ImplantValidationError: If contract validation fails.
+            config.ExtensionRegistrationError: If the name is already registered.
         """
 
+        ImplantManager().validate_implant(implant)
         super().register(cast(contract.ImplantExtensionType, implant))
 
     def get(self, name: str, /) -> contract.ImplantExtensionType:
@@ -64,6 +66,15 @@ class ImplantManager(ExtensionManager[contract.ImplantExtensionType], ImplantReg
     _entry_filenames = ("__init__.py", "implant.py")
     _module_prefix = "declusor_dynamic_implant"
     _base_contract = contract.IImplantExtension
+    _capabilities_type = contract.ImplantCapabilities
+    _required_classmethods = (
+        "capabilities",
+        "configure_parser",
+        "extract_options",
+        "validate",
+        "build_config",
+        "build_runtime",
+    )
     _validation_error = config.ImplantValidationError
     _default_dir = config.IMPLANTS_DIR
     _user_dir = config.USER_IMPLANTS_DIR

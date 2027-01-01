@@ -103,3 +103,28 @@ class TestTransportManagerDiscovery:
 
         assert loaded == ["dropin_tx"]
         assert manager.get_source("dropin_tx") == "custom:custom_tx"
+
+    def test_load_from_entry_points__intra_tier_duplicate__warns_and_keeps_first(self) -> None:
+        """Duplicate entry points in the same tier emit DeclusorWarning and preserve the first registration."""
+
+        class _FirstTx(testing.DummyTransportExtension):
+            name = "dup_tx"
+            description = "first"
+
+        class _SecondTx(testing.DummyTransportExtension):
+            name = "dup_tx"
+            description = "second"
+
+        def loader(*, group: str) -> list[contract.IEntryPoint[contract.TransportExtensionType]]:
+            return [
+                testing.DummyEntryPoint(name="ep_one", target=_FirstTx),
+                testing.DummyEntryPoint(name="ep_two", target=_SecondTx),
+            ]
+
+        manager = core.TransportManager()
+        with pytest.warns(config.DeclusorWarning, match="Duplicate"):
+            loaded = manager.load_from_entry_points(entry_points_loader=loader)
+
+        assert loaded == ["dup_tx"]
+        assert manager.get("dup_tx") is _FirstTx
+        assert manager.get_source("dup_tx") == "entry_point:ep_one"

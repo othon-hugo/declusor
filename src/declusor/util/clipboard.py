@@ -77,8 +77,10 @@ def copy_to_clipboard(
         if not cmd:
             continue
 
+        cmd_payload = _encode_for_command(text, cmd[0], default_payload=payload)
+
         try:
-            if runner(cmd, payload):
+            if runner(cmd, cmd_payload):
                 mechanisms_succeeded += 1
                 break
         except (OSError, subprocess.SubprocessError) as error:
@@ -160,7 +162,9 @@ def default_command_runner(args: list[str], payload: bytes, /) -> bool:
             args,
             input=payload,
             check=False,
-            capture_output=True,
+            stdin=None,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
             timeout=config.DEFAULT_CLIPBOARD_TIMEOUT_SECONDS,
         )
 
@@ -169,8 +173,29 @@ def default_command_runner(args: list[str], payload: bytes, /) -> bool:
         return False
 
 
+def _encode_for_command(text: str, executable: str, /, *, default_payload: bytes) -> bytes:
+    """Encode clipboard text as UTF-16LE with BOM for Windows clip.exe, else UTF-8."""
+
+    if executable.lower() in ("clip", "clip.exe"):
+        return b"\xff\xfe" + text.encode("utf-16le")
+
+    return default_payload
+
+
+def _is_stdout_tty() -> bool:
+    """Return True when sys.stdout is attached to an interactive TTY."""
+
+    try:
+        return bool(sys.stdout.isatty())
+    except (AttributeError, OSError, ValueError):
+        return False
+
+
 def _emit_osc52(payload: bytes, *, view: "BinaryWriter | None") -> tuple[bool, str | None]:
-    """Emit OSC 52 escape bytes to the injected view or an interactive stdout TTY."""
+    """Emit OSC 52 escape bytes only when stdout is an interactive TTY."""
+
+    if not _is_stdout_tty():
+        return False, "OSC 52: stdout is not a TTY"
 
     osc52_seq = build_osc52_sequence(payload)
 
@@ -180,9 +205,6 @@ def _emit_osc52(payload: bytes, *, view: "BinaryWriter | None") -> tuple[bool, s
             return True, None
         except (OSError, config.DeclusorException) as error:
             return False, f"OSC 52: {type(error).__name__}: {error}"
-
-    if not sys.stdout.isatty():
-        return False, "OSC 52: stdout is not a TTY"
 
     try:
         sys.stdout.buffer.write(osc52_seq)

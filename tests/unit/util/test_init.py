@@ -58,6 +58,7 @@ class TestUtilExports:
             "get_clipboard_commands",
             "hash_sha256",
             "import_extension_from_file",
+            "iter_extension_entries",
             "lang",
             "load_file",
             "load_text_file",

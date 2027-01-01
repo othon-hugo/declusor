@@ -29,8 +29,8 @@ class TestApplicationIntegration:
         assert any("dummy" in msg or "127.0.0.1" in msg for msg in harness.view.messages)
         assert harness.listener.is_closed is True
         assert harness.listener.accepted_count == 1
-        assert "command" in harness.router.routes
-        assert "exit" in harness.router.routes
+        assert "command" in harness.input_source.completer_routes
+        assert "exit" in harness.input_source.completer_routes
         assert harness.view.binary_data == [b"chunk1\n", b"chunk2\n"]
 
     def test_application_run__m_by_n_transport_wrapping__passes_wrapped_transport_and_connector(

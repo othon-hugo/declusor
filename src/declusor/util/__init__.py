@@ -35,6 +35,7 @@ from .encoding import (
 from .extension import (
     find_extension_entry,
     import_extension_from_file,
+    iter_extension_entries,
 )
 from .formatting import (
     format_choices,
@@ -145,6 +146,7 @@ __all__ = [
     "get_clipboard_commands",
     "hash_sha256",
     "import_extension_from_file",
+    "iter_extension_entries",
     "lang",
     "load_file",
     "load_text_file",

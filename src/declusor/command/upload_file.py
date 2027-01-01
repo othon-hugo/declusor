@@ -1,5 +1,6 @@
 """Remote file upload command and parameter validation DTO."""
 
+import contextlib
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Final
@@ -8,12 +9,8 @@ from declusor import config, contract, util
 
 from .base import BaseFileCommand, format_transfer_size, resolve_local_source_path, suspend_timeout, validate_command_path
 
-_MAX_INSPECTED_RESPONSE_BYTES: Final[int] = 8192
-_REMOTE_ERROR_MARKERS: Final[tuple[str, ...]] = (
-    "[py_socket error]",
-    "[shell_socket error]",
-    "ERR:",
-)
+_MAX_UPLOAD_RESPONSE_BYTES: Final[int] = 64 * 1024
+_DEFAULT_UPLOAD_ERROR: Final[str] = "Remote file upload failed."
 _UPLOAD_COMMAND_NAME: Final[str] = config.OfficialRoute.UPLOAD.value
 
 
@@ -56,22 +53,18 @@ class UploadFile(BaseFileCommand[UploadFileDTO]):
         super().__init__(dto, opcode=config.OperationCode.STORE_FILE)
 
     def read_response(self, session: contract.SessionContext, /) -> None:
-        """Stream remote upload response, fail on remote error markers, and confirm transferred size."""
+        """Consume bounded upload response, parse neutral OK:/ERR: envelope, and confirm transferred size."""
 
-        captured = bytearray()
+        raw_response = _read_bounded_upload_response(session.connection)
 
-        with suspend_timeout(session.connection):
-            for data in session.connection.read():
-                session.view.write_binary_data(data)
+        try:
+            is_ok, payload = util.parse_status_envelope(raw_response)
+        except ValueError as error:
+            raise config.CommandError(str(error), command_name=_UPLOAD_COMMAND_NAME) from error
 
-                if len(captured) < _MAX_INSPECTED_RESPONSE_BYTES:
-                    remaining = _MAX_INSPECTED_RESPONSE_BYTES - len(captured)
-                    captured.extend(data[:remaining])
-
-        error_detail = _extract_remote_upload_error(bytes(captured))
-
-        if error_detail is not None:
-            raise config.CommandError(error_detail, command_name=_UPLOAD_COMMAND_NAME)
+        if not is_ok:
+            sanitized_error = util.sanitize_terminal_text(payload).strip()
+            raise config.CommandError(sanitized_error or _DEFAULT_UPLOAD_ERROR, command_name=_UPLOAD_COMMAND_NAME)
 
         if self._last_loaded_size is not None:
             size = self._last_loaded_size
@@ -81,7 +74,15 @@ class UploadFile(BaseFileCommand[UploadFileDTO]):
             except OSError:
                 size = 0
 
-        dest_display = repr(self._dto.destination_path) if self._dto.destination_path else "remote temporary path"
+        sanitized_remote_path = util.sanitize_terminal_text(payload).strip()
+
+        if self._dto.destination_path:
+            dest_display = repr(self._dto.destination_path)
+        elif sanitized_remote_path:
+            dest_display = repr(sanitized_remote_path)
+        else:
+            dest_display = "remote temporary path"
+
         session.view.write_success(f"Uploaded {self._dto.source_path.name!r} ({format_transfer_size(size)}) to {dest_display}.")
 
     def _operation_arguments(self) -> tuple[str, ...]:
@@ -93,20 +94,22 @@ class UploadFile(BaseFileCommand[UploadFileDTO]):
         return ()
 
 
-def _extract_remote_upload_error(raw_response: bytes, /) -> str | None:
-    """Return a sanitized error message if remote upload output contains a failure marker."""
+def _read_bounded_upload_response(connection: contract.IConnection, /) -> bytes:
+    """Read upload status response up to ``_MAX_UPLOAD_RESPONSE_BYTES``, closing on overflow."""
 
-    if not raw_response:
-        return None
+    captured = bytearray()
 
-    decoded = raw_response.decode("utf-8", errors="replace")
+    with suspend_timeout(connection):
+        for data in connection.read():
+            if len(captured) + len(data) > _MAX_UPLOAD_RESPONSE_BYTES:
+                with contextlib.suppress(config.ConnectionClosed, config.ConnectionError):
+                    connection.close()
 
-    for line in decoded.splitlines():
-        stripped = line.strip()
+                raise config.CommandError(
+                    f"Remote upload response exceeds maximum limit ({_MAX_UPLOAD_RESPONSE_BYTES} bytes).",
+                    command_name=_UPLOAD_COMMAND_NAME,
+                )
 
-        for marker in _REMOTE_ERROR_MARKERS:
-            if stripped.startswith(marker):
-                sanitized = util.sanitize_terminal_text(stripped)
-                return sanitized or "Remote file upload failed."
+            captured.extend(data)
 
-    return None
+    return bytes(captured)

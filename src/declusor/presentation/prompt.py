@@ -53,12 +53,19 @@ class PromptLoop(contract.ISessionRunner):
         self._prompt = _PROMPT_TEMPLATE.format(name=cleaned_name)
         self._router = router
         self._session = session
+        self._exit_code: config.ExitCode = config.ExitCode.SUCCESS
 
     @property
     def session(self) -> contract.SessionContext | None:
         """The active session context, if configured at initialization."""
 
         return self._session
+
+    @property
+    def exit_code(self) -> config.ExitCode:
+        """Exit code reflecting whether the most recent run completed cleanly."""
+
+        return self._exit_code
 
     def run(
         self,
@@ -91,6 +98,8 @@ class PromptLoop(contract.ISessionRunner):
         if input_source is None:
             raise config.InvalidOperation("PromptLoop requires an active session with an input source.")
 
+        self._exit_code = config.ExitCode.SUCCESS
+
         while not active_session.connection.is_closed:
             try:
                 command_line = self._read_command(input_source)
@@ -106,9 +115,12 @@ class PromptLoop(contract.ISessionRunner):
                 active_session.view.write_info("Command interrupted.")
                 continue
             except config.ConnectionClosed as error:
+                self._exit_code = config.ExitCode.FAILURE
                 active_session.view.write_error(error)
                 break
             except config.DeclusorException as error:
+                if not input_source.is_interactive:
+                    self._exit_code = config.ExitCode.FAILURE
                 active_session.view.write_error(error)
 
     def _read_command(self, input_source: contract.IInputSource) -> str:

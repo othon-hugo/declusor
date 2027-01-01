@@ -19,15 +19,17 @@ class TransportRegistry(ExtensionRegistry[contract.TransportExtensionType]):
     _plural_label = "transports"
 
     def register[T: contract.ParsedArguments](self, transport_ext: type[contract.ITransportExtension[T]], /) -> None:
-        """Register a transport extension class.
+        """Validate and register a transport extension class.
 
         Args:
-            transport_ext: Transport extension class to register.
+            transport_ext: Transport extension class to validate and register.
 
         Raises:
-            ValueError: If the name is empty or already registered.
+            config.TransportValidationError: If contract validation fails.
+            config.ExtensionRegistrationError: If the name is already registered.
         """
 
+        TransportManager().validate_transport(transport_ext)
         super().register(cast(contract.TransportExtensionType, transport_ext))
 
     def get(self, name: str, /) -> contract.TransportExtensionType:
@@ -63,6 +65,15 @@ class TransportManager(ExtensionManager[contract.TransportExtensionType], Transp
     _entry_filenames = ("__init__.py", "transport.py")
     _module_prefix = "declusor_dynamic_transport"
     _base_contract = contract.ITransportExtension
+    _capabilities_type = contract.TransportCapabilities
+    _required_classmethods = (
+        "capabilities",
+        "configure_parser",
+        "extract_options",
+        "validate",
+        "build_config",
+        "build_runtime",
+    )
     _validation_error = config.TransportValidationError
     _default_dir = config.TRANSPORTS_DIR
     _user_dir = config.USER_TRANSPORTS_DIR

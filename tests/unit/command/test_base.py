@@ -108,6 +108,22 @@ class TestBaseStreamCommand:
         assert dummy_view.binary_data == stream_chunks
         assert len(dummy_view.binary_data) == 3
 
+    def test_base_stream_command_read_response__hostile_escape_sequences__strips_osc52_preserves_sgr(
+        self,
+        test_session: contract.SessionContext,
+        dummy_connection: testing.DummyConnection,
+        dummy_view: testing.DummyView,
+    ) -> None:
+        """BaseStreamCommand strips OSC-52/non-SGR escapes while preserving SGR colors and UTF-8."""
+
+        dummy_connection.incoming_chunks = [
+            b"ok \x1b]52;c;ZXZpbA==\x07\x1b[32mgreen\x1b[0m \xc3\xa9\n",
+        ]
+
+        ConcreteStreamCommand().read_response(test_session)
+
+        assert dummy_view.binary_data == [b"ok \x1b[32mgreen\x1b[0m \xc3\xa9\n"]
+
 
 class TestBaseFileCommand:
     """Tests verifying BaseFileCommand payload preparation, template rendering, and error handling."""

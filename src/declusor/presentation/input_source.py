@@ -139,6 +139,18 @@ class TerminalInputSource(contract.IInputSource):
         self._file_lister: _FileLister = file_lister if file_lister is not None else glob.glob
 
     @property
+    def is_interactive(self) -> bool:
+        """Return True only when reading from built-in ``input`` attached to a TTY."""
+
+        if self._reader is not builtins.input:
+            return False
+
+        try:
+            return bool(sys.stdin.isatty())
+        except (AttributeError, OSError, ValueError):
+            return False
+
+    @property
     def readline_adapter(self) -> contract.IReadlineAdapter:
         """Return the underlying readline adapter."""
 
@@ -304,7 +316,7 @@ class TerminalInputSource(contract.IInputSource):
                 raise OSError(f"Refusing to write history through symlink: {self._history_file}")
 
             if not self._history_file.exists():
-                open_flags = os.O_CREAT | os.O_WRONLY | getattr(os, "O_NOFOLLOW", 0)
+                open_flags = os.O_CREAT | os.O_WRONLY | (os.O_NOFOLLOW if sys.platform != "win32" else 0)
                 os.close(os.open(self._history_file, open_flags, _HISTORY_FILE_MODE))
 
             self._readline.write_history_file(str(self._history_file))

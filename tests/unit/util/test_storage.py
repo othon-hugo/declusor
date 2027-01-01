@@ -449,3 +449,31 @@ class TestSourceLoadingAndAtomicSave:
         live_link.symlink_to(sample)
         with pytest.raises(config.StorageValidationError, match="symlink"):
             storage.save_file("~/live_link.bin", b"overwrite")
+
+    def test_save_file__trailing_separator__raises_storage_validation_error(self, tmp_path: Path) -> None:
+        """save_file rejects paths ending in a directory separator."""
+
+        with pytest.raises(config.StorageValidationError, match="directory"):
+            storage.save_file(f"{tmp_path}/out/", b"data")
+
+    def test_resolve_destination_path__nonexistent_trailing_separator__raises_storage_validation_error(self, tmp_path: Path) -> None:
+        """resolve_destination_path rejects nonexistent directory paths ending with a separator."""
+
+        with pytest.raises(config.StorageValidationError, match="does not exist"):
+            storage.resolve_destination_path(f"{tmp_path}/missing_dir/", fallback_name="out.bin")
+
+        existing = tmp_path / "existing_dir"
+        existing.mkdir()
+        assert storage.resolve_destination_path(f"{existing}/", fallback_name="out.bin") == (existing / "out.bin").resolve()
+
+    def test_save_file__dotdot_parent_with_create_parents__resolves_before_mkdir(self, tmp_path: Path) -> None:
+        """save_file resolves '..' before mkdir so orphan intermediate directories are never created."""
+
+        nonexistent = tmp_path / "nonexistent"
+        target = nonexistent / ".." / "out.sh"
+
+        saved = storage.save_file(target, b"ok", create_parents=True)
+
+        assert saved == (tmp_path / "out.sh").resolve()
+        assert saved.read_bytes() == b"ok"
+        assert not nonexistent.exists()

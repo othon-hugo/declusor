@@ -54,8 +54,8 @@ class TestExtensionRegistry:
         assert registry.get("alpha") is _SampleExtension
         assert registry.names() == ("alpha",)
 
-    def test_register__empty_or_duplicate_name__raises_value_error(self) -> None:
-        """Reject empty names and duplicate registrations."""
+    def test_register__empty_or_duplicate_name__raises_domain_errors(self) -> None:
+        """Reject empty names with ValueError and duplicate registrations with ExtensionRegistrationError."""
 
         registry = _SampleRegistry()
         registry.register(_SampleExtension)
@@ -63,7 +63,7 @@ class TestExtensionRegistry:
         with pytest.raises(ValueError, match="non-empty"):
             registry.register(_EmptyNameExtension)
 
-        with pytest.raises(ValueError, match="already registered"):
+        with pytest.raises(config.ExtensionRegistrationError, match="already registered"):
             registry.register(_SampleExtension)
 
 
@@ -78,7 +78,7 @@ class TestExtensionManager:
 
         assert manager.get_source("alpha") == "built-in"
 
-        with pytest.raises(ValueError, match="already registered"):
+        with pytest.raises(config.ExtensionRegistrationError, match="already registered"):
             manager.register(_SampleExtension, source="other")
 
         manager.register(_SampleExtension, source="override", allow_override=True)
@@ -111,3 +111,34 @@ class TestExtensionManager:
             os.chmod(locked_dir, 0o700)
 
         assert loaded == []
+
+    def test_load_from_directory__symlink_and_world_writable_dirs__warn_and_skip(self, tmp_path: Path) -> None:
+        """Reject symlinked plugin directories and world-writable plugin directories with DeclusorWarning."""
+
+        real_dir = tmp_path / "real_ext"
+        real_dir.mkdir()
+        (real_dir / "implant.py").write_text("# noop", encoding="utf-8")
+
+        scan_dir = tmp_path / "scan"
+        scan_dir.mkdir()
+        (scan_dir / "link_ext").symlink_to(real_dir)
+
+        manager = _SampleManager()
+
+        with pytest.warns(config.DeclusorWarning, match="symlink"):
+            loaded_sym = manager.load_from_directory(scan_dir, source_label="test")
+
+        assert loaded_sym == []
+
+        if os.name == "posix" and os.geteuid() != 0:
+            writable_dir = tmp_path / "writable_scan"
+            writable_dir.mkdir()
+            ww_plugin = writable_dir / "ww_ext"
+            ww_plugin.mkdir()
+            os.chmod(ww_plugin, 0o777)
+            try:
+                with pytest.warns(config.DeclusorWarning, match="world-writable"):
+                    loaded_ww = manager.load_from_directory(writable_dir, source_label="test")
+                assert loaded_ww == []
+            finally:
+                os.chmod(ww_plugin, 0o700)

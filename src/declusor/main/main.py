@@ -111,8 +111,7 @@ def _dispatch_mode(
 
     match session_config.implant.mode:
         case config.ExecutionMode.CLI:
-            _run_cli(session_config, implant_manager, transport_manager, deps)
-            return config.ExitCode.SUCCESS
+            return _run_cli(session_config, implant_manager, transport_manager, deps)
         case _:
             print(f"Execution mode {session_config.implant.mode.value!r} is not supported.", file=error_stream)
             return config.ExitCode.FAILURE
@@ -124,7 +123,7 @@ def _run_cli(
     transport_manager: core.TransportManager,
     deps: RuntimeDependencies,
     /,
-) -> None:
+) -> config.ExitCode:
     """Lazily wire terminal defaults, assemble the CLI application, and execute it."""
 
     router = deps.router if deps.router is not None else core.Router()
@@ -154,12 +153,14 @@ def _run_cli(
 
         terminal_app.run(session_config)
 
+    return session_runner.exit_code
+
 
 @contextlib.contextmanager
 def _trap_sigterm() -> Generator[None]:
     """Translate SIGTERM into KeyboardInterrupt on the main thread for deterministic teardown."""
 
-    if not hasattr(signal, "SIGTERM") or threading.current_thread() is not threading.main_thread():
+    if "SIGTERM" not in signal.__dict__ or threading.current_thread() is not threading.main_thread():
         yield
         return
 

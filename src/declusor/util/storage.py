@@ -226,6 +226,8 @@ def resolve_destination_path(
             _validate_fallback_filename(fallback_name)
 
             candidate = candidate / fallback_name
+        elif _has_trailing_separator(cleaned):
+            raise config.StorageValidationError(f"Destination directory {cleaned!r} does not exist.", path=candidate)
 
     try:
         return _resolve_non_symlink_destination(candidate, create_parents=False)
@@ -273,6 +275,9 @@ def save_file(
 
     cleaned = _sanitize_storage_path(filepath)
 
+    if _has_trailing_separator(cleaned):
+        raise config.StorageValidationError(f"Destination path {cleaned!r} is a directory.", path=cleaned)
+
     if len(data) > max_bytes:
         raise config.StorageValidationError(
             f"payload size ({len(data)} bytes) exceeds maximum limit ({max_bytes} bytes)",
@@ -305,8 +310,14 @@ def _expand_user_path(path_value: str | Path, /) -> Path:
         raise config.StorageValidationError(f"could not resolve home directory for {str(path_value)!r}: {error}", path=path_value) from error
 
 
+def _has_trailing_separator(raw_path: str, /) -> bool:
+    """Return True when ``raw_path`` ends with a POSIX or OS path separator."""
+
+    return raw_path.endswith("/") or raw_path.endswith(os.sep) or (os.altsep is not None and raw_path.endswith(os.altsep))
+
+
 def _resolve_non_symlink_destination(candidate: Path, *, create_parents: bool = False) -> Path:
-    """Validate destination path without following terminal symlinks."""
+    """Validate destination path without following terminal symlinks or creating orphan parents."""
 
     if candidate.is_symlink():
         raise config.StorageValidationError(f"Destination path {candidate!r} cannot be a symlink.", path=candidate)
@@ -315,18 +326,10 @@ def _resolve_non_symlink_destination(candidate: Path, *, create_parents: bool = 
         resolved_dir = candidate.resolve()
         raise config.StorageValidationError(f"{resolved_dir.name!r} is a directory", path=resolved_dir)
 
-    raw_parent = candidate.parent
+    if candidate.name in _INVALID_FILENAMES:
+        raise config.StorageValidationError(f"Destination path {str(candidate)!r} is not a valid file path.", path=candidate)
 
-    if create_parents:
-        raw_parent.mkdir(parents=True, exist_ok=True)
-    elif not raw_parent.exists() or not raw_parent.is_dir():
-        resolved_missing = raw_parent.resolve()
-        raise config.StorageValidationError(
-            f"parent directory {str(resolved_missing)!r} does not exist",
-            path=resolved_missing / candidate.name,
-        )
-
-    resolved_parent = raw_parent.resolve()
+    resolved_parent = candidate.parent.resolve()
     resolved_target = resolved_parent / candidate.name
 
     if resolved_target.is_symlink():
@@ -334,6 +337,14 @@ def _resolve_non_symlink_destination(candidate: Path, *, create_parents: bool = 
 
     if resolved_target.exists() and resolved_target.is_dir():
         raise config.StorageValidationError(f"{resolved_target.name!r} is a directory", path=resolved_target)
+
+    if create_parents:
+        resolved_parent.mkdir(parents=True, exist_ok=True)
+    elif not resolved_parent.exists() or not resolved_parent.is_dir():
+        raise config.StorageValidationError(
+            f"parent directory {str(resolved_parent)!r} does not exist",
+            path=resolved_target,
+        )
 
     return resolved_target
 

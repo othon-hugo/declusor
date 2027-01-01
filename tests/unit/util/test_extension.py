@@ -276,7 +276,7 @@ class TestImportPluginFromFile:
 
             assert result is not None
             assert getattr(result, "is_src_present", False) is True
-            assert src_str in sys.path
+            assert src_str not in sys.path
             assert result.__module__ in sys.modules
         finally:
             if src_str in sys.path:
@@ -378,3 +378,82 @@ class TestImportPluginFromFile:
 
         assert result is None
         assert src_str not in sys.path
+
+    def test_import_plugin_from_file__abstract_before_concrete__selects_concrete_subclass(self, tmp_path: Path) -> None:
+        """_find_extension_subclass ignores abstract base subclasses and returns the concrete class."""
+
+        file_path = tmp_path / "abstract_and_concrete.py"
+        file_path.write_text(
+            "from abc import ABC, abstractmethod\n"
+            "from tests.unit.util.test_extension import SampleBase\n"
+            "class AAA_AbstractPlugin(SampleBase, ABC):\n"
+            "    @abstractmethod\n"
+            "    def run(self) -> None: ...\n"
+            "class ZZZ_ConcretePlugin(AAA_AbstractPlugin):\n"
+            "    def run(self) -> None: pass\n",
+            encoding="utf-8",
+        )
+
+        result = extension.import_extension_from_file("abs_concrete", file_path, SampleBase)
+
+        assert result is not None
+        assert result.__name__ == "ZZZ_ConcretePlugin"
+
+    def test_import_plugin_from_file__src_layout_absolute_internal_import__discovers_subclass(self, tmp_path: Path) -> None:
+        """Package __init__.py re-exporting via absolute internal import is recognized as package-owned."""
+
+        src_dir = tmp_path / "src"
+        pkg_dir = src_dir / "abs_internal_pkg"
+        pkg_dir.mkdir(parents=True)
+        (pkg_dir / "impl.py").write_text(
+            "from tests.unit.util.test_extension import SampleBase\nclass AbsInternalPlugin(SampleBase):\n    pass\n",
+            encoding="utf-8",
+        )
+        init_file = pkg_dir / "__init__.py"
+        init_file.write_text("from abs_internal_pkg.impl import AbsInternalPlugin\n", encoding="utf-8")
+
+        result = extension.import_extension_from_file("abs_internal_test", init_file, SampleBase)
+
+        assert result is not None
+        assert result.__name__ == "AbsInternalPlugin"
+        assert str(src_dir) not in sys.path
+
+    def test_import_plugin_from_file__system_exit_during_exec__warns_and_rolls_back_only_new_modules(self, tmp_path: Path) -> None:
+        """SystemExit during module load emits DeclusorWarning and preserves pre-existing sys.modules entries."""
+
+        sentinel = ModuleType("sentinel")
+        registry: dict[str, ModuleType] = {"declusor_dynamic_extension_sysexit.preexisting": sentinel}
+        search_path: list[str] = []
+
+        src_dir = tmp_path / "src"
+        pkg_dir = src_dir / "exit_pkg"
+        pkg_dir.mkdir(parents=True)
+        bad_file = pkg_dir / "__init__.py"
+        bad_file.write_text("raise SystemExit(1)\n", encoding="utf-8")
+
+        with pytest.warns(config.DeclusorWarning, match="SystemExit"):
+            result = extension.import_extension_from_file(
+                "sysexit",
+                bad_file,
+                SampleBase,
+                module_search_path=search_path,
+                module_registry=registry,
+            )
+
+        assert result is None
+        assert search_path == []
+        assert registry.get("declusor_dynamic_extension_sysexit.preexisting") is sentinel
+        assert "declusor_dynamic_extension_sysexit" not in registry
+
+    def test_iter_extension_entries__skips_symlink_escaping_root(self, tmp_path: Path) -> None:
+        """iter_extension_entries ignores symlinked entry files pointing outside or inside the directory."""
+
+        outside = tmp_path / "outside.py"
+        outside.write_text("# outside", encoding="utf-8")
+        plugin_dir = tmp_path / "ext"
+        plugin_dir.mkdir()
+        (plugin_dir / "__init__.py").symlink_to(outside)
+        real_entry = plugin_dir / "implant.py"
+        real_entry.write_text("# real", encoding="utf-8")
+
+        assert list(extension.iter_extension_entries(plugin_dir)) == [real_entry]

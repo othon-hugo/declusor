@@ -73,6 +73,9 @@ class DeclusorNamespace(argparse.Namespace):
     port: int = 0
     """Listening TCP port number."""
 
+    connect_host: str | None = None
+    """Optional remote connect address embedded in client launchers when binding a wildcard host."""
+
     implant: str | None = None
     """Selected client implant name."""
 
@@ -97,11 +100,11 @@ class DeclusorNamespace(argparse.Namespace):
     assets_dir: Path | None = None
     """Custom assets root directory path."""
 
-    implant_dir: Path | None = None
-    """Custom external drop-in implant directory path."""
+    implant_dir: list[Path] | None = None
+    """Custom external drop-in implant directory paths."""
 
-    transport_dir: Path | None = None
-    """Custom external drop-in transport directory path."""
+    transport_dir: list[Path] | None = None
+    """Custom external drop-in transport directory paths."""
 
 
 class DeclusorParser(util.Parser):
@@ -142,6 +145,28 @@ class DeclusorParser(util.Parser):
                 raise ValueError(f"port must be an integer between {config.MIN_PORT} and {config.MAX_PORT}, got {value!r}.") from error
 
             return super().__new__(cls, util.validate_port(numeric, label="port"))
+
+    class ConnectHost(str):
+        """Validated remote connect host embedded in client launchers and connectors."""
+
+        arg_name: Final = "connect_host"
+        """CLI argument destination attribute name."""
+
+        arg_help: Final = "address clients should connect back to (required when host is 0.0.0.0 or ::)"
+        """Help description string."""
+
+        arg_flags: Final = ("--connect-host",)
+        """CLI flag options."""
+
+        def __new__(cls, value: str) -> "DeclusorParser.ConnectHost":
+            """Validate connect_host string and reject wildcard addresses."""
+
+            validated = util.validate_host(value, label="connect_host")
+
+            if validated in config.WILDCARD_BIND_HOSTS:
+                raise ValueError(f"connect_host cannot be a wildcard address ({validated!r}).")
+
+            return super().__new__(cls, validated)
 
     class Implant(str):
         """Implant name parsed from the command line."""
@@ -242,15 +267,18 @@ class DeclusorParser(util.Parser):
         _empty_message: str = "directory cannot be empty"
         """Validation message emitted when an empty directory path is provided."""
 
-        def __new__(cls, *args: str | Path) -> "DeclusorParser._DirectoryPathArg":
-            """Validate non-empty directory path arguments."""
+        def __new__(cls, *args: str | Path) -> Path:  # type: ignore[misc]
+            """Validate non-empty directory path arguments and expand leading '~'."""
 
             if not args or (len(args) == 1 and not str(args[0]).strip()):
                 raise ValueError(cls._empty_message)
 
             cleaned = tuple(util.validate_safe_path_string(str(arg), label="directory") for arg in args)
 
-            return super().__new__(cls, *cleaned)
+            try:
+                return Path(*cleaned).expanduser()
+            except RuntimeError as error:
+                raise ValueError(f"could not resolve home directory for {cleaned[0]!r}: {error}") from error
 
     class AssetsDir(_DirectoryPathArg):
         """Root directory containing application assets."""
@@ -394,16 +422,22 @@ class DeclusorParser(util.Parser):
         """CLI flag options."""
 
         def __new__(cls, value: str) -> "DeclusorParser.LauncherWrapper":
-            """Validate launcher wrapper template invariant."""
+            """Validate launcher wrapper template invariant using LauncherDelivery rules."""
 
             if not value or not value.strip():
                 raise ValueError("launcher wrapper cannot be empty")
+
+            try:
+                contract.LauncherDelivery(script=b"", wrapper_template=value)
+            except config.LauncherDeliveryError as error:
+                raise ValueError(str(error)) from error
 
             return super().__new__(cls, value)
 
     declusor_arg_types: Final = (
         Host,
         Port,
+        ConnectHost,
         Implant,
         Transport,
         ExecutionMode,
@@ -443,8 +477,8 @@ class DeclusorParser(util.Parser):
             description=description or None,
             epilog=(
                 "Examples:\n"
-                f"  {name} 0.0.0.0 4444\n"
-                f"  {name} 0.0.0.0 4444 -i py_socket -t hmac --transport-key secret\n"
+                f"  {name} 0.0.0.0 4444 --connect-host 10.10.14.2\n"
+                f"  {name} 0.0.0.0 4444 --connect-host 10.10.14.2 -i py_socket -t hmac --transport-key secret\n"
                 f"  {name} 127.0.0.1 9000 -K stageless -O file:./launcher.sh\n"
                 f"  {name} -i py_socket -t hmac --help"
             ),
@@ -465,6 +499,14 @@ class DeclusorParser(util.Parser):
             self.Port.arg_name,
             help=self.Port.arg_help,
             type=_wrap_cli_type(self.Port),
+        )
+
+        self.add_argument(
+            *self.ConnectHost.arg_flags,
+            dest=self.ConnectHost.arg_name,
+            help=self.ConnectHost.arg_help,
+            type=_wrap_cli_type(self.ConnectHost),
+            default=None,
         )
 
         self.add_argument(
@@ -529,6 +571,7 @@ class DeclusorParser(util.Parser):
 
         self.add_argument(
             *self.ImplantDir.arg_flags,
+            action="append",
             help=self.ImplantDir.arg_help,
             type=_wrap_cli_type(self.ImplantDir),
             default=None,
@@ -536,6 +579,7 @@ class DeclusorParser(util.Parser):
 
         self.add_argument(
             *self.TransportDir.arg_flags,
+            action="append",
             help=self.TransportDir.arg_help,
             type=_wrap_cli_type(self.TransportDir),
             default=None,
@@ -545,12 +589,13 @@ class DeclusorParser(util.Parser):
         """Build a help-free probe parser to discover extension directories and selections first."""
 
         probe = util.Parser(prog=self.prog, add_help=False)
-        probe.add_argument(*self.Implant.arg_flags, type=self.Implant, default=None)
-        probe.add_argument(*self.Transport.arg_flags, type=self.Transport, default=None)
-        probe.add_argument(*self.ImplantDir.arg_flags, type=self.ImplantDir, default=None)
-        probe.add_argument(*self.TransportDir.arg_flags, type=self.TransportDir, default=None)
+        probe.add_argument(*self.Implant.arg_flags, type=_wrap_cli_type(self.Implant), default=None)
+        probe.add_argument(*self.Transport.arg_flags, type=_wrap_cli_type(self.Transport), default=None)
+        probe.add_argument(*self.ImplantDir.arg_flags, action="append", type=_wrap_cli_type(self.ImplantDir), default=None)
+        probe.add_argument(*self.TransportDir.arg_flags, action="append", type=_wrap_cli_type(self.TransportDir), default=None)
 
         for arg_cls in (
+            self.ConnectHost,
             self.ExecutionMode,
             self.Timeout,
             self.LauncherOutput,
@@ -581,33 +626,43 @@ class DeclusorParser(util.Parser):
 
         Raises:
             config.ParserError: If no implant/transport is available, the requested
-                extension does not exist, the implant and transport are incompatible,
+                extension does not exist, CLI options collide or fail extraction,
                 or the resulting configuration is invalid.
+            config.IncompatibleSessionError: If the selected implant, transport,
+                and launcher kind cannot be composed.
         """
 
         argv_list = list(argv) if argv is not None else []
         is_help_request = _has_help_flag(argv_list)
 
-        preliminary_args, _ = self._build_preliminary_parser().parse_known_args(
-            argv_list,
-            namespace=DeclusorNamespace(),
-        )
+        try:
+            preliminary_args, _ = self._build_preliminary_parser().parse_known_args(
+                argv_list,
+                namespace=DeclusorNamespace(),
+            )
+        except config.ParserError:
+            if not is_help_request:
+                raise
+            preliminary_args = DeclusorNamespace()
 
-        self._load_cli_extension_directory(
-            implant_manager,
+        working_implant_mgr = implant_manager.copy()
+        working_transport_mgr = transport_manager.copy()
+
+        self._load_cli_extension_directories(
+            working_implant_mgr,
             preliminary_args.implant_dir,
             plural_label="implants",
             source_label="cli-implant-dir",
         )
-        self._load_cli_extension_directory(
-            transport_manager,
+        self._load_cli_extension_directories(
+            working_transport_mgr,
             preliminary_args.transport_dir,
             plural_label="transports",
             source_label="cli-transport-dir",
         )
 
         implant_cls = self._resolve_extension(
-            implant_manager,
+            working_implant_mgr,
             preliminary_args.implant,
             flag_label="-i/--implant",
             preferred_default=config.PREFERRED_DEFAULT_IMPLANT,
@@ -616,7 +671,7 @@ class DeclusorParser(util.Parser):
             allow_missing=is_help_request,
         )
         transport_cls = self._resolve_extension(
-            transport_manager,
+            working_transport_mgr,
             preliminary_args.transport,
             flag_label="-t/--transport",
             preferred_default=config.PREFERRED_DEFAULT_TRANSPORT,
@@ -626,16 +681,22 @@ class DeclusorParser(util.Parser):
         )
 
         active_parser = DeclusorParser(name=self.prog, description=self.description or "")
-        _annotate_discovered_choices(active_parser, implant_manager, transport_manager)
-        self._attach_extension_parsers(active_parser, implant_cls, transport_cls)
+        _annotate_discovered_choices(active_parser, working_implant_mgr, working_transport_mgr)
+        core_dests = frozenset(t.arg_name for t in self.declusor_arg_types)
+        implant_dests, transport_dests = self._attach_extension_parsers(
+            active_parser,
+            implant_cls,
+            transport_cls,
+            core_dests=core_dests,
+        )
 
         try:
             args = active_parser.parse_args(argv_list, namespace=DeclusorNamespace())
         except config.ParserError as error:
             hint = _find_unselected_extension_flag_hint(
                 str(error),
-                implant_manager=implant_manager,
-                transport_manager=transport_manager,
+                implant_manager=working_implant_mgr,
+                transport_manager=working_transport_mgr,
                 selected_implant=implant_cls.name if implant_cls is not None else None,
                 selected_transport=transport_cls.name if transport_cls is not None else None,
             )
@@ -651,27 +712,56 @@ class DeclusorParser(util.Parser):
         if transport_cls is None:
             raise config.ParserError("No wire transport available.")
 
+        if args.host in config.WILDCARD_BIND_HOSTS and args.connect_host is None:
+            raise config.ParserError(f"argument --connect-host is required when binding to wildcard host {args.host!r}.")
+
         launcher_kind = config.LauncherKind.from_string(args.launcher_kind)
 
         ensure_session_compatibility(
             implant_cls,
             transport_cls,
             launcher_kind=launcher_kind,
-            implant_manager=implant_manager,
-            transport_manager=transport_manager,
+            implant_manager=working_implant_mgr,
+            transport_manager=working_transport_mgr,
         )
 
-        implant_config = self._build_implant_config(implant_cls, args)
-        final_implant_config = self._assemble_final_implant_config(implant_config, args, launcher_kind)
-        implant_cls.validate(final_implant_config)
+        output_mode, output_path = self.parse_launcher_output(args.launcher_output)
+        implant_raw = _partition_extension_options(args, implant_dests)
+        transport_raw = _partition_extension_options(args, transport_dests)
 
-        transport_config = self._build_transport_config(transport_cls, args)
-        transport_cls.validate(transport_config)
+        if output_mode is config.LauncherOutputMode.SILENT and "transport_key" in transport_dests and transport_raw.get("transport_key") is None:
+            raise config.ParserError(
+                "argument -O/--launcher-output 'silent' requires an explicit '--transport-key' "
+                f"for transport {transport_cls.name!r} so ephemeral keys are not hidden."
+            )
 
-        return contract.SessionConfig(
-            implant=final_implant_config,
-            transport=transport_config,
-        )
+        try:
+            implant_config = self._build_implant_config(implant_cls, args, implant_raw)
+            final_implant_config = self._assemble_final_implant_config(
+                implant_config,
+                args,
+                launcher_kind,
+                output_mode=output_mode,
+                output_path=output_path,
+            )
+            implant_cls.validate(final_implant_config)
+
+            transport_config = self._build_transport_config(transport_cls, args, transport_raw)
+            transport_cls.validate(transport_config)
+
+            session_config = contract.SessionConfig(
+                implant=final_implant_config,
+                transport=transport_config,
+            )
+        except (config.ParserError, config.IncompatibleSessionError):
+            raise
+        except (config.DeclusorException, ValueError, TypeError, KeyError) as error:
+            raise config.ParserError(str(error)) from error
+
+        implant_manager.sync_from(working_implant_mgr)
+        transport_manager.sync_from(working_transport_mgr)
+
+        return session_config
 
     @staticmethod
     def _attach_extension_parsers(
@@ -679,8 +769,13 @@ class DeclusorParser(util.Parser):
         implant_cls: contract.ImplantExtensionType | None,
         transport_cls: contract.TransportExtensionType | None,
         /,
-    ) -> None:
-        """Attach implant and transport option groups while trapping flag collisions."""
+        *,
+        core_dests: frozenset[str],
+    ) -> tuple[frozenset[str], frozenset[str]]:
+        """Attach implant and transport option groups while trapping flag and dest collisions."""
+
+        implant_dests: set[str] = set()
+        transport_dests: set[str] = set()
 
         try:
             if implant_cls is not None:
@@ -688,40 +783,60 @@ class DeclusorParser(util.Parser):
                     f"implant options ({implant_cls.name})",
                     description=implant_cls.description or None,
                 )
-                implant_cls.configure_parser(implant_group)
+                implant_proxy = _RecordingArgumentGroupProxy(
+                    implant_group,
+                    reserved_dests=core_dests,
+                    owner_label=f"implant {implant_cls.name!r}",
+                )
+                implant_cls.configure_parser(implant_proxy)
+                implant_dests = implant_proxy.recorded_dests
 
             if transport_cls is not None:
                 transport_group = active_parser.add_argument_group(
                     f"transport options ({transport_cls.name})",
                     description=transport_cls.description or None,
                 )
-                transport_cls.configure_parser(transport_group)
+                transport_proxy = _RecordingArgumentGroupProxy(
+                    transport_group,
+                    reserved_dests=core_dests | implant_dests,
+                    owner_label=f"transport {transport_cls.name!r}",
+                )
+                transport_cls.configure_parser(transport_proxy)
+                transport_dests = transport_proxy.recorded_dests
         except argparse.ArgumentError as error:
             raise config.ParserError(f"Conflicting extension CLI option: {error}") from error
 
+        return frozenset(implant_dests), frozenset(transport_dests)
+
     @staticmethod
-    def _load_cli_extension_directory(
+    def _load_cli_extension_directories(
         manager: "ImplantManager | TransportManager",
-        extension_dir: Path | None,
+        extension_dirs: Sequence[Path] | None,
         /,
         *,
         plural_label: str,
         source_label: str,
     ) -> None:
-        """Load external extensions from a CLI-provided directory if specified."""
+        """Load external extensions from all CLI-provided directories if specified."""
 
-        if extension_dir is None:
+        if not extension_dirs:
             return
 
-        if not extension_dir.is_dir():
-            warnings.warn(f"Custom {plural_label} directory does not exist: {extension_dir}", config.DeclusorWarning, stacklevel=2)
-            return
+        for extension_dir in extension_dirs:
+            if not extension_dir.is_dir():
+                warnings.warn(
+                    f"Custom {plural_label} directory does not exist: {extension_dir}",
+                    config.DeclusorWarning,
+                    stacklevel=2,
+                )
+                continue
 
-        manager.load_from_directory(
-            extension_dir,
-            source_label=source_label,
-            allow_override=True,
-        )
+            manager.load_from_directory(
+                extension_dir,
+                source_label=source_label,
+                allow_override=True,
+                preserve_manual=True,
+            )
 
     @classmethod
     def _resolve_extension[E: type](
@@ -784,11 +899,11 @@ class DeclusorParser(util.Parser):
         self,
         implant_cls: contract.ImplantExtensionType,
         args: DeclusorNamespace,
+        implant_options: dict[str, object],
         /,
     ) -> contract.ImplantConfig[contract.ParsedArguments]:
         """Extract options and build base implant configuration."""
 
-        implant_options = self._residual_options(args)
         implant_filesystem: contract.ImplantFilesystem | None = None
 
         if args.assets_dir is not None:
@@ -813,10 +928,11 @@ class DeclusorParser(util.Parser):
         args: DeclusorNamespace,
         launcher_kind: config.LauncherKind,
         /,
+        *,
+        output_mode: config.LauncherOutputMode,
+        output_path: Path | None,
     ) -> contract.ImplantConfig[contract.ParsedArguments]:
         """Apply global CLI overrides to implant configuration."""
-
-        output_mode, output_path = self.parse_launcher_output(args.launcher_output)
 
         return dataclasses.replace(
             implant_config,
@@ -825,25 +941,118 @@ class DeclusorParser(util.Parser):
             launcher_output_mode=output_mode,
             launcher_output_path=output_path,
             launcher_wrapper=args.launcher_wrapper,
+            connect_host=args.connect_host,
         )
 
     def _build_transport_config(
         self,
         transport_cls: contract.TransportExtensionType,
         args: DeclusorNamespace,
+        transport_options: dict[str, object],
         /,
     ) -> contract.TransportConfig[contract.ParsedArguments]:
         """Extract options and build transport configuration."""
 
-        transport_options = self._residual_options(args)
         options: contract.ParsedArguments = transport_cls.extract_options(transport_options)
-
-        return transport_cls.build_config(
+        base_config = transport_cls.build_config(
             args.host,
             args.port,
             options,
             timeout=args.timeout,
         )
+
+        return dataclasses.replace(base_config, connect_host=args.connect_host)
+
+
+def _partition_extension_options(args: DeclusorNamespace, owned_dests: frozenset[str], /) -> dict[str, object]:
+    """Extract only namespace keys registered by a single extension axis."""
+
+    namespace_values = vars(args)
+
+    return {key: namespace_values[key] for key in owned_dests if key in namespace_values}
+
+
+def _resolve_argparse_dest(name_or_flags: tuple[str, ...], explicit_dest: str | None) -> str | None:
+    """Resolve the destination attribute name matching argparse conventions."""
+
+    if explicit_dest is not None:
+        return explicit_dest
+
+    if not name_or_flags:
+        return None
+
+    long_flags = [flag for flag in name_or_flags if flag.startswith("--")]
+
+    if long_flags:
+        return long_flags[0].lstrip("-").replace("-", "_")
+
+    first = name_or_flags[0]
+
+    if first.startswith("-"):
+        return first.lstrip("-").replace("-", "_")
+
+    return first
+
+
+class _RecordingArgumentGroupProxy(contract.IArgumentParser):
+    """Wraps an argparse argument group to record owned dest names and reject collisions."""
+
+    def __init__(
+        self,
+        group: contract.IArgumentParser,
+        *,
+        reserved_dests: frozenset[str],
+        owner_label: str,
+    ) -> None:
+        """Initialize the proxy with reserved destination names."""
+
+        self._group = group
+        self._reserved_dests = reserved_dests
+        self._owner_label = owner_label
+        self.recorded_dests: set[str] = set()
+
+    def add_argument(
+        self,
+        *name_or_flags: str,
+        action: str | type[argparse.Action] = "store",
+        nargs: int | str | None = None,
+        const: object = None,
+        default: object = None,
+        type: Callable[[str], object] = str,
+        choices: Iterable[object] | None = None,
+        required: bool = False,
+        help: str | None = None,
+        metavar: str | tuple[str, ...] | None = None,
+        dest: str | None = None,
+    ) -> object:
+        """Validate destination uniqueness before delegating registration to argparse."""
+
+        resolved_dest = _resolve_argparse_dest(name_or_flags, dest)
+
+        if resolved_dest is not None and resolved_dest in self._reserved_dests:
+            raise config.ParserError(f"Conflicting extension CLI option: {self._owner_label} cannot register destination {resolved_dest!r}.")
+
+        if resolved_dest is not None and resolved_dest in self.recorded_dests:
+            raise config.ParserError(f"Conflicting extension CLI option: {self._owner_label} registered duplicate destination {resolved_dest!r}.")
+
+        result = self._group.add_argument(
+            *name_or_flags,
+            action=action,
+            nargs=nargs,
+            const=const,
+            default=default,
+            type=type,
+            choices=choices,
+            required=required,
+            help=help,
+            metavar=metavar,
+            dest=dest,
+        )
+
+        if resolved_dest is not None:
+            self.recorded_dests.add(resolved_dest)
+
+        return result
 
 
 def _annotate_discovered_choices(
@@ -852,21 +1061,26 @@ def _annotate_discovered_choices(
     transport_manager: "TransportManager",
     /,
 ) -> None:
-    """Append discovered implant and transport names to CLI help text when available."""
+    """Append discovered implant and transport names and resolved defaults to CLI help text."""
 
     available_implants = implant_manager.names()
     available_transports = transport_manager.names()
+    default_implant = DeclusorParser._determine_default_extension(
+        available_implants,
+        preferred_default=config.PREFERRED_DEFAULT_IMPLANT,
+    )
+    default_transport = DeclusorParser._determine_default_extension(
+        available_transports,
+        preferred_default=config.PREFERRED_DEFAULT_TRANSPORT,
+    )
 
     for action in parser._actions:
         if action.dest == DeclusorParser.Implant.arg_name and available_implants:
             choices = util.format_choices(available_implants)
-            action.help = (
-                "target client implant responsible for handling remote execution "
-                f"(available: {choices}; default: {config.PREFERRED_DEFAULT_IMPLANT!r})"
-            )
+            action.help = f"target client implant responsible for handling remote execution (available: {choices}; default: {default_implant!r})"
         elif action.dest == DeclusorParser.Transport.arg_name and available_transports:
             choices = util.format_choices(available_transports)
-            action.help = f"wire transport protocol for the connection (available: {choices}; default: {config.PREFERRED_DEFAULT_TRANSPORT!r})"
+            action.help = f"wire transport protocol for the connection (available: {choices}; default: {default_transport!r})"
 
 
 def _wrap_cli_type[T](arg_type: type[T], /) -> Callable[[str], T]:
@@ -979,7 +1193,7 @@ def _find_unselected_extension_flag_hint(
         if owners := transport_flags.get(flag):
             owners_display = ", ".join(repr(name) for name in owners)
             hints.append(f"option {flag!r} belongs to transport {owners_display}; pass '-t {owners[0]}'")
-        elif owners := implant_flags.get(flag):
+        if owners := implant_flags.get(flag):
             owners_display = ", ".join(repr(name) for name in owners)
             hints.append(f"option {flag!r} belongs to implant {owners_display}; pass '-i {owners[0]}'")
 
@@ -992,6 +1206,7 @@ def _has_help_flag(argv: Sequence[str]) -> bool:
     value_flags = frozenset(
         flag
         for cls in (
+            DeclusorParser.ConnectHost,
             DeclusorParser.Implant,
             DeclusorParser.Transport,
             DeclusorParser.ExecutionMode,

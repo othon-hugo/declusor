@@ -1,6 +1,5 @@
 """Custom argument parser subclasses, command-line splitters, and typed argument builders."""
 
-import shlex
 import types
 from argparse import Action, ArgumentParser, HelpFormatter, RawDescriptionHelpFormatter
 from collections.abc import Mapping
@@ -85,6 +84,7 @@ class Parser(ArgumentParser):
             formatter_class=formatter_class,
             add_help=add_help,
             prefix_chars=prefix_chars,
+            allow_abbrev=False,
         )
 
     def error(self, message: str) -> NoReturn:
@@ -188,7 +188,7 @@ def parse_command_arguments(line: str, definitions: ArgumentDefinitions, allow_u
     parser = build_command_parser(definitions)
 
     try:
-        args_list = shlex.split(cleaned_line) if cleaned_line else []
+        args_list = _tokenize_command_arguments(cleaned_line) if cleaned_line else []
     except ValueError as error:
         raise config.ParserError(f"Parsing error: {error}") from error
 
@@ -244,6 +244,77 @@ def build_command_parser(definitions: ArgumentDefinitions) -> Parser:
             parser.add_argument(arg_name, type=converter)
 
     return parser
+
+
+def _tokenize_command_arguments(line: str, /) -> list[str]:
+    """Tokenize command arguments while preserving literal Windows backslashes.
+
+    Supports POSIX-style single quotes, double quotes (escaping only ``\"`` and
+    ``\\``), and unquoted backslash escaping strictly before whitespace or quotes.
+    """
+
+    tokens: list[str] = []
+    current: list[str] = []
+    in_token = False
+    quote_char: str | None = None
+    index = 0
+    length = len(line)
+
+    while index < length:
+        char = line[index]
+
+        if quote_char == "'":
+            if char == "'":
+                quote_char = None
+            else:
+                current.append(char)
+            index += 1
+            continue
+
+        if quote_char == '"':
+            if char == "\\" and index + 1 < length and line[index + 1] in ('"', "\\"):
+                current.append(line[index + 1])
+                index += 2
+                continue
+
+            if char == '"':
+                quote_char = None
+            else:
+                current.append(char)
+            index += 1
+            continue
+
+        if char.isspace():
+            if in_token:
+                tokens.append("".join(current))
+                current.clear()
+                in_token = False
+            index += 1
+            continue
+
+        if char in ("'", '"'):
+            quote_char = char
+            in_token = True
+            index += 1
+            continue
+
+        if char == "\\" and index + 1 < length and (line[index + 1].isspace() or line[index + 1] in ("'", '"')):
+            current.append(line[index + 1])
+            in_token = True
+            index += 2
+            continue
+
+        current.append(char)
+        in_token = True
+        index += 1
+
+    if quote_char is not None:
+        raise ValueError("No closing quotation")
+
+    if in_token:
+        tokens.append("".join(current))
+
+    return tokens
 
 
 def format_status_ok(payload: str = "", /) -> str:

@@ -133,6 +133,17 @@ class TestPluginValidation:
         with pytest.raises(config.ImplantValidationError, match="non-empty string route names"):
             manager.validate_implant(EmptyRouteNamePlugin)
 
+    def test_validate_implant__route_with_internal_whitespace__raises_plugin_validation_error(self) -> None:
+        """Route names containing internal whitespace cannot be invoked and are rejected."""
+
+        class WhitespaceRoutePlugin(DummyValidPlugin):
+            routes = {"run cmd": sdk.OFFICIAL_ROUTES["eval"]}
+
+        manager = core.ImplantManager()
+
+        with pytest.raises(config.ImplantValidationError, match="cannot contain whitespace"):
+            manager.validate_implant(WhitespaceRoutePlugin)
+
     def test_validate_implant__whitespace_equivalent_route_names__raises_plugin_validation_error(self) -> None:
         """Routes that normalize to the same name are rejected before application setup."""
 
@@ -227,13 +238,13 @@ class TestImplantManagerRegistration:
 
         assert manager.get_source("dummy_valid") == "manual"
 
-    def test_register__duplicate_without_override__raises_value_error_with_source(self) -> None:
-        """Registering an existing name without allow_override raises ValueError indicating origin."""
+    def test_register__duplicate_without_override__raises_extension_registration_error_with_source(self) -> None:
+        """Registering an existing name without allow_override raises ExtensionRegistrationError indicating origin."""
 
         manager = core.ImplantManager()
         manager.register(DummyValidPlugin, source="first_origin")
 
-        with pytest.raises(ValueError, match="already registered from first_origin"):
+        with pytest.raises(config.ExtensionRegistrationError, match="already registered from first_origin"):
             manager.register(DummyValidPlugin, source="second_origin", allow_override=False)
 
     def test_register__duplicate_with_override__replaces_instance_and_updates_source(self) -> None:
@@ -758,3 +769,107 @@ class TestImplantManagerDiscoveryPrecedence:
 
         assert manager.get("shared_agent") is surviving_cls
         assert sys.modules[surviving_cls.__module__] is original_module
+
+    def test_validate_implant__mismatched_contract_api_version__raises_mismatch_error(self) -> None:
+        """Extensions declaring an unsupported contract_api_version fail validation with ContractVersionMismatchError."""
+
+        class _OldApiImplant(DummyValidPlugin):
+            name = "old_api_imp"
+            contract_api_version = config.CONTRACT_API_VERSION + 99
+
+        manager = core.ImplantManager()
+
+        with pytest.raises(config.ContractVersionMismatchError):
+            manager.validate_implant(_OldApiImplant)
+
+    def test_validate_implant__bad_options_type_or_non_classmethod__raises_validation_error(self) -> None:
+        """Reject non-TypedDict options_type, padded names, and methods replaced with non-classmethods."""
+
+        class _BadOptionsImplant(DummyValidPlugin):
+            name = "bad_opts"
+            options_type = str  # type: ignore[assignment]
+
+        class _PaddedNameImplant(DummyValidPlugin):
+            name = " padded "
+
+        class _NonClassmethodImplant(DummyValidPlugin):
+            name = "non_cm"
+            configure_parser = None  # type: ignore[assignment]
+
+        manager = core.ImplantManager()
+
+        with pytest.raises(config.ImplantValidationError, match="options_type"):
+            manager.validate_implant(_BadOptionsImplant)
+
+        with pytest.raises(config.ImplantValidationError, match="whitespace"):
+            manager.validate_implant(_PaddedNameImplant)
+
+        with pytest.raises(config.ImplantValidationError, match="classmethod"):
+            manager.validate_implant(_NonClassmethodImplant)
+
+    def test_discover__empty_init_and_multi_src_package__falls_back_to_concrete_candidate(
+        self,
+        tmp_path: Path,
+        tests_data_dir: Path,
+    ) -> None:
+        """Discovery continues past empty __init__.py and helper packages under src/ to find valid extensions."""
+
+        # Case 1: empty __init__.py + sibling implant.py.
+        empty_init_dir = tmp_path / "empty_init_ext"
+        _write_synthetic_implant(tests_data_dir, empty_init_dir, name="fallback_agent", filename="implant.py")
+        (empty_init_dir / "__init__.py").write_text("", encoding="utf-8")
+
+        # Case 2: helper package src/common/ sorted before src/real_pkg/.
+        multi_src = tmp_path / "multi_src_ext" / "src"
+        (multi_src / "common").mkdir(parents=True)
+        (multi_src / "common" / "__init__.py").write_text("VALUE = 1\n", encoding="utf-8")
+        _write_synthetic_implant(tests_data_dir, multi_src / "real_pkg", name="multi_src_agent", filename="__init__.py")
+
+        manager = core.ImplantManager()
+        loaded = manager.load_from_directory(tmp_path, source_label="fallback-test")
+
+        assert "fallback_agent" in loaded
+        assert "multi_src_agent" in loaded
+
+    def test_discover__crashing_sibling_and_punctuation_dirs_and_intra_tier_duplicate(
+        self,
+        tmp_path: Path,
+        tests_data_dir: Path,
+    ) -> None:
+        """Faulty siblings warn and skip, hyphen/underscore dirs do not collide, and intra-tier duplicates warn."""
+
+        # Broken plugin raising SystemExit.
+        broken_dir = tmp_path / "aaa_exit_ext"
+        broken_dir.mkdir()
+        (broken_dir / "implant.py").write_text("raise SystemExit(2)\n", encoding="utf-8")
+
+        # Hyphen vs underscore directory names.
+        _write_synthetic_implant(tests_data_dir, tmp_path / "foo-bar", name="foo_dash")
+        _write_synthetic_implant(tests_data_dir, tmp_path / "foo_bar", name="foo_under")
+
+        # Intra-tier duplicate name.
+        _write_synthetic_implant(tests_data_dir, tmp_path / "zzz_dup", name="foo_dash", description="shadowing attempt")
+
+        manager = core.ImplantManager()
+        with pytest.warns(config.DeclusorWarning):
+            loaded = manager.load_from_directory(tmp_path, source_label="isolation-test")
+
+        assert "foo_dash" in loaded
+        assert "foo_under" in loaded
+        assert manager.get("foo_dash").description != "shadowing attempt"
+
+    def test_discover__preserves_manual_registration(self, tmp_path: Path, tests_data_dir: Path) -> None:
+        """discover() preserves manual registrations even when a discovered tier declares the same name."""
+
+        class _ManualShell(DummyValidPlugin):
+            name = "shell_socket"
+            description = "Manual override"
+
+        manager = core.ImplantManager()
+        manager.register(_ManualShell, source="manual")
+
+        _write_synthetic_implant(tests_data_dir, tmp_path / "shell_socket", name="shell_socket", description="CLI override")
+        manager.discover([tmp_path], enable_entry_points=False)
+
+        assert manager.get("shell_socket") is _ManualShell
+        assert manager.get_source("shell_socket") == "manual"

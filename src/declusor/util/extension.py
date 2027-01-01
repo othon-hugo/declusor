@@ -14,9 +14,53 @@ from declusor import config
 __all__ = [
     "find_extension_entry",
     "import_extension_from_file",
+    "iter_extension_entries",
 ]
 
 _IMPORT_LOCK = threading.Lock()
+
+
+def iter_extension_entries(
+    extension_dir: Path,
+    /,
+    *,
+    entry_filenames: tuple[str, ...] = ("__init__.py", "implant.py", "transport.py"),
+) -> Iterator[Path]:
+    """Yield deduplicated, non-symlink Python entry files contained inside ``extension_dir``.
+
+    Supports both src-layout packages (``<extension_dir>/src/<package>/``) and
+    flat directory layouts (``<extension_dir>/``). Candidates that are symlinks
+    or resolve outside ``extension_dir`` are skipped.
+
+    Args:
+        extension_dir: Root directory of the candidate extension.
+        entry_filenames: Candidate entry filenames to probe in priority order.
+
+    Yields:
+        Existing, non-symlink entry file paths contained within ``extension_dir``.
+    """
+
+    try:
+        resolved_root = extension_dir.resolve()
+    except OSError:
+        return
+
+    seen: set[Path] = set()
+
+    for candidate in _iter_extension_candidates(extension_dir, entry_filenames):
+        try:
+            if candidate.is_symlink() or not candidate.is_file():
+                continue
+
+            resolved_candidate = candidate.resolve()
+
+            if not resolved_candidate.is_relative_to(resolved_root) or resolved_candidate in seen:
+                continue
+        except OSError:
+            continue
+
+        seen.add(resolved_candidate)
+        yield candidate
 
 
 def find_extension_entry(
@@ -25,10 +69,7 @@ def find_extension_entry(
     *,
     entry_filenames: tuple[str, ...] = ("__init__.py", "implant.py", "transport.py"),
 ) -> Path | None:
-    """Locate the Python entry file for an extension directory.
-
-    Supports both standard src-layout packages (``<extension_dir>/src/<package>/``)
-    and flat directory layouts (``<extension_dir>/``).
+    """Locate the first safe Python entry file for an extension directory.
 
     Args:
         extension_dir: Root directory of the candidate extension.
@@ -38,14 +79,7 @@ def find_extension_entry(
         Path to the first matching entry file, or None if not found.
     """
 
-    for candidate in _iter_extension_candidates(extension_dir, entry_filenames):
-        try:
-            if candidate.is_file():
-                return candidate
-        except OSError:
-            continue
-
-    return None
+    return next(iter_extension_entries(extension_dir, entry_filenames=entry_filenames), None)
 
 
 def _iter_extension_candidates(extension_dir: Path, entry_filenames: tuple[str, ...]) -> Iterator[Path]:
@@ -121,6 +155,7 @@ def import_extension_from_file(
                 added_sys_path = src_path
 
         previous_module = active_module_registry.get(full_module_name)
+        pre_existing_modules = set(active_module_registry.keys())
         loaded_ok = False
 
         try:
@@ -134,17 +169,28 @@ def import_extension_from_file(
             if module is None:
                 return None
 
-            subclass = _find_extension_subclass(module, full_module_name=full_module_name, expected_type=expected_type)
+            subclass = _find_extension_subclass(
+                module,
+                full_module_name=full_module_name,
+                package_dir=file_path.parent,
+                expected_type=expected_type,
+                registry=active_module_registry,
+            )
 
             if subclass is not None:
                 loaded_ok = True
                 return subclass
         finally:
-            if not loaded_ok:
-                _rollback_module_entries(active_module_registry, full_module_name, previous_module)
+            if added_sys_path is not None and added_sys_path in active_search_path:
+                active_search_path.remove(added_sys_path)
 
-                if added_sys_path is not None and added_sys_path in active_search_path:
-                    active_search_path.remove(added_sys_path)
+            if not loaded_ok:
+                _rollback_module_entries(
+                    active_module_registry,
+                    full_module_name,
+                    previous_module,
+                    pre_existing_modules=pre_existing_modules,
+                )
 
     return None
 
@@ -172,7 +218,7 @@ def _load_candidate_module(
         registry[full_module_name] = module
         spec.loader.exec_module(module)
         return module
-    except Exception as error:
+    except (Exception, SystemExit) as error:
         warnings.warn(
             f"Failed to import extension candidate {file_path}: {type(error).__name__}: {error}",
             config.DeclusorWarning,
@@ -185,29 +231,68 @@ def _find_extension_subclass(
     module: ModuleType,
     *,
     full_module_name: str,
+    package_dir: Path,
     expected_type: type[object],
+    registry: MutableMapping[str, ModuleType],
 ) -> type[object] | None:
-    """Return the first concrete subclass of ``expected_type`` defined within ``module``."""
+    """Return the first concrete subclass of ``expected_type`` owned by the loaded extension package."""
+
+    try:
+        resolved_pkg_dir = package_dir.resolve()
+    except OSError:
+        resolved_pkg_dir = package_dir
 
     for _, obj in inspect.getmembers(module, inspect.isclass):
-        is_extension_module = obj.__module__ == full_module_name or obj.__module__.startswith(f"{full_module_name}.")
+        if obj is expected_type or not issubclass(obj, expected_type) or inspect.isabstract(obj):
+            continue
 
-        if is_extension_module and issubclass(obj, expected_type) and obj is not expected_type:
+        if _is_module_owned_by_extension(
+            obj.__module__,
+            full_module_name=full_module_name,
+            resolved_pkg_dir=resolved_pkg_dir,
+            registry=registry,
+        ):
             return obj
 
     return None
+
+
+def _is_module_owned_by_extension(
+    module_name: str,
+    *,
+    full_module_name: str,
+    resolved_pkg_dir: Path,
+    registry: MutableMapping[str, ModuleType],
+) -> bool:
+    """Return True when ``module_name`` belongs to the synthetic module or resides inside ``resolved_pkg_dir``."""
+
+    if module_name == full_module_name or module_name.startswith(f"{full_module_name}."):
+        return True
+
+    defining_module = registry.get(module_name)
+    module_file = defining_module.__file__ if defining_module is not None else None
+
+    if not module_file:
+        return False
+
+    try:
+        return Path(module_file).resolve().is_relative_to(resolved_pkg_dir)
+    except OSError:
+        return False
 
 
 def _rollback_module_entries(
     registry: MutableMapping[str, ModuleType],
     full_module_name: str,
     previous_module: ModuleType | None,
+    *,
+    pre_existing_modules: set[str],
 ) -> None:
-    """Restore the target module entry and remove any submodules loaded under its prefix."""
+    """Remove only module entries introduced during the failed import and restore the target slot."""
 
-    prefix = f"{full_module_name}."
+    new_keys = [name for name in registry if name not in pre_existing_modules]
 
-    for key in [name for name in registry if name.startswith(prefix)]:
+    for key in new_keys:
         registry.pop(key, None)
 
     if previous_module is None:

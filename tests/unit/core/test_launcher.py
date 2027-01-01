@@ -271,7 +271,7 @@ class TestLauncherRendererWrapper:
         assert "echo 'script_data' ; eval 'script_data'" in view.messages
 
     def test_render__wrapper_escaped_dollar_syntax__preserves_literal_dollar(self) -> None:
-        """Wrapper template with '$$' preserves literal dollar sign while substituting placeholder."""
+        """Wrapper template with '$$' preserves literal '$$' verbatim while substituting placeholder."""
 
         view = testing.DummyView()
         renderer = core.LauncherRenderer(view)
@@ -282,7 +282,7 @@ class TestLauncherRendererWrapper:
         )
         renderer.render(delivery)
 
-        assert "echo '$LITERAL' ; eval 'script_payload'" in view.messages
+        assert "echo '$$LITERAL' ; eval 'script_payload'" in view.messages
 
     def test_render__wrapper_none__returns_raw_payload_unchanged(self) -> None:
         """When wrapper_template is None, LauncherRenderer delivers the raw payload unchanged."""
@@ -343,9 +343,15 @@ class TestLauncherRendererClipboard:
         assert recorded == ["python3 -c 'import sys; print(sys.version)'"]
         assert len(view.messages) == 0
 
-    def test_render__clipboard_mode_default_copier__emits_osc52_to_view(self) -> None:
-        """LauncherRenderer with default clipboard utility emits OSC 52 sequence without messages."""
+    def test_render__clipboard_mode_default_copier__emits_osc52_to_view(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """LauncherRenderer with default clipboard utility emits OSC 52 sequence on TTY without messages."""
 
+        import sys
+
+        monkeypatch.setattr(sys.stdout, "isatty", lambda: True)
         view = testing.DummyView()
         renderer = core.LauncherRenderer(view)
         delivery = contract.LauncherDelivery(

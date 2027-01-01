@@ -4,7 +4,6 @@ from abc import ABC, abstractmethod
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
-from string import Template
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Final, final
 
@@ -310,10 +309,10 @@ class LauncherDelivery:
     """Destination file path; required when output_mode is FILE."""
 
     wrapper_template: str | None = None
-    """Optional shell invocation wrapper using $-based template syntax.
+    """Optional shell invocation wrapper using POSIX-safe ``$DECLUSOR_SCRIPT`` placeholder syntax.
 
-    '$DECLUSOR_SCRIPT' (or '${DECLUSOR_SCRIPT}') is substituted with the rendered payload
-    via string.Template.safe_substitute.
+    '$DECLUSOR_SCRIPT' (or '${DECLUSOR_SCRIPT}') is substituted directly without
+    altering literal '$$' or other '$VAR' references in the template.
     Example: "python3 -c '$DECLUSOR_SCRIPT'"
     """
 
@@ -325,6 +324,9 @@ class LauncherDelivery:
 
         if self.output_path is not None and self.output_mode is not config.LauncherOutputMode.FILE:
             raise config.LauncherDeliveryError("output_path is only valid when output_mode is FILE.", output_path=self.output_path)
+
+        if self.wrapper_template is not None:
+            _render_wrapped_script(self.wrapper_template, "")
 
     @property
     def text(self) -> str:
@@ -339,17 +341,93 @@ class LauncherDelivery:
         if self.wrapper_template is None:
             return self.text
 
-        payload = self.text
-
-        if f"'{_SCRIPT_PLACEHOLDER}'" in self.wrapper_template or f"'{_BRACED_SCRIPT_PLACEHOLDER}'" in self.wrapper_template:
-            payload = payload.replace("'", "'\"'\"'")
-
-        return Template(self.wrapper_template).safe_substitute(DECLUSOR_SCRIPT=payload)
+        return _render_wrapped_script(self.wrapper_template, self.text)
 
     def __str__(self) -> str:
         """Return the decoded script text or wrapped command for string formatting and CLI output."""
 
         return self.wrapped_text
+
+
+def _render_wrapped_script(wrapper_template: str, payload: str) -> str:
+    """Substitute ``$DECLUSOR_SCRIPT`` placeholders while enforcing POSIX shell quoting safety."""
+
+    if not wrapper_template or not wrapper_template.strip():
+        raise config.LauncherDeliveryError("Launcher wrapper template cannot be empty.")
+
+    result: list[str] = []
+    quote_state = "unquoted"
+    found_placeholder = False
+    index = 0
+    length = len(wrapper_template)
+    escaped_payload = payload.replace("'", "'\"'\"'")
+
+    while index < length:
+        char = wrapper_template[index]
+
+        if char == "$":
+            token_len = _match_script_placeholder(wrapper_template, index)
+
+            if token_len > 0:
+                if quote_state in ("double", "backtick"):
+                    raise config.LauncherDeliveryError(
+                        "Launcher wrapper template cannot place '$DECLUSOR_SCRIPT' inside double quotes or backticks; use single quotes."
+                    )
+
+                found_placeholder = True
+                result.append(escaped_payload if quote_state == "single" else f"'{escaped_payload}'")
+                index += token_len
+                continue
+
+        if quote_state == "single":
+            if char == "'":
+                quote_state = "unquoted"
+            result.append(char)
+            index += 1
+            continue
+
+        if char == "\\":
+            if index + 1 >= length:
+                raise config.LauncherDeliveryError("Launcher wrapper template contains a trailing unescaped backslash.")
+
+            result.append(wrapper_template[index : index + 2])
+            index += 2
+            continue
+
+        if quote_state == "unquoted":
+            if char == "'":
+                quote_state = "single"
+            elif char == '"':
+                quote_state = "double"
+            elif char == "`":
+                quote_state = "backtick"
+        elif (quote_state == "double" and char == '"') or (quote_state == "backtick" and char == "`"):
+            quote_state = "unquoted"
+
+        result.append(char)
+        index += 1
+
+    if quote_state != "unquoted":
+        raise config.LauncherDeliveryError("Launcher wrapper template contains unclosed quotes.")
+
+    if not found_placeholder:
+        raise config.LauncherDeliveryError("Launcher wrapper template must include '$DECLUSOR_SCRIPT' or '${DECLUSOR_SCRIPT}'.")
+
+    return "".join(result)
+
+
+def _match_script_placeholder(template: str, index: int) -> int:
+    """Return placeholder token length at ``index`` or 0 if not a script placeholder."""
+
+    if template.startswith(_BRACED_SCRIPT_PLACEHOLDER, index):
+        return len(_BRACED_SCRIPT_PLACEHOLDER)
+
+    if template.startswith(_SCRIPT_PLACEHOLDER, index):
+        end = index + len(_SCRIPT_PLACEHOLDER)
+        if end == len(template) or not (template[end].isalnum() or template[end] == "_"):
+            return len(_SCRIPT_PLACEHOLDER)
+
+    return 0
 
 
 class IImplantRuntime(ABC):

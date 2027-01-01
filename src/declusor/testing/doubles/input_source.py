@@ -15,10 +15,11 @@ from .view import DummyView
 class DummyInputSource(contract.IInputSource):
     """Fully-typed in-memory input source simulating operator input."""
 
-    def __init__(self, inputs: Sequence[str] | None = None) -> None:
+    def __init__(self, inputs: Sequence[str] | None = None, *, is_interactive: bool = True) -> None:
         """Initialize input source double with optional pre-queued input lines."""
 
         self._inputs: deque[str] = deque(inputs) if inputs is not None else deque()
+        self._is_interactive = is_interactive
         self.input_exception: BaseException | None = None
         self.prompts: list[str] = []
         self.completer_configured: bool = False
@@ -26,6 +27,12 @@ class DummyInputSource(contract.IInputSource):
         self.completer_completions: Mapping[str, tuple[config.RouteCompletionMode, ...]] | None = None
         self.completer_assets_dir: Path | None = None
         self.completer_modules_dir: Path | None = None
+
+    @property
+    def is_interactive(self) -> bool:
+        """Return whether this test double simulates an interactive terminal."""
+
+        return self._is_interactive
 
     def setup_completer(
         self,

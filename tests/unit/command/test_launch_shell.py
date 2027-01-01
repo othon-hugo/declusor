@@ -361,11 +361,11 @@ class TestLaunchShell:
         assert dummy_renderer.render_calls == []
         assert dummy_connection.written == []
 
-    def test_launch_shell_output_handler__streams_chunks_and_restores_connection_timeout(
+    def test_launch_shell_output_handler__idle_uses_poll_timeout_and_restores_connection_timeout(
         self,
         dummy_view: testing.DummyView,
     ) -> None:
-        """Shell output handler sets blocking timeout during read and restores configured timeout in finally."""
+        """Idle shell output handler polls with a short timeout and restores initial timeout on exit."""
 
         stop_event = util.TaskEvent()
         initial_timeout = 25.5
@@ -381,9 +381,68 @@ class TestLaunchShell:
 
         handler(stop_event)
 
-        assert connection.observed_timeout_during_read is None
+        assert connection.observed_timeout_during_read == pytest.approx(0.2)
         assert connection.timeout == initial_timeout
         assert dummy_view.binary_data == incoming_chunks
+
+    def test_launch_shell_output_handler__idle_timeout__loops_until_stop_event_without_closing(
+        self,
+        dummy_view: testing.DummyView,
+    ) -> None:
+        """Idle ConnectionTimeoutError ticks cleanly without closing connection or logging an error."""
+
+        stop_event = util.TaskEvent()
+        attempts = 0
+
+        class _IdleTimeoutConnection(testing.DummyConnection):
+            def read(self) -> Generator[bytes, None, None]:
+                nonlocal attempts
+                attempts += 1
+                if attempts >= 2:
+                    stop_event.set()
+                raise config.ConnectionTimeoutError("idle poll tick", timeout=0.2)
+                yield b""  # pragma: no cover
+
+        conn = _IdleTimeoutConnection(initial_state=contract.ConnectionState.CONNECTED)
+        conn.timeout = 10.0
+
+        command = LaunchShell(LaunchShellDTO())
+        handler = command._create_shell_output_handler(conn, dummy_view)
+        handler(stop_event)
+
+        assert attempts >= 2
+        assert conn.is_closed is False
+        assert conn.timeout == 10.0
+        assert dummy_view.errors == []
+
+    def test_launch_shell_output_handler__active_turn_drains_after_stop_event_without_closing(
+        self,
+        dummy_view: testing.DummyView,
+    ) -> None:
+        """When stop_event fires mid-turn, output handler drains the rest of the turn without breaking framing."""
+
+        stop_event = util.TaskEvent()
+        remaining_chunks = [b"chunk1\n", b"chunk2\n", b"chunk3\n"]
+        consumed: list[bytes] = []
+
+        class _MultiChunkTurnConnection(testing.DummyConnection):
+            def read(self) -> Generator[bytes, None, None]:
+                for idx, chunk in enumerate(remaining_chunks):
+                    consumed.append(chunk)
+                    if idx == 0:
+                        stop_event.set()
+                    yield chunk
+
+        conn = _MultiChunkTurnConnection(initial_state=contract.ConnectionState.CONNECTED)
+        command = LaunchShell(LaunchShellDTO())
+        command._pending_turns = 1
+
+        handler = command._create_shell_output_handler(conn, dummy_view)
+        handler(stop_event)
+
+        assert consumed == remaining_chunks
+        assert conn.is_closed is False
+        assert command._pending_turns == 0
 
     def test_launch_shell_output_handler__exception_during_read__restores_timeout_in_finally(
         self,
@@ -463,6 +522,7 @@ class TestLaunchShell:
         connection.read_error = timeout_error
 
         command = LaunchShell(LaunchShellDTO())
+        command._pending_turns = 1
         handler = command._create_shell_output_handler(connection, dummy_view)
 
         handler(stop_event)

@@ -20,14 +20,25 @@ class TestImplantRegistry:
 
         assert registry.get("alpha_plugin") is _FirstSamplePlugin
 
-    def test_plugin_registry__register_duplicate_name__raises_value_error(self) -> None:
-        """Registering a duplicate plugin name raises ValueError."""
+    def test_plugin_registry__register_duplicate_name__raises_extension_registration_error(self) -> None:
+        """Registering a duplicate plugin name raises ExtensionRegistrationError."""
 
         registry = core.ImplantRegistry()
         registry.register(_FirstSamplePlugin)
 
-        with pytest.raises(ValueError, match="Implant already registered: alpha_plugin"):
+        with pytest.raises(config.ExtensionRegistrationError, match="Implant already registered: alpha_plugin"):
             registry.register(_FirstSamplePlugin)
+
+    def test_plugin_registry__register_invalid_class__raises_validation_error(self) -> None:
+        """ImplantRegistry.register validates contracts just like ImplantManager.register (LSP)."""
+
+        class _NotAnImplant:
+            name = "bad_implant"
+
+        registry = core.ImplantRegistry()
+
+        with pytest.raises(config.ImplantValidationError):
+            registry.register(_NotAnImplant)  # type: ignore[arg-type]
 
     def test_plugin_registry__get_unregistered_name__raises_plugin_not_found_error_with_available_implants(self) -> None:
         """Retrieving an unregistered name raises ImplantNotFoundError with available plugin names."""

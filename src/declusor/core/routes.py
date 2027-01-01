@@ -71,6 +71,9 @@ def normalize_and_validate_routes(
 
         clean_route = route.strip()
 
+        if any(char.isspace() for char in clean_route):
+            raise config.ImplantValidationError(f"{owner_label} route {clean_route!r} cannot contain whitespace.")
+
         if not isinstance(registration, contract.RouteRegistration):
             raise config.ImplantValidationError(f"{owner_label} route {clean_route!r} must be a RouteRegistration.")
 

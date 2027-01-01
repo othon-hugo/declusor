@@ -68,11 +68,11 @@ def _collect_session_rows(session: contract.SessionContext, /, *, now: datetime)
     input_display = _INTERACTIVE_VALUE if session.input is not None else _NONE_VALUE
 
     return (
-        ("Implant", meta.implant_name or _UNKNOWN_VALUE),
-        ("Transport", meta.transport_name or _UNKNOWN_VALUE),
-        ("Target Runtime", meta.target_runtime or _UNKNOWN_VALUE),
+        ("Implant", util.sanitize_terminal_text(meta.implant_name or _UNKNOWN_VALUE)),
+        ("Transport", util.sanitize_terminal_text(meta.transport_name or _UNKNOWN_VALUE)),
+        ("Target Runtime", util.sanitize_terminal_text(meta.target_runtime or _UNKNOWN_VALUE)),
         ("Launcher Kind", launcher_kind),
-        ("State", session.connection.state.value),
+        ("State", util.sanitize_terminal_text(session.connection.state.value)),
         ("Started At", started_at.strftime(_TIMESTAMP_FORMAT)),
         ("Uptime", uptime),
         ("Input", input_display),
@@ -86,9 +86,9 @@ def _collect_network_rows(session: contract.SessionContext, /) -> tuple[tuple[st
     timeout_display = f"{timeout:g}s" if timeout is not None else _NONE_VALUE
 
     return (
-        ("Listener", session.metadata.listener_endpoint or _UNKNOWN_VALUE),
-        ("Local Address", session.connection.local_address),
-        ("Remote Peer", session.connection.peer_address),
+        ("Listener", util.sanitize_terminal_text(session.metadata.listener_endpoint or _UNKNOWN_VALUE)),
+        ("Local Address", util.sanitize_terminal_text(session.connection.local_address)),
+        ("Remote Peer", util.sanitize_terminal_text(session.connection.peer_address)),
         ("Timeout", timeout_display),
     )
 
@@ -98,13 +98,17 @@ def _collect_connection_rows(session: contract.SessionContext, /) -> tuple[tuple
 
     base_rows: list[tuple[str, str]] = [
         ("Renderer", type(session.connection.renderer).__name__),
-        ("Assets Dir", str(session.implant.filesystem.assets)),
+        ("Assets Dir", util.sanitize_terminal_text(str(session.implant.filesystem.assets))),
     ]
 
     if modules_summary := _summarize_available_modules(session.implant.filesystem.modules):
         base_rows.append(("Modules", modules_summary))
 
-    base_rows.extend(session.connection.metadata.items())
+    for key, value in session.metadata.transport_metadata.items():
+        base_rows.append((util.sanitize_terminal_text(key), util.sanitize_terminal_text(value)))
+
+    for key, value in session.connection.metadata.items():
+        base_rows.append((util.sanitize_terminal_text(key), util.sanitize_terminal_text(value)))
 
     return tuple(base_rows)
 

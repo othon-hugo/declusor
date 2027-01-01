@@ -147,8 +147,11 @@ def _collect_incompatibility_reasons(
             reasons.append(f"Implant {implant_cls.name!r} does not support launcher kind {launcher_kind.value!r} (supported: {supported_kinds}).")
 
         if launcher_kind is config.LauncherKind.STAGED and not transport_caps.supports_socket_upgrade:
-            reasons.append(
-                f"Transport {transport_cls.name!r} does not support socket upgrade required for staged delivery (use '-K stageless' instead)."
-            )
+            hint = " (use '-K stageless' instead)" if config.LauncherKind.STAGELESS in implant_caps.supported_launcher_kinds else ""
+            reasons.append(f"Transport {transport_cls.name!r} does not support socket upgrade required for staged delivery{hint}.")
+    elif not any(kind is not config.LauncherKind.STAGED or transport_caps.supports_socket_upgrade for kind in implant_caps.supported_launcher_kinds):
+        reasons.append(
+            f"Implant {implant_cls.name!r} only supports staged delivery, but transport {transport_cls.name!r} does not support socket upgrade."
+        )
 
     return tuple(reasons)

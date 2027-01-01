@@ -381,3 +381,40 @@ class TestDownloadFileExecution:
 
         assert len(dummy_view.success_messages) == 1
         assert "(2048 bytes, 2.0 KiB)" in dummy_view.success_messages[0]
+
+    def test_download_file_read_response__single_byte_chunks_with_noise__streams_atomically(
+        self,
+        tmp_path: Path,
+        test_session: contract.SessionContext,
+        dummy_connection: testing.DummyConnection,
+    ) -> None:
+        """Incremental Base64 streaming decodes unaligned chunks cleanly into an atomic 0600 file."""
+
+        dest = tmp_path / "streamed.bin"
+        payload = TEST_BINARY_CONTENT * 25
+        raw_stream = b"warning noise\nOK:" + util.convert_to_base64(payload).encode("ascii") + b"\r\n"
+        dummy_connection.incoming_chunks = [raw_stream[i : i + 3] for i in range(0, len(raw_stream), 3)]
+
+        DownloadFile(DownloadFileDTO(source_path=VALID_REMOTE_PATH, destination_path=dest)).read_response(test_session)
+
+        assert dest.read_bytes() == payload
+        assert (dest.stat().st_mode & 0o777) == 0o600
+        assert [p.name for p in tmp_path.iterdir()] == ["streamed.bin"]
+
+    def test_download_file_read_response__corrupt_chunk_mid_stream__leaves_no_temp_file(
+        self,
+        tmp_path: Path,
+        test_session: contract.SessionContext,
+        dummy_connection: testing.DummyConnection,
+    ) -> None:
+        """Corrupt Base64 mid-stream removes the temporary sibling file without creating destination."""
+
+        dest = tmp_path / "broken.bin"
+        valid_prefix = util.convert_to_base64(b"hello world!").encode("ascii")
+        dummy_connection.incoming_chunks = [b"OK:" + valid_prefix, b"!!!!\n"]
+
+        with pytest.raises(config.CommandError, match="Failed to decode remote file payload"):
+            DownloadFile(DownloadFileDTO(source_path=VALID_REMOTE_PATH, destination_path=dest)).read_response(test_session)
+
+        assert not dest.exists()
+        assert list(tmp_path.iterdir()) == []

@@ -415,28 +415,29 @@ class TestUploadFile:
         with pytest.raises(config.InvalidOperation, match="Failed to generate script data for the file operation."):
             command.send_request(test_session)
 
-    def test_upload_file_read_response__stream_chunks__forwards_all_chunks_to_view(
+    def test_upload_file_read_response__ok_envelope__never_writes_raw_bytes_and_emits_success(
         self,
         tmp_path: Path,
         test_session: contract.SessionContext,
         dummy_connection: testing.DummyConnection,
         dummy_view: testing.DummyView,
     ) -> None:
-        """UploadFile forwards streamed output chunks from connection to view."""
+        """UploadFile parses OK:<path>, suppresses raw binary dumps, and reports success."""
 
         payload_file = tmp_path / "payload.bin"
         payload_file.write_bytes(TEST_BINARY_CONTENT)
-        stream_chunks = [b"upload complete\n", b"bytes written: 7\n"]
-        dummy_connection.incoming_chunks = stream_chunks
+        dummy_connection.incoming_chunks = [b"diagnostic noise\n", b"OK:/remote/tmp/out.bin\n"]
 
         dto = UploadFileDTO(source_path=payload_file)
         command = UploadFile(dto)
 
         command.read_response(test_session)
 
-        assert dummy_view.binary_data == stream_chunks
+        assert dummy_view.binary_data == []
+        assert len(dummy_view.success_messages) == 1
+        assert "/remote/tmp/out.bin" in dummy_view.success_messages[0]
 
-    def test_upload_file_lifecycle__without_destination__transmits_and_streams_chunks(
+    def test_upload_file_lifecycle__without_destination__transmits_and_parses_ok_envelope(
         self,
         tmp_path: Path,
         test_session: contract.SessionContext,
@@ -444,13 +445,12 @@ class TestUploadFile:
         dummy_view: testing.DummyView,
         dummy_renderer: testing.DummyOperationRenderer,
     ) -> None:
-        """UploadFile executes complete lifecycle via SessionContext without destination, streaming output."""
+        """UploadFile executes complete lifecycle via SessionContext without destination."""
 
         payload_file = tmp_path / "payload.bin"
         payload_file.write_bytes(TEST_BINARY_CONTENT)
         dummy_renderer.set_rendered_command(config.OperationCode.STORE_FILE, RENDERED_UPLOAD_PAYLOAD)
-        stream_chunks = [b"upload ack chunk 1\n", b"upload ack chunk 2\n"]
-        dummy_connection.incoming_chunks = stream_chunks
+        dummy_connection.incoming_chunks = [b"OK:/remote/tmp/auto.bin\n"]
 
         dto = UploadFileDTO(source_path=payload_file, destination_path=None)
         command = UploadFile(dto)
@@ -460,9 +460,11 @@ class TestUploadFile:
         expected_b64 = util.convert_to_base64(TEST_BINARY_CONTENT)
         assert dummy_renderer.render_calls == [(config.OperationCode.STORE_FILE, (expected_b64,))]
         assert dummy_connection.written == [RENDERED_UPLOAD_PAYLOAD.encode("utf-8")]
-        assert dummy_view.binary_data == stream_chunks
+        assert dummy_view.binary_data == []
+        assert len(dummy_view.success_messages) == 1
+        assert "/remote/tmp/auto.bin" in dummy_view.success_messages[0]
 
-    def test_upload_file_lifecycle__with_destination__transmits_and_streams_chunks(
+    def test_upload_file_lifecycle__with_destination__transmits_and_confirms_destination(
         self,
         tmp_path: Path,
         test_session: contract.SessionContext,
@@ -470,13 +472,12 @@ class TestUploadFile:
         dummy_view: testing.DummyView,
         dummy_renderer: testing.DummyOperationRenderer,
     ) -> None:
-        """UploadFile executes complete lifecycle via SessionContext with destination, streaming output."""
+        """UploadFile executes complete lifecycle via SessionContext with destination."""
 
         payload_file = tmp_path / "payload.bin"
         payload_file.write_bytes(TEST_BINARY_CONTENT)
         dummy_renderer.set_rendered_command(config.OperationCode.STORE_FILE, RENDERED_UPLOAD_PAYLOAD)
-        stream_chunks = [b"upload dest ack 1\n", b"upload dest ack 2\n"]
-        dummy_connection.incoming_chunks = stream_chunks
+        dummy_connection.incoming_chunks = [f"OK:{VALID_DESTINATION_PATH}\n".encode()]
 
         dto = UploadFileDTO(source_path=payload_file, destination_path=VALID_DESTINATION_PATH)
         command = UploadFile(dto)
@@ -488,41 +489,104 @@ class TestUploadFile:
             (config.OperationCode.STORE_FILE, (expected_b64, VALID_DESTINATION_PATH)),
         ]
         assert dummy_connection.written == [RENDERED_UPLOAD_PAYLOAD.encode("utf-8")]
-        assert dummy_view.binary_data == stream_chunks
+        assert dummy_view.binary_data == []
         assert len(dummy_view.success_messages) == 1
         assert f"Uploaded {payload_file.name!r} ({len(TEST_BINARY_CONTENT)} bytes) to {VALID_DESTINATION_PATH!r}." in dummy_view.success_messages[0]
 
-    @pytest.mark.parametrize(
-        "error_chunk",
-        [
-            b"[py_socket error] PermissionError: denied\x1b]52;c;ZXZpbA==\x07\n",
-            b"[shell_socket error] failed to store file: /root/x\n",
-            b"ERR:permission denied\n",
-        ],
-    )
-    def test_upload_file_read_response__remote_failure_marker__raises_sanitized_command_error(
+    def test_upload_file_read_response__err_after_16k_noise__raises_sanitized_command_error(
         self,
         tmp_path: Path,
         test_session: contract.SessionContext,
         dummy_connection: testing.DummyConnection,
         dummy_view: testing.DummyView,
-        error_chunk: bytes,
     ) -> None:
-        """UploadFile raises sanitized CommandError and emits no success banner when remote storage fails."""
+        """UploadFile inspects the full bounded response so ERR: past 8 KiB is never missed."""
 
         payload_file = tmp_path / "payload.bin"
         payload_file.write_bytes(TEST_BINARY_CONTENT)
-        dummy_connection.incoming_chunks = [error_chunk]
+        noise = b"x" * 16384 + b"\n"
+        dummy_connection.incoming_chunks = [noise, b"ERR:permission denied\x1b]52;c;ZXZpbA==\x07\n"]
 
-        dto = UploadFileDTO(source_path=payload_file, destination_path="/root/x")
-        command = UploadFile(dto)
+        command = UploadFile(UploadFileDTO(source_path=payload_file, destination_path="/root/x"))
 
-        with pytest.raises(config.CommandError) as exc_info:
+        with pytest.raises(config.CommandError, match="permission denied") as exc_info:
             command.read_response(test_session)
 
         assert "\x1b" not in str(exc_info.value)
         assert "\x07" not in str(exc_info.value)
+        assert dummy_view.binary_data == []
         assert dummy_view.success_messages == []
+
+    def test_upload_file_read_response__ok_after_16k_noise__succeeds(
+        self,
+        tmp_path: Path,
+        test_session: contract.SessionContext,
+        dummy_connection: testing.DummyConnection,
+        dummy_view: testing.DummyView,
+    ) -> None:
+        """UploadFile succeeds when OK:<path> arrives after more than 8 KiB of preceding output."""
+
+        payload_file = tmp_path / "payload.bin"
+        payload_file.write_bytes(TEST_BINARY_CONTENT)
+        noise = b"y" * 16384 + b"\n"
+        dummy_connection.incoming_chunks = [noise, b"OK:/remote/tmp/late.bin\n"]
+
+        command = UploadFile(UploadFileDTO(source_path=payload_file))
+        command.read_response(test_session)
+
+        assert dummy_view.binary_data == []
+        assert len(dummy_view.success_messages) == 1
+        assert "/remote/tmp/late.bin" in dummy_view.success_messages[0]
+
+    @pytest.mark.parametrize(
+        "malformed_chunk",
+        [
+            b"[py_socket error] PermissionError: denied\n",
+            b"[shell_socket error] failed to store file\n",
+            b"plain text without envelope\n",
+            b"",
+        ],
+    )
+    def test_upload_file_read_response__missing_status_envelope__raises_command_error(
+        self,
+        tmp_path: Path,
+        test_session: contract.SessionContext,
+        dummy_connection: testing.DummyConnection,
+        dummy_view: testing.DummyView,
+        malformed_chunk: bytes,
+    ) -> None:
+        """UploadFile rejects responses lacking a neutral OK:/ERR: status envelope."""
+
+        payload_file = tmp_path / "payload.bin"
+        payload_file.write_bytes(TEST_BINARY_CONTENT)
+        dummy_connection.incoming_chunks = [malformed_chunk] if malformed_chunk else []
+
+        command = UploadFile(UploadFileDTO(source_path=payload_file, destination_path="/root/x"))
+
+        with pytest.raises(config.CommandError):
+            command.read_response(test_session)
+
+        assert dummy_view.binary_data == []
+        assert dummy_view.success_messages == []
+
+    def test_upload_file_read_response__oversized_response__closes_connection_and_raises(
+        self,
+        tmp_path: Path,
+        test_session: contract.SessionContext,
+        dummy_connection: testing.DummyConnection,
+    ) -> None:
+        """UploadFile closes the connection and raises CommandError when response exceeds 64 KiB."""
+
+        payload_file = tmp_path / "payload.bin"
+        payload_file.write_bytes(TEST_BINARY_CONTENT)
+        dummy_connection.incoming_chunks = [b"z" * (65 * 1024)]
+
+        command = UploadFile(UploadFileDTO(source_path=payload_file))
+
+        with pytest.raises(config.CommandError, match="exceeds maximum"):
+            command.read_response(test_session)
+
+        assert dummy_connection.is_closed is True
 
     def test_upload_file_init__bool_max_bytes_on_base_file_command__raises_type_error(self, tmp_path: Path) -> None:
         """BaseFileCommand rejects boolean max_bytes values with TypeError."""
@@ -547,7 +611,7 @@ class TestUploadFile:
         payload_file = tmp_path / "payload.bin"
         payload_file.write_bytes(b"1234567")
         dummy_renderer.set_rendered_command(config.OperationCode.STORE_FILE, RENDERED_UPLOAD_PAYLOAD)
-        dummy_connection.incoming_chunks = [b"/remote/tmp/file\n"]
+        dummy_connection.incoming_chunks = [b"OK:/remote/tmp/file\n"]
 
         dto = UploadFileDTO(source_path=payload_file)
         command = UploadFile(dto)
@@ -572,7 +636,7 @@ class TestUploadFile:
         payload_file = tmp_path / "two_kib.bin"
         payload_file.write_bytes(b"B" * 2048)
         dummy_renderer.set_rendered_command(config.OperationCode.STORE_FILE, RENDERED_UPLOAD_PAYLOAD)
-        dummy_connection.incoming_chunks = [b"/remote/tmp/two_kib.bin\n"]
+        dummy_connection.incoming_chunks = [b"OK:/remote/tmp/two_kib.bin\n"]
 
         test_session.execute(UploadFile(UploadFileDTO(source_path=payload_file)))
 

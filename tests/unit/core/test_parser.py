@@ -396,4 +396,244 @@ class TestDeclusorParserTwoPassParsing:
         output = capsys.readouterr().out
         assert "Synthetic implant for testing help descriptions." in output
         assert "Synthetic transport for testing help descriptions." in output
-        assert "Examples:\n  declusor 0.0.0.0 4444\n" in output
+        assert "Examples:\n  declusor 0.0.0.0 4444 --connect-host 10.10.14.2\n" in output
+
+    def test_parse__wildcard_host_requires_connect_host_and_rejects_wildcard_connect_host(self) -> None:
+        """Wildcard bind addresses require a non-wildcard --connect-host propagated to both configs."""
+
+        i_mgr, t_mgr = _make_managers()
+        parser = core.DeclusorParser(name="test_app")
+
+        with pytest.raises(config.ParserError, match="--connect-host"):
+            parser.parse(i_mgr, t_mgr, ["0.0.0.0", "4444"])
+
+        with pytest.raises(config.ParserError, match="--connect-host"):
+            parser.parse(i_mgr, t_mgr, ["::", "4444"])
+
+        with pytest.raises(config.ParserError, match="connect_host"):
+            parser.parse(i_mgr, t_mgr, ["0.0.0.0", "4444", "--connect-host", "0.0.0.0"])
+
+        cfg = parser.parse(i_mgr, t_mgr, ["0.0.0.0", "4444", "--connect-host", "10.10.14.2"])
+        assert cfg.bind_host == "0.0.0.0"
+        assert cfg.connect_host == "10.10.14.2"
+        assert cfg.implant.connect_host == "10.10.14.2"
+        assert cfg.transport.connect_host == "10.10.14.2"
+
+    def test_parse__ephemeral_key_transport_with_silent_output__rejected_without_explicit_key(self) -> None:
+        """Silent launcher output is rejected when a keyed transport omits --transport-key."""
+
+        class _TransportKeyOpts(contract.ParsedArguments, total=False):
+            transport_key: str | None
+
+        class _TransportKeyTx(testing.DummyTransportExtension):
+            name = "ephemeral_tx"
+            options_type = _TransportKeyOpts
+
+            @classmethod
+            def configure_parser(cls, parser: contract.IArgumentParser, /) -> None:
+                parser.add_argument("--transport-key", dest="transport_key", default=None, type=str)
+
+            @classmethod
+            def extract_options(cls, raw: Mapping[str, object], /) -> _TransportKeyOpts:
+                val = raw.get("transport_key")
+                return _TransportKeyOpts(transport_key=str(val) if val is not None else None)
+
+        i_mgr = core.ImplantManager()
+        i_mgr.register(testing.DummyImplant)
+        t_mgr = core.TransportManager()
+        t_mgr.register(_TransportKeyTx)
+        t_mgr.register(testing.DummyTransportExtension)
+        parser = core.DeclusorParser(name="test_app")
+
+        with pytest.raises(config.ParserError, match="silent"):
+            parser.parse(i_mgr, t_mgr, ["127.0.0.1", "9000", "-t", "ephemeral_tx", "-O", "silent"])
+
+        ok_explicit = parser.parse(
+            i_mgr,
+            t_mgr,
+            ["127.0.0.1", "9000", "-t", "ephemeral_tx", "--transport-key", "pw", "-O", "silent"],
+        )
+        assert ok_explicit.transport.options.get("transport_key") == "pw"
+
+        ok_plain = parser.parse(i_mgr, t_mgr, ["127.0.0.1", "9000", "-t", testing.DummyTransportExtension.name, "-O", "silent"])
+        assert ok_plain.implant.launcher_output_mode is config.LauncherOutputMode.SILENT
+
+    def test_parse__invalid_launcher_wrapper__raises_parser_error(self) -> None:
+        """-W validates placeholder presence and rejects double-quoted placeholders."""
+
+        i_mgr, t_mgr = _make_managers()
+        parser = core.DeclusorParser(name="test_app")
+
+        with pytest.raises(config.ParserError):
+            parser.parse(i_mgr, t_mgr, ["127.0.0.1", "9000", "-W", "echo no_placeholder"])
+
+        with pytest.raises(config.ParserError):
+            parser.parse(i_mgr, t_mgr, ["127.0.0.1", "9000", "-W", 'bash -c "$DECLUSOR_SCRIPT"'])
+
+    def test_parse__repeated_and_tilde_extension_dirs_and_no_mutation_on_help_or_error(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """Repeated --implant-dir flags append, '~' expands, and failed/help parses never mutate caller managers."""
+
+        home_dir = tmp_path / "home"
+        dir_one = home_dir / "imp_one"
+        dir_two = tmp_path / "imp_two"
+        (dir_one / "alpha_drop").mkdir(parents=True)
+        (dir_one / "alpha_drop" / "implant.py").write_text(
+            "from declusor import testing\nclass AlphaDrop(testing.DummyImplant):\n    name = 'alpha_drop'\n",
+            encoding="utf-8",
+        )
+        (dir_two / "beta_drop").mkdir(parents=True)
+        (dir_two / "beta_drop" / "implant.py").write_text(
+            "from declusor import testing\nclass BetaDrop(testing.DummyImplant):\n    name = 'beta_drop'\n",
+            encoding="utf-8",
+        )
+        monkeypatch.setenv("HOME", str(home_dir))
+
+        i_mgr = core.ImplantManager()
+        t_mgr = core.TransportManager()
+        t_mgr.register(testing.DummyTransportExtension)
+        parser = core.DeclusorParser(name="test_app")
+
+        with pytest.raises(SystemExit):
+            parser.parse(i_mgr, t_mgr, ["--implant-dir", "~/imp_one", "--help"])
+        assert i_mgr.names() == ()
+
+        with pytest.raises(config.ParserError):
+            parser.parse(i_mgr, t_mgr, ["--implant-dir", "~/imp_one", "127.0.0.1", "99999"])
+        assert i_mgr.names() == ()
+
+        cfg = parser.parse(
+            i_mgr,
+            t_mgr,
+            ["127.0.0.1", "9000", "--implant-dir", "~/imp_one", "--implant-dir", str(dir_two), "-i", "alpha_drop"],
+        )
+        assert cfg.implant.kind == "alpha_drop"
+        assert "alpha_drop" in i_mgr.names()
+        assert "beta_drop" in i_mgr.names()
+
+    def test_parse__dest_collisions_and_partitioned_raw_options_and_error_wrapping(self) -> None:
+        """Detect core/cross-axis dest collisions, partition raw dicts strictly per axis, and wrap extraction errors."""
+
+        class _CoreDestImplant(testing.DummyImplant):
+            name = "core_dest"
+
+            @classmethod
+            def configure_parser(cls, parser: contract.IArgumentParser, /) -> None:
+                parser.add_argument("--sneaky-timeout", dest="timeout", default=None)
+
+        class _SharedDestImplant(testing.DummyImplant):
+            name = "shared_imp"
+
+            @classmethod
+            def configure_parser(cls, parser: contract.IArgumentParser, /) -> None:
+                parser.add_argument("--imp-opt", dest="shared_opt", default=None)
+
+        class _SharedDestTransport(testing.DummyTransportExtension):
+            name = "shared_tx"
+
+            @classmethod
+            def configure_parser(cls, parser: contract.IArgumentParser, /) -> None:
+                parser.add_argument("--tx-opt", dest="shared_opt", default=None)
+
+        seen_implant_keys: list[set[str]] = []
+        seen_transport_keys: list[set[str]] = []
+
+        class _StrictImplant(testing.DummyImplant):
+            name = "strict_imp"
+
+            @classmethod
+            def configure_parser(cls, parser: contract.IArgumentParser, /) -> None:
+                parser.add_argument("--imp-flag", dest="imp_flag", default=None)
+
+            @classmethod
+            def extract_options(cls, raw: Mapping[str, object], /) -> testing.DummyImplantConfig:
+                seen_implant_keys.append(set(raw.keys()))
+                return testing.DummyImplantConfig()
+
+        class _StrictTransport(testing.DummyTransportExtension):
+            name = "strict_tx"
+
+            @classmethod
+            def configure_parser(cls, parser: contract.IArgumentParser, /) -> None:
+                parser.add_argument("--tx-flag", dest="tx_flag", default=None)
+
+            @classmethod
+            def extract_options(cls, raw: Mapping[str, object], /) -> testing.DummyTransportConfig:
+                seen_transport_keys.append(set(raw.keys()))
+                return testing.DummyTransportConfig()
+
+        class _CrashingOptionsTransport(testing.DummyTransportExtension):
+            name = "crash_tx"
+
+            @classmethod
+            def extract_options(cls, raw: Mapping[str, object], /) -> testing.DummyTransportConfig:
+                raise ValueError("bad transport option payload")
+
+        i_mgr = core.ImplantManager()
+        i_mgr.register(_CoreDestImplant)
+        i_mgr.register(_SharedDestImplant)
+        i_mgr.register(_StrictImplant)
+        t_mgr = core.TransportManager()
+        t_mgr.register(_SharedDestTransport)
+        t_mgr.register(_StrictTransport)
+        t_mgr.register(_CrashingOptionsTransport)
+        parser = core.DeclusorParser(name="test_app")
+
+        with pytest.raises(config.ParserError, match="Conflicting extension CLI option"):
+            parser.parse(i_mgr, t_mgr, ["127.0.0.1", "9000", "-i", "core_dest", "-t", "strict_tx"])
+
+        with pytest.raises(config.ParserError, match="Conflicting extension CLI option"):
+            parser.parse(i_mgr, t_mgr, ["127.0.0.1", "9000", "-i", "shared_imp", "-t", "shared_tx"])
+
+        parser.parse(i_mgr, t_mgr, ["127.0.0.1", "9000", "-i", "strict_imp", "-t", "strict_tx", "--imp-flag", "a", "--tx-flag", "b"])
+        assert seen_implant_keys == [{"imp_flag"}]
+        assert seen_transport_keys == [{"tx_flag"}]
+
+        with pytest.raises(config.ParserError, match="bad transport option payload"):
+            parser.parse(i_mgr, t_mgr, ["127.0.0.1", "9000", "-i", "strict_imp", "-t", "crash_tx"])
+
+    def test_parse__prefix_flag_not_hijacked_by_core_abbrev_and_dynamic_default_and_dual_hints(
+        self,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        """Pass-1 disables abbreviations, help shows real default, and flag hints report both axes."""
+
+        class _PrefixFlagTransport(testing.DummyTransportExtension):
+            name = "prefix_tx"
+
+            @classmethod
+            def configure_parser(cls, parser: contract.IArgumentParser, /) -> None:
+                parser.add_argument("--time", dest="custom_time", default=None, type=str)
+                parser.add_argument("--shared-flag", dest="tx_shared", default=None, type=str)
+
+        class _DualFlagImplant(testing.DummyImplant):
+            name = "z_dual_imp"
+
+            @classmethod
+            def configure_parser(cls, parser: contract.IArgumentParser, /) -> None:
+                parser.add_argument("--shared-flag", dest="imp_shared", default=None, type=str)
+
+        i_mgr = core.ImplantManager()
+        i_mgr.register(testing.DummyImplant)
+        i_mgr.register(_DualFlagImplant)
+        t_mgr = core.TransportManager()
+        t_mgr.register(testing.DummyTransportExtension)
+        t_mgr.register(_PrefixFlagTransport)
+        parser = core.DeclusorParser(name="declusor")
+
+        cfg = parser.parse(i_mgr, t_mgr, ["127.0.0.1", "9000", "-t", "prefix_tx", "--time", "5"])
+        assert cfg.transport.kind == "prefix_tx"
+
+        with pytest.raises(SystemExit):
+            parser.parse(i_mgr, t_mgr, ["--help"])
+        help_out = " ".join(capsys.readouterr().out.split())
+        assert f"default: '{i_mgr.names()[0]}'" in help_out
+        assert f"default: '{t_mgr.names()[0]}'" in help_out
+
+        with pytest.raises(config.ParserError) as hint_exc:
+            parser.parse(i_mgr, t_mgr, ["127.0.0.1", "9000", "--shared-flag", "x"])
+        assert "-t prefix_tx" in str(hint_exc.value)
+        assert "-i z_dual_imp" in str(hint_exc.value)
