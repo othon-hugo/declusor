@@ -27,6 +27,7 @@ class DummyImplantRuntime(contract.IImplantRuntime):
         launcher_delivery: contract.LauncherDelivery | None = None,
         launcher_kind: config.LauncherKind = config.DEFAULT_LAUNCHER_KIND,
         client_connector: str = "",
+        timeout: float | None = None,
     ) -> None:
         """Initialize implant runtime double with mock processor and launcher delivery."""
 
@@ -35,6 +36,7 @@ class DummyImplantRuntime(contract.IImplantRuntime):
         script_bytes = effective_script.encode("utf-8")
         self._launcher_delivery = launcher_delivery or contract.LauncherDelivery(script=script_bytes, kind=launcher_kind)
         self.client_connector: str = client_connector
+        self._timeout: float | None = timeout
         self.connection_to_return: contract.IConnection | None = connection_to_return
         self.created_connections: list[contract.IConnection] = []
         self.received_transports: list[contract.ITransport] = []
@@ -61,7 +63,7 @@ class DummyImplantRuntime(contract.IImplantRuntime):
         """Return configured connection or new DummyConnection instance."""
 
         self.received_transports.append(transport)
-        conn = self.connection_to_return or DummyConnection(transport=transport)
+        conn = self.connection_to_return or DummyConnection(transport=transport, timeout=self._timeout)
         self.created_connections.append(conn)
 
         return conn
@@ -191,4 +193,5 @@ class DummyImplant(contract.IImplantExtension[DummyImplantConfig]):
         return cls.runtime_instance or DummyImplantRuntime(
             launcher_kind=implant_config.launcher_kind,
             client_connector=client_connector,
+            timeout=implant_config.timeout,
         )

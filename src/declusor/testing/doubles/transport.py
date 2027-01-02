@@ -243,6 +243,15 @@ class MemoryTransport(contract.ITransport):
 
         return self._local_address
 
+    def establish(self) -> None:
+        """Verify neither this endpoint nor its peer is closed."""
+
+        if self._closed:
+            raise config.ConnectionClosed("Cannot establish closed transport.")
+
+        if self._peer_closed_event is not None and self._peer_closed_event.is_set():
+            raise config.ConnectionClosed("Cannot establish transport: peer has closed the connection.")
+
     def read(self, max_bytes: int = config.DEFAULT_BUFFER_SIZE, /) -> bytes:
         """Read bytes from the inbox queue."""
 
@@ -512,6 +521,10 @@ class DummyTransportRuntime(contract.ITransportRuntime):
             raise TypeError("DummyTransportRuntime.wrap_transport: 'transport' cannot be None.")
 
         wrapped = self._wrapper(transport) if self._wrapper is not None else transport
+
+        if self._timeout is not None:
+            wrapped.timeout = self._timeout
+
         self.wrapped_transports.append(wrapped)
         return wrapped
 

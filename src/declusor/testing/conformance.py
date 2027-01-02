@@ -3,7 +3,9 @@
 import ast
 import dataclasses
 import inspect
+import os
 import shlex
+import shutil
 import socket
 import subprocess
 import threading
@@ -11,17 +13,29 @@ import time
 from abc import ABC, abstractmethod
 from collections.abc import Mapping, Sequence
 from pathlib import Path
-from typing import Protocol, cast, overload
+from typing import Final, Protocol, cast, overload
 
 import pytest
 
 from declusor import command, config, contract, controller, core, util
 from declusor.testing import doubles
 
-_CONNECTOR_MARKER: str = "DECLUSOR_CONFORMANCE_CONNECTOR"
-_PRE_UPGRADE_SENTINEL: bytes = b"STAGE1_PROBE\n"
-_ACCEPT_POLL_SLICE_SECONDS: float = 0.1
-_ROUNDTRIP_TIMEOUT_SECONDS: float = 5.0
+__all__ = [
+    "ImplantConformanceTestSuite",
+    "InteractiveShellTestSuite",
+    "TransportConformanceTestSuite",
+    "assert_bash_connector_roundtrip",
+    "assert_conforms_to_implant",
+    "assert_conforms_to_transport",
+    "assert_python_connector_roundtrip",
+]
+
+_CONNECTOR_MARKER: Final[str] = "DECLUSOR_CONFORMANCE_CONNECTOR"
+_PRE_UPGRADE_SENTINEL: Final[bytes] = b"STAGE1_PROBE\n"
+_BASH_CLIENT_PING: Final[bytes] = b"declusor_bash_ping"
+_BASH_SERVER_PONG: Final[bytes] = b"declusor_bash_pong"
+_ACCEPT_POLL_SLICE_SECONDS: Final[float] = 0.1
+_ROUNDTRIP_TIMEOUT_SECONDS: Final[float] = 5.0
 
 
 def assert_conforms_to_implant[T: contract.ParsedArguments](
@@ -89,6 +103,14 @@ def _assert_implant_parser_compatibility[T: contract.ParsedArguments](
 
     parser = core.DeclusorParser("declusor")
     parser.parse(implant_manager, transport_manager, ["127.0.0.1", "9000", "-i", implant_cls.name, "-t", transport_name])
+
+    wildcard_cfg = parser.parse(
+        implant_manager,
+        transport_manager,
+        ["0.0.0.0", "9000", "--connect-host", "10.0.0.5", "-i", implant_cls.name, "-t", transport_name],
+    )
+    assert wildcard_cfg.implant.effective_connect_host == "10.0.0.5"
+    assert wildcard_cfg.transport.effective_connect_host == "10.0.0.5"
 
 
 def _assert_implant_metadata_and_routes[T: contract.ParsedArguments](
@@ -164,8 +186,19 @@ def _assert_implant_config_and_runtime[T: contract.ParsedArguments](
     assert implant_config.host == "127.0.0.1"
     assert implant_config.port == 9000
     assert implant_config.options_type == implant_cls.options_type
+    assert implant_config.filesystem.assets.is_dir(), f"implant assets directory does not exist: {implant_config.filesystem.assets}"
 
     implant_cls.validate(implant_config)
+
+    timed_config = dataclasses.replace(implant_config, timeout=4.25)
+    timed_tx = doubles.DummyTransport()
+    timed_conn = implant_cls.build_runtime(timed_config).create_connection(timed_tx)
+    try:
+        assert _get_transport_timeout(timed_tx) == 4.25, (
+            f"Implant {implant_cls.name!r} must propagate ImplantConfig.timeout to created connection transport."
+        )
+    finally:
+        timed_conn.close()
 
     marker_connector = _marker_connector_for_runtime(implant_cls.target_runtime)
 
@@ -289,6 +322,28 @@ def assert_conforms_to_transport[T: contract.ParsedArguments](
     runtime = transport_cls.build_runtime(transport_config)
     _assert_transport_runtime_and_connectors(transport_cls, runtime)
 
+    timed_cfg = transport_cls.build_config("127.0.0.1", 0, options, timeout=4.25)
+    timed_base = doubles.DummyTransport()
+    timed_base.timeout = 1.0
+    timed_wrapped = transport_cls.build_runtime(timed_cfg).wrap_transport(timed_base)
+    try:
+        assert _get_transport_timeout(timed_base) == 4.25, (
+            f"Transport {transport_cls.name!r} must propagate TransportConfig.timeout in wrap_transport()."
+        )
+    finally:
+        timed_wrapped.close()
+
+    untimed_cfg = transport_cls.build_config("127.0.0.1", 0, options, timeout=None)
+    preserved_base = doubles.DummyTransport()
+    preserved_base.timeout = 1.75
+    untimed_wrapped = transport_cls.build_runtime(untimed_cfg).wrap_transport(preserved_base)
+    try:
+        assert _get_transport_timeout(preserved_base) == 1.75, (
+            f"Transport {transport_cls.name!r} must preserve existing transport timeout when TransportConfig.timeout is None."
+        )
+    finally:
+        untimed_wrapped.close()
+
 
 def _assert_transport_parser_compatibility[T: contract.ParsedArguments](
     transport_cls: type[contract.ITransportExtension[T]],
@@ -309,6 +364,14 @@ def _assert_transport_parser_compatibility[T: contract.ParsedArguments](
 
     parser = core.DeclusorParser("declusor")
     parser.parse(implant_manager, transport_manager, ["127.0.0.1", "9000", "-i", _CompatImplant.name, "-t", transport_cls.name])
+
+    wildcard_cfg = parser.parse(
+        implant_manager,
+        transport_manager,
+        ["0.0.0.0", "9000", "--connect-host", "10.0.0.5", "-i", _CompatImplant.name, "-t", transport_cls.name],
+    )
+    assert wildcard_cfg.implant.effective_connect_host == "10.0.0.5"
+    assert wildcard_cfg.transport.effective_connect_host == "10.0.0.5"
 
 
 def _assert_transport_metadata[T: contract.ParsedArguments](
@@ -478,6 +541,9 @@ def _run_connector_roundtrip_mode[T: contract.ParsedArguments](
     probe_cfg = transport_cls.build_config("127.0.0.1", 0, parsed_opts)
     listener = transport_cls.build_runtime(probe_cfg).create_listener()
     client_errors: list[BaseException] = []
+    accepted: contract.ITransport | None = None
+    server_transport: contract.ITransport | None = None
+    thread: threading.Thread | None = None
 
     try:
         port = listener.local_port
@@ -524,7 +590,6 @@ def _run_connector_roundtrip_mode[T: contract.ParsedArguments](
         thread = threading.Thread(target=_client, daemon=True)
         thread.start()
 
-        accepted: contract.ITransport | None = None
         deadline = time.monotonic() + _ROUNDTRIP_TIMEOUT_SECONDS
         while accepted is None:
             if client_errors:
@@ -542,23 +607,126 @@ def _run_connector_roundtrip_mode[T: contract.ParsedArguments](
             accepted.write(_PRE_UPGRADE_SENTINEL)
 
         server_transport = runtime.wrap_transport(accepted)
+        server_transport.establish()
+        server_transport.establish()
 
-        try:
-            server_transport.establish()
-            server_transport.establish()
-
-            for expected_outbound, reply in payloads:
-                received = server_transport.read_exact(len(expected_outbound))
-                assert received == expected_outbound
-                server_transport.write(reply)
-        finally:
-            server_transport.close()
+        for expected_outbound, reply in payloads:
+            received = server_transport.read_exact(len(expected_outbound))
+            assert received == expected_outbound
+            server_transport.write(reply)
 
         thread.join(timeout=_ROUNDTRIP_TIMEOUT_SECONDS)
         assert not thread.is_alive(), f"Connector client thread hung (upgrade_mode={upgrade_mode})."
         assert not client_errors, f"Connector client failed (upgrade_mode={upgrade_mode}): {client_errors[0]}"
     finally:
+        if server_transport is not None:
+            server_transport.close()
+        elif accepted is not None:
+            accepted.close()
         listener.close()
+        if thread is not None and thread.is_alive():
+            thread.join(timeout=_ROUNDTRIP_TIMEOUT_SECONDS)
+
+
+def assert_bash_connector_roundtrip[T: contract.ParsedArguments](
+    transport_cls: type[contract.ITransportExtension[T]],
+    *,
+    options: Mapping[str, object] | None = None,
+    test_socket_upgrade: bool = True,
+) -> None:
+    """Exercise a transport's rendered Bash FD-3 connector over loopback TCP.
+
+    Verifies both STAGELESS (connector opens FD 3 itself) and, when supported,
+    STAGED (pre-opened FD 3 carrying pre-upgrade probe bytes).
+    """
+
+    if os.name != "posix" or shutil.which("bash") is None:
+        pytest.skip("Bash FD-3 roundtrip verification requires POSIX bash.")
+
+    modes: list[bool] = [False]
+    if test_socket_upgrade and transport_cls.supports_socket_upgrade:
+        modes.append(True)
+
+    for upgrade_mode in modes:
+        _run_bash_connector_roundtrip_mode(transport_cls, options=options, upgrade_mode=upgrade_mode)
+
+
+def _run_bash_connector_roundtrip_mode[T: contract.ParsedArguments](
+    transport_cls: type[contract.ITransportExtension[T]],
+    *,
+    options: Mapping[str, object] | None,
+    upgrade_mode: bool,
+) -> None:
+    """Execute one bidirectional loopback TCP round-trip for a transport Bash connector."""
+
+    parsed_opts = transport_cls.extract_options(options or {})
+    probe_cfg = transport_cls.build_config("127.0.0.1", 0, parsed_opts)
+    listener = transport_cls.build_runtime(probe_cfg).create_listener()
+    accepted: contract.ITransport | None = None
+    server_transport: contract.ITransport | None = None
+    proc: subprocess.Popen[bytes] | None = None
+
+    try:
+        port = listener.local_port
+        runtime_cfg = transport_cls.build_config("127.0.0.1", port, parsed_opts)
+        runtime = transport_cls.build_runtime(runtime_cfg)
+        connector_source = runtime.render_client_connector(config.TargetRuntime.BASH.value, host="127.0.0.1", port=port)
+
+        ping_text = _BASH_CLIENT_PING.decode("ascii")
+        pong_len = len(_BASH_SERVER_PONG)
+        pre_upgrade_lines = (
+            f'exec 3<>"/dev/tcp/127.0.0.1/{port}" || exit 3\nIFS= read -r -u 3 probe || exit 4\n[ "$probe" = "STAGE1_PROBE" ] || exit 5\n'
+            if upgrade_mode
+            else ""
+        )
+        script = (
+            f"{pre_upgrade_lines}"
+            f"{connector_source}\n"
+            f'printf "%s" "{ping_text}" >&3\n'
+            f"IFS= read -r -n {pong_len} -u 3 reply || exit 2\n"
+            'printf "%s" "$reply"'
+        )
+
+        proc = subprocess.Popen(["bash", "-c", script], stdout=subprocess.PIPE, stderr=subprocess.PIPE, close_fds=True)
+
+        deadline = time.monotonic() + _ROUNDTRIP_TIMEOUT_SECONDS
+        while accepted is None:
+            if proc.poll() is not None:
+                _, stderr = proc.communicate(timeout=1.0)
+                raise AssertionError(
+                    f"Bash connector exited early (rc={proc.returncode}, upgrade_mode={upgrade_mode}): {stderr.decode('utf-8', errors='replace')}"
+                )
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise config.ConnectionTimeoutError(f"Timed out waiting for Bash connector (upgrade_mode={upgrade_mode}).")
+            try:
+                accepted = listener.accept(timeout=min(_ACCEPT_POLL_SLICE_SECONDS, remaining))
+            except config.ConnectionTimeoutError:
+                continue
+
+        if upgrade_mode:
+            accepted.write(_PRE_UPGRADE_SENTINEL)
+
+        server_transport = runtime.wrap_transport(accepted)
+        server_transport.establish()
+        server_transport.establish()
+
+        received = server_transport.read_exact(len(_BASH_CLIENT_PING))
+        assert received == _BASH_CLIENT_PING
+        server_transport.write(_BASH_SERVER_PONG)
+
+        stdout, stderr = proc.communicate(timeout=_ROUNDTRIP_TIMEOUT_SECONDS)
+        assert proc.returncode == 0, f"Bash connector failed (upgrade_mode={upgrade_mode}): {stderr.decode('utf-8', errors='replace')}"
+        assert stdout == _BASH_SERVER_PONG
+    finally:
+        if server_transport is not None:
+            server_transport.close()
+        elif accepted is not None:
+            accepted.close()
+        listener.close()
+        if proc is not None and proc.poll() is None:
+            proc.kill()
+            proc.wait(timeout=_ROUNDTRIP_TIMEOUT_SECONDS)
 
 
 class ImplantConformanceTestSuite[T: contract.ParsedArguments]:
@@ -696,6 +864,18 @@ class TransportConformanceTestSuite[T: contract.ParsedArguments]:
             return
 
         assert_python_connector_roundtrip(transport_class, options=sample_options)
+
+    def test_bash_connector_roundtrip(
+        self,
+        transport_class: type[contract.ITransportExtension[T]],
+        sample_options: Mapping[str, object],
+    ) -> None:
+        """Verify Bash FD-3 connector roundtrips bytes over loopback TCP."""
+
+        if not self.supports_loopback_roundtrip or config.TargetRuntime.BASH.value not in transport_class.supported_runtimes:
+            return
+
+        assert_bash_connector_roundtrip(transport_class, options=sample_options)
 
 
 class InteractiveShellTestSuite[TConnection: contract.IConnection, TProcessor: contract.IImplantProcessor](ABC):

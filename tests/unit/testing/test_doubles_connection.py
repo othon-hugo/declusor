@@ -96,6 +96,9 @@ class TestDummyConnectionIO:
         delegated_conn.timeout = None
         assert transport.timeout is None
 
+        initialized_conn = testing.DummyConnection(timeout=2.75)
+        assert initialized_conn.timeout == 2.75
+
 
 class TestDummyConnectionErrors:
     """Verify error injection and closed-state guards in DummyConnection."""

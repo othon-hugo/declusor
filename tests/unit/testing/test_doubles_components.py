@@ -1,5 +1,8 @@
 """Unit tests verifying DummyRouter, DummyApplication, and component doubles."""
 
+import dataclasses
+from pathlib import Path
+
 import pytest
 
 from declusor import config, contract, core, testing, util
@@ -85,6 +88,39 @@ class TestDummyImplantFileStore:
         with pytest.raises(config.StorageValidationError, match="escapes"):
             store.load_library("/etc/passwd")
 
+        with pytest.raises(config.StorageValidationError):
+            store.find_module("")
+
+        with pytest.raises(config.StorageValidationError):
+            store.find_module(".")
+
+        with pytest.raises(config.StorageValidationError):
+            store.find_module("bad\x00name")
+
+    def test_symlinked_filesystem__find_then_load_module__returns_registered_bytes(self, tmp_path: Path) -> None:
+        """Module paths resolved through symlinked root directories still map to registered names."""
+
+        real_root = tmp_path / "real_assets"
+        real_root.mkdir()
+        link_root = tmp_path / "link_assets"
+        link_root.symlink_to(real_root)
+
+        fs = contract.ImplantFilesystem(
+            root=link_root,
+            assets=link_root,
+            launchers=link_root / "launchers",
+            libraries=link_root / "libraries",
+            modules=link_root / "modules",
+        )
+        store = testing.DummyImplantFileStore(
+            modules={"discovery/sysinfo": b"symlinked_ok"},
+            filesystem=fs,
+        )
+
+        mod_path = store.find_module("discovery/sysinfo")
+        assert mod_path is not None
+        assert store.load_module(mod_path) == b"symlinked_ok"
+
 
 class TestDummyImplantRuntime:
     """Verify behavior of the DummyImplantRuntime double."""
@@ -128,6 +164,20 @@ class TestDummyImplantRuntime:
         raw_tx = testing.DummyTransport()
         staged_rt.bootstrap_stage1(raw_tx)
         assert marker.encode("utf-8") in raw_tx.written_bytes
+
+    def test_dummy_implant_build_runtime__propagates_config_timeout_to_connection(self) -> None:
+        """DummyImplant.build_runtime propagates ImplantConfig.timeout to created connections."""
+
+        cfg = dataclasses.replace(
+            testing.DummyImplant.build_config("127.0.0.1", 9000, testing.DummyImplantConfig()),
+            timeout=2.75,
+        )
+        runtime = testing.DummyImplant.build_runtime(cfg)
+        tx = testing.DummyTransport()
+        conn = runtime.create_connection(tx)
+
+        assert conn.timeout == 2.75
+        assert tx.timeout == 2.75
 
 
 class TestDummyImplant:

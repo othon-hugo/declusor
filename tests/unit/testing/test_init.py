@@ -44,6 +44,7 @@ class TestTestingExports:
             "MemoryTransportListener",
             "PacedInteractiveInputSource",
             "TransportConformanceTestSuite",
+            "assert_bash_connector_roundtrip",
             "assert_conforms_to_implant",
             "assert_conforms_to_transport",
             "assert_python_connector_roundtrip",

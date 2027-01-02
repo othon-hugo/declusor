@@ -91,7 +91,7 @@ class DummyImplantFileStore(contract.IImplantProcessor):
         if clean_name in self.missing_modules:
             return None
 
-        resolved = _resolve_contained_path(self._filesystem.modules, clean_name, label="Module path")
+        resolved, _ = _resolve_contained_path(self._filesystem.modules, clean_name, label="Module path")
 
         if self.modules and module_name not in self.modules and clean_name not in self.modules:
             return None
@@ -101,7 +101,9 @@ class DummyImplantFileStore(contract.IImplantProcessor):
     def find_library(self, library_name: str, /) -> Path | None:
         """Return path to requested standard library."""
 
-        return _resolve_contained_path(self._filesystem.libraries, library_name, label="Library path")
+        resolved, _ = _resolve_contained_path(self._filesystem.libraries, library_name, label="Library path")
+
+        return resolved
 
     def load_library(self, library_path: Path | str, /) -> bytes:
         """Return configured standard library payload."""
@@ -109,8 +111,7 @@ class DummyImplantFileStore(contract.IImplantProcessor):
         if self.load_library_error is not None:
             raise self.load_library_error
 
-        _resolve_contained_path(self._filesystem.libraries, str(library_path), label="Library path")
-        rel_name = self._relative_asset_name(library_path, self._filesystem.libraries)
+        _, rel_name = _resolve_contained_path(self._filesystem.libraries, str(library_path), label="Library path")
         self.load_library_calls.append(rel_name)
 
         return self.libraries_map.get(rel_name, self.library_bytes)
@@ -131,8 +132,7 @@ class DummyImplantFileStore(contract.IImplantProcessor):
         if self.load_module_error is not None:
             raise self.load_module_error
 
-        _resolve_contained_path(self._filesystem.modules, str(module_path), label="Module path")
-        rel_name = self._relative_asset_name(module_path, self._filesystem.modules)
+        _, rel_name = _resolve_contained_path(self._filesystem.modules, str(module_path), label="Module path")
         self.load_module_calls.append(rel_name)
 
         if rel_name in self.modules:
@@ -146,24 +146,17 @@ class DummyImplantFileStore(contract.IImplantProcessor):
 
         return f"module_bytes:{rel_name}".encode()
 
-    @staticmethod
-    def _relative_asset_name(asset_path: Path | str, base_dir: Path) -> str:
-        """Return POSIX path relative to base_dir when contained, otherwise full POSIX path."""
 
-        path_obj = Path(asset_path)
-        try:
-            return path_obj.relative_to(base_dir).as_posix()
-        except ValueError:
-            return path_obj.as_posix()
+def _resolve_contained_path(base_dir: Path, raw_name: str, *, label: str) -> tuple[Path, str]:
+    """Resolve ``raw_name`` strictly beneath ``base_dir`` and return ``(resolved_path, relative_posix)``."""
 
-
-def _resolve_contained_path(base_dir: Path, raw_name: str, *, label: str) -> Path:
-    """Resolve ``raw_name`` beneath ``base_dir`` and reject traversal outside ``base_dir``."""
+    if not raw_name or not raw_name.strip() or "\x00" in raw_name:
+        raise config.StorageValidationError(f"{label} must be a non-empty relative path without null bytes: {raw_name!r}")
 
     resolved_base = base_dir.resolve()
     resolved_target = (resolved_base / raw_name).resolve()
 
-    if not resolved_target.is_relative_to(resolved_base):
+    if resolved_target == resolved_base or not resolved_target.is_relative_to(resolved_base):
         raise config.StorageValidationError(f"{label} escapes base directory: {raw_name!r}")
 
-    return resolved_target
+    return resolved_target, resolved_target.relative_to(resolved_base).as_posix()

@@ -4,8 +4,20 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import overload
 
-from declusor import config, contract
+from declusor import config, contract, presentation
 from declusor.testing import doubles
+
+__all__ = [
+    "create_dummy_controller_request",
+    "create_dummy_filesystem",
+    "create_dummy_implant_config",
+    "create_dummy_session_config",
+    "create_dummy_transport_config",
+    "create_implant_filesystem",
+    "make_dummy_implant",
+    "make_dummy_transport",
+    "create_test_session",
+]
 
 
 def create_test_session(
@@ -245,8 +257,6 @@ def create_dummy_controller_request[T: contract.ControllerArguments](
     argument_type: type[T] | None = None,
 ) -> contract.IControllerRequest[T] | contract.IControllerRequest[contract.ControllerArguments]:
     """Create a ControllerRequest instance wrapping command text."""
-
-    from declusor import presentation
 
     if argument_type is not None:
         return presentation.ControllerRequest[T](text)

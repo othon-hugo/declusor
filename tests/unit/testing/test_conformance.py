@@ -50,6 +50,7 @@ class TestImplantConformanceHarness:
                 return testing.DummyImplantRuntime(
                     client_script="echo static_no_connector",
                     launcher_kind=implant_config.launcher_kind,
+                    timeout=implant_config.timeout,
                 )
 
         with pytest.raises(AssertionError, match="DECLUSOR_CONFORMANCE_CONNECTOR"):
@@ -75,14 +76,14 @@ class TestImplantConformanceHarness:
                 *,
                 client_connector: str = "",
             ) -> contract.IImplantRuntime:
-                return _BadReadRuntime(implant_config.launcher_kind, client_connector)
+                return _BadReadRuntime(implant_config.launcher_kind, client_connector, timeout=implant_config.timeout)
 
         class _BadReadRuntime(testing.DummyImplantRuntime):
-            def __init__(self, kind: config.LauncherKind, connector: str) -> None:
-                super().__init__(launcher_kind=kind, client_connector=connector)
+            def __init__(self, kind: config.LauncherKind, connector: str, *, timeout: float | None = None) -> None:
+                super().__init__(launcher_kind=kind, client_connector=connector, timeout=timeout)
 
             def create_connection(self, transport: contract.ITransport, /) -> contract.IConnection:
-                return _SilentReadAfterCloseConnection(transport=transport)
+                return _SilentReadAfterCloseConnection(transport=transport, timeout=self._timeout)
 
         with pytest.raises(pytest.fail.Exception, match="DID NOT RAISE"):
             testing.assert_conforms_to_implant(_BadReadImplant)
@@ -134,6 +135,32 @@ class TestImplantConformanceHarness:
 
         with pytest.raises((config.ParserError, AssertionError)):
             testing.assert_conforms_to_implant(_CollidingImplant)
+
+    def test_rejection_of_implant_ignoring_config_timeout(self) -> None:
+        """Ensure conformance rejects an implant whose build_runtime drops ImplantConfig.timeout."""
+
+        class _IgnoringConfigTimeoutRuntime(testing.DummyImplantRuntime):
+            def create_connection(self, transport: contract.ITransport, /) -> contract.IConnection:
+                return testing.DummyConnection(transport=transport)
+
+        class _IgnoringConfigTimeoutImplant(testing.DummyImplant):
+            name = "ignoring_cfg_timeout_imp"
+
+            @classmethod
+            def build_runtime(
+                cls,
+                implant_config: contract.ImplantConfig[testing.DummyImplantConfig],
+                /,
+                *,
+                client_connector: str = "",
+            ) -> contract.IImplantRuntime:
+                return _IgnoringConfigTimeoutRuntime(
+                    launcher_kind=implant_config.launcher_kind,
+                    client_connector=client_connector,
+                )
+
+        with pytest.raises(AssertionError, match="ImplantConfig.timeout"):
+            testing.assert_conforms_to_implant(_IgnoringConfigTimeoutImplant)
 
 
 class TestTransportConformanceHarness:
@@ -260,6 +287,102 @@ class TestTransportConformanceHarness:
 
         testing.assert_python_connector_roundtrip(_RealTcpLikeTransport)
         assert establish_counts.count(2) >= 2
+
+    def test_rejection_of_transport_ignoring_or_overwriting_config_timeout(self) -> None:
+        """Ensure conformance rejects transports dropping explicit timeout or clobbering existing when None."""
+
+        class _DropTimeoutTransport(testing.DummyTransportExtension):
+            name = "drop_timeout_tx"
+
+            @classmethod
+            def build_runtime(
+                cls,
+                transport_config: contract.TransportConfig[testing.DummyTransportConfig],
+                /,
+            ) -> contract.ITransportRuntime:
+                return testing.DummyTransportRuntime(
+                    transport_name=cls.name,
+                    host=transport_config.effective_connect_host,
+                    port=transport_config.port,
+                    timeout=None,
+                )
+
+        with pytest.raises(AssertionError, match="TransportConfig.timeout"):
+            testing.assert_conforms_to_transport(_DropTimeoutTransport)
+
+        class _OverwriteTimeoutRuntime(testing.DummyTransportRuntime):
+            def wrap_transport(self, transport: contract.ITransport, /) -> contract.ITransport:
+                if transport is None:
+                    raise TypeError("transport cannot be None")
+                transport.timeout = None
+                return transport
+
+        class _OverwriteTimeoutTransport(testing.DummyTransportExtension):
+            name = "overwrite_timeout_tx"
+
+            @classmethod
+            def build_runtime(
+                cls,
+                transport_config: contract.TransportConfig[testing.DummyTransportConfig],
+                /,
+            ) -> contract.ITransportRuntime:
+                return _OverwriteTimeoutRuntime(
+                    transport_name=cls.name,
+                    host=transport_config.effective_connect_host,
+                    port=transport_config.port,
+                    timeout=transport_config.timeout,
+                )
+
+        with pytest.raises(AssertionError, match="timeout"):
+            testing.assert_conforms_to_transport(_OverwriteTimeoutTransport)
+
+    def test_assert_bash_connector_roundtrip__real_socket_and_early_exit(self) -> None:
+        """Verify Bash FD-3 roundtrip passes in both modes and fails fast when Bash exits nonzero."""
+
+        from declusor import transport as core_transport
+
+        class _RealBashTcpTransport(testing.DummyTransportExtension):
+            name = "real_bash_tcp_tx"
+            supports_socket_upgrade = True
+
+            @classmethod
+            def build_runtime(
+                cls,
+                transport_config: contract.TransportConfig[testing.DummyTransportConfig],
+                /,
+            ) -> contract.ITransportRuntime:
+                host = transport_config.effective_connect_host
+                port = transport_config.port
+                return testing.DummyTransportRuntime(
+                    transport_name=cls.name,
+                    listener_factory=lambda: core_transport.TcpListener(host, port),
+                    host=host,
+                    port=port,
+                    timeout=transport_config.timeout,
+                )
+
+        testing.assert_bash_connector_roundtrip(_RealBashTcpTransport)
+
+        class _ExitingBashTransport(testing.DummyTransportExtension):
+            name = "exiting_bash_tx"
+            supports_socket_upgrade = False
+
+            @classmethod
+            def build_runtime(
+                cls,
+                transport_config: contract.TransportConfig[testing.DummyTransportConfig],
+                /,
+            ) -> contract.ITransportRuntime:
+                return testing.DummyTransportRuntime(
+                    transport_name=cls.name,
+                    listener_factory=lambda: core_transport.TcpListener(transport_config.host, transport_config.port),
+                    connectors={config.TargetRuntime.BASH.value: "exit 7"},
+                )
+
+        start = time.monotonic()
+        with pytest.raises(AssertionError, match="exited"):
+            testing.assert_bash_connector_roundtrip(_ExitingBashTransport)
+        assert (time.monotonic() - start) < 2.0
 
 
 class TestDummyImplantConformanceSuite(testing.ImplantConformanceTestSuite[testing.DummyImplantConfig]):

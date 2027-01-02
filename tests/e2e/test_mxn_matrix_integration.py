@@ -4,6 +4,7 @@ import dataclasses
 import shlex
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -31,14 +32,24 @@ class _SpawningLauncherRenderer(core.LauncherRenderer):
         self.processes.append(proc)
         super().render(delivery)
 
-    def cleanup(self) -> None:
-        """Terminate and reap all spawned client subprocesses."""
+    def cleanup(self, timeout: float = 5.0) -> None:
+        """Terminate and reap all spawned client subprocesses within a shared monotonic deadline."""
 
-        for proc in self.processes:
-            if proc.poll() is None:
-                proc.kill()
-            proc.wait(timeout=5.0)
-        self.processes.clear()
+        deadline = time.monotonic() + timeout
+
+        try:
+            for proc in self.processes:
+                if proc.poll() is None:
+                    proc.kill()
+
+            for proc in self.processes:
+                remaining = max(0.1, deadline - time.monotonic())
+                try:
+                    proc.wait(timeout=remaining)
+                except subprocess.TimeoutExpired:
+                    continue
+        finally:
+            self.processes.clear()
 
 
 class TestMxNMatrixIntegrationE2E:
@@ -134,6 +145,12 @@ class TestMxNMatrixIntegrationE2E:
 
         assert dst_file.exists(), "Downloaded file was not created."
         assert dst_file.read_bytes() == src_bytes
+
+        info_text = "\n".join(view.messages)
+        assert implant_name in info_text, f"Implant name {implant_name!r} missing from info output: {info_text!r}"
+        assert transport_name in info_text, f"Transport name {transport_name!r} missing from info output: {info_text!r}"
+        assert "16 (" in info_text, f"Expected 16 relocated bundled modules in info output: {info_text!r}"
+
         assert not view.errors, f"Unexpected session errors: {view.errors}"
 
     @pytest.mark.parametrize(
@@ -184,3 +201,51 @@ class TestMxNMatrixIntegrationE2E:
             launcher_renderer.cleanup()
 
         assert not launcher_renderer.processes
+
+    def test_application_run__wildcard_connect_host_and_multi_session_reuse__succeeds(self) -> None:
+        """One Application instance reuses cleanly across wildcard-bound py_socket/hmac and shell_socket/tcp sessions."""
+
+        implant_manager = core.ImplantManager().discover()
+        transport_manager = core.TransportManager().discover()
+        parser = core.DeclusorParser("declusor")
+        view = testing.DummyView()
+        launcher_renderer = _SpawningLauncherRenderer(view)
+        session_runner = presentation.PromptLoop("declusor_reuse")
+        input_source = testing.DummyInputSource([])
+
+        app = core.Application(
+            core.Router(),
+            view,
+            implant_manager=implant_manager,
+            transport_manager=transport_manager,
+            launcher_renderer=launcher_renderer,
+            session_runner=session_runner,
+            input_source=input_source,
+        )
+
+        sessions = (
+            (
+                ["0.0.0.0", "0", "--connect-host", "127.0.0.1", "-i", "py_socket", "-t", "hmac", "--timeout", "5.0"],
+                'command "echo reuse_py_hmac_ok"',
+                b"reuse_py_hmac_ok",
+            ),
+            (
+                ["0.0.0.0", "0", "--connect-host", "127.0.0.1", "-i", "shell_socket", "-t", "tcp", "--timeout", "5.0"],
+                'command "echo reuse_sh_tcp_ok"',
+                b"reuse_sh_tcp_ok",
+            ),
+        )
+
+        for cli_args, command_line, expected_marker in sessions:
+            view.reset()
+            input_source.feed_inputs(command_line, "exit")
+            session_cfg = parser.parse(implant_manager, transport_manager, cli_args)
+
+            try:
+                app.run(session_cfg)
+            finally:
+                launcher_renderer.cleanup()
+
+            combined = b"".join(view.binary_data)
+            assert expected_marker in combined, f"Missing marker {expected_marker!r} in output: {combined!r}"
+            assert not view.errors, f"Unexpected session errors: {view.errors}"

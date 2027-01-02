@@ -19,6 +19,7 @@ class DummyConnection(contract.IConnection):
         initial_state: contract.ConnectionState = contract.ConnectionState.CREATED,
         transport: contract.ITransport | None = None,
         *,
+        timeout: float | None = None,
         peer_address: str | None = None,
         local_address: str | None = None,
         metadata: Mapping[str, str] | None = None,
@@ -29,6 +30,8 @@ class DummyConnection(contract.IConnection):
         self._state: contract.ConnectionState = initial_state
         self._timeout: float | None = None
         self._transport: contract.ITransport | None = transport
+        if timeout is not None:
+            self.timeout = timeout
         self._peer_address: str = (
             peer_address if peer_address is not None else (transport.peer_address if transport is not None else "127.0.0.1:54321")
         )

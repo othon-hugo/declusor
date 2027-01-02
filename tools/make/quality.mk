@@ -62,7 +62,7 @@ _lint-assets:
 				find "$$dir" -type f -name '*.sh' -exec shellcheck {} +; \
 			fi; \
 			if [ -f "$$dir/ruff.toml" ]; then \
-				$(EXEC)ruff check --config "$$dir/ruff.toml" "$$dir"; \
+				$(EXEC)ruff check --no-cache --config "$$dir/ruff.toml" "$$dir"; \
 			fi; \
 		done
 

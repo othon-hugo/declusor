@@ -168,7 +168,13 @@ class TestMemoryTransport:
         with pytest.raises(config.ConnectionClosed, match="peer has closed"):
             client.write(b"orphaned")
 
+        with pytest.raises(config.ConnectionClosed):
+            client.establish()
+
         client.close()
+
+        with pytest.raises(config.ConnectionClosed):
+            client.establish()
 
     def test_read_invalid_max_bytes_and_timeout_validation(self) -> None:
         """Ensure MemoryTransport validates max_bytes and timeout values."""
@@ -335,3 +341,16 @@ class TestSubclassStateIsolation:
         bash_connector = runtime.render_client_connector(config.TargetRuntime.BASH.value, host="127.0.0.2", port=8888)
         assert "/dev/tcp/127.0.0.2/8888" in bash_connector
         assert "true >&3" in bash_connector
+
+    def test_dummy_transport_runtime__wrap_transport__propagates_timeout_only_when_configured(self) -> None:
+        """DummyTransportRuntime.wrap_transport sets timeout when configured and preserves existing otherwise."""
+
+        timed_tx = testing.DummyTransport()
+        timed_tx.timeout = 1.0
+        testing.DummyTransportRuntime(timeout=3.25).wrap_transport(timed_tx)
+        assert timed_tx.timeout == 3.25
+
+        untimed_tx = testing.DummyTransport()
+        untimed_tx.timeout = 1.5
+        testing.DummyTransportRuntime(timeout=None).wrap_transport(untimed_tx)
+        assert untimed_tx.timeout == 1.5

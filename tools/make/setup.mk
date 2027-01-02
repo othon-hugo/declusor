@@ -110,4 +110,4 @@ _package-transports:
 clean: ## Remove build artifacts and tool caches
 	rm -rf build/ dist/ $(RELEASE_DIR)/ $(CI_VENV)/ .pytest_cache/ .mypy_cache/ .ruff_cache/
 	find . -type d \( -name "__pycache__" -o -name "*.egg-info" \) -prune -exec rm -rf {} + 2>/dev/null || true
-	find plugins/implants plugins/transports -mindepth 2 -maxdepth 3 -type d \( -name "dist" -o -name ".pytest_cache" -o -name ".mypy_cache" -o -name ".ruff_cache" \) -prune -exec rm -rf {} + 2>/dev/null || true
+	find plugins/implants plugins/transports -mindepth 2 -type d \( -name "dist" -o -name ".pytest_cache" -o -name ".mypy_cache" -o -name ".ruff_cache" \) -prune -exec rm -rf {} + 2>/dev/null || true

@@ -2,6 +2,7 @@
 target-version = "py37"
 line-length = 150
 force-exclude = true
+cache-dir = "../../../../../../.ruff_cache/py_socket_assets"
 
 [lint]
 select = ["E", "F", "W", "B"]

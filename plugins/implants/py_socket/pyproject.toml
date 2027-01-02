@@ -20,6 +20,10 @@ testing = [
 requires = ["uv_build>=0.12.7,<0.13"]
 build-backend = "uv_build"
 
+[tool.uv.build-backend]
+source-exclude = ["**/.ruff_cache/**", "**/.mypy_cache/**", "**/.pytest_cache/**", "**/ruff.toml"]
+wheel-exclude = ["**/.ruff_cache/**", "**/.mypy_cache/**", "**/.pytest_cache/**", "**/ruff.toml"]
+
 [tool.uv]
 link-mode = "copy"
 
