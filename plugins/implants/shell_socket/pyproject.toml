@@ -1,6 +1,6 @@
 [project]
 name = "declusor-shell-socket"
-version = "0.1.0"
+version = "0.3.1"
 description = "POSIX shell client implant for Declusor."
 readme = "README.md"
 requires-python = ">=3.12,<4.0"
@@ -17,7 +17,7 @@ testing = [
 ]
 
 [build-system]
-requires = ["uv_build>=0.12.17,<0.13"]
+requires = ["uv_build>=0.12.7,<0.13"]
 build-backend = "uv_build"
 
 [tool.uv]
@@ -40,7 +40,7 @@ disallow_any_explicit = true
 show_error_codes = true
 warn_unused_ignores = true
 mypy_path = "../../../src:src:."
-exclude = ["assets/.*"]
+exclude = ["src/declusor_shell_socket/assets/.*"]
 
 [tool.pyright]
 extraPaths = [

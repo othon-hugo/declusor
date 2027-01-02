@@ -1,5 +1,6 @@
 """Unit tests verifying Pytest fixtures provided by declusor_testing."""
 
+import importlib.metadata
 import os
 import subprocess
 import sys
@@ -103,3 +104,10 @@ class TestPytestPluginFixtures:
 
         assert result.returncode == 0, f"stderr: {result.stderr}\nstdout: {result.stdout}"
         assert "Plugin already registered" not in result.stderr
+
+    def test_pytest11_entry_point__is_not_registered_globally(self) -> None:
+        """Production package metadata must not expose a global pytest11 entry point."""
+
+        entry_point_names = [ep.name for ep in importlib.metadata.entry_points(group="pytest11")]
+
+        assert "declusor_testing" not in entry_point_names

@@ -13,13 +13,16 @@ class DummyImplantConfig(contract.ParsedArguments, total=False):
     """Configuration options for DummyImplant."""
 
 
+_DEFAULT_CLIENT_SCRIPT = "#!/bin/sh\necho dummy"
+
+
 class DummyImplantRuntime(contract.IImplantRuntime):
     """Fully-typed client runtime producing configured connections and scripts."""
 
     def __init__(
         self,
         file_store: contract.IImplantProcessor | None = None,
-        client_script: str = "#!/bin/sh\necho dummy",
+        client_script: str = _DEFAULT_CLIENT_SCRIPT,
         connection_to_return: contract.IConnection | None = None,
         launcher_delivery: contract.LauncherDelivery | None = None,
         launcher_kind: config.LauncherKind = config.DEFAULT_LAUNCHER_KIND,
@@ -28,7 +31,8 @@ class DummyImplantRuntime(contract.IImplantRuntime):
         """Initialize implant runtime double with mock processor and launcher delivery."""
 
         self._file_store: contract.IImplantProcessor = file_store or DummyImplantFileStore()
-        script_bytes = client_script.encode("utf-8")
+        effective_script = f"{client_script}\n{client_connector}" if client_connector and client_script == _DEFAULT_CLIENT_SCRIPT else client_script
+        script_bytes = effective_script.encode("utf-8")
         self._launcher_delivery = launcher_delivery or contract.LauncherDelivery(script=script_bytes, kind=launcher_kind)
         self.client_connector: str = client_connector
         self.connection_to_return: contract.IConnection | None = connection_to_return
@@ -46,6 +50,12 @@ class DummyImplantRuntime(contract.IImplantRuntime):
         """Return the launcher delivery double."""
 
         return self._launcher_delivery
+
+    def bootstrap_stage1(self, raw_transport: contract.ITransport, /) -> None:
+        """Write the configured client connector over ``raw_transport`` during STAGED bootstrap."""
+
+        if self._launcher_delivery.kind is config.LauncherKind.STAGED and self.client_connector:
+            raw_transport.write(self.client_connector.encode("utf-8"))
 
     def create_connection(self, transport: contract.ITransport, /) -> contract.IConnection:
         """Return configured connection or new DummyConnection instance."""

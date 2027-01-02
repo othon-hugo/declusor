@@ -1,10 +1,22 @@
 """Deterministic in-memory transport test doubles."""
 
+import json
 import queue
+import threading
 from collections import deque
 from collections.abc import Callable, Mapping, Sequence
 
-from declusor import config, contract
+from declusor import config, contract, util
+
+
+def _validate_read_max_bytes(max_bytes: int) -> None:
+    """Validate that ``max_bytes`` is a positive integer (and not a bool)."""
+
+    if isinstance(max_bytes, bool) or not isinstance(max_bytes, int):
+        raise TypeError(f"max_bytes must be an integer, got {type(max_bytes).__name__}.")
+
+    if max_bytes <= 0:
+        raise ValueError(f"max_bytes must be positive, got {max_bytes}.")
 
 
 def _take_chunk(buffer: bytearray, max_bytes: int) -> bytes:
@@ -67,7 +79,7 @@ class DummyTransport(contract.ITransport):
     def timeout(self, value: float | None, /) -> None:
         """Set transport I/O timeout in seconds."""
 
-        self._timeout = value
+        self._timeout = util.validate_timeout(value, allow_zero=True, label="Timeout") if value is not None else None
 
     @property
     def peer_address(self) -> str:
@@ -129,6 +141,8 @@ class DummyTransport(contract.ITransport):
     def read(self, max_bytes: int = config.DEFAULT_BUFFER_SIZE, /) -> bytes:
         """Read queued incoming bytes."""
 
+        _validate_read_max_bytes(max_bytes)
+
         if self._closed:
             raise config.ConnectionClosed("Cannot read from closed transport.")
 
@@ -183,6 +197,8 @@ class MemoryTransport(contract.ITransport):
         peer_address: str,
         *,
         local_address: str = "memory://local",
+        peer_closed_event: threading.Event | None = None,
+        self_closed_event: threading.Event | None = None,
     ) -> None:
         """Initialize with inbox/outbox queues and remote/local endpoint descriptions."""
 
@@ -194,6 +210,8 @@ class MemoryTransport(contract.ITransport):
         self._timeout: float | None = None
         self._leftover = bytearray()
         self._peer_closed = False
+        self._peer_closed_event = peer_closed_event
+        self._self_closed_event = self_closed_event
 
     @property
     def is_closed(self) -> bool:
@@ -211,7 +229,7 @@ class MemoryTransport(contract.ITransport):
     def timeout(self, value: float | None, /) -> None:
         """Set transport I/O timeout in seconds."""
 
-        self._timeout = value
+        self._timeout = util.validate_timeout(value, allow_zero=True, label="Timeout") if value is not None else None
 
     @property
     def peer_address(self) -> str:
@@ -227,6 +245,8 @@ class MemoryTransport(contract.ITransport):
 
     def read(self, max_bytes: int = config.DEFAULT_BUFFER_SIZE, /) -> bytes:
         """Read bytes from the inbox queue."""
+
+        _validate_read_max_bytes(max_bytes)
 
         if self._closed:
             raise config.ConnectionClosed("Cannot read from closed transport.")
@@ -262,6 +282,9 @@ class MemoryTransport(contract.ITransport):
         if self._closed:
             raise config.ConnectionClosed("Cannot write to closed transport.")
 
+        if self._peer_closed_event is not None and self._peer_closed_event.is_set():
+            raise config.ConnectionClosed("Cannot write to transport: peer has closed the connection.")
+
         if not data:
             return
 
@@ -274,6 +297,8 @@ class MemoryTransport(contract.ITransport):
             return
 
         self._closed = True
+        if self._self_closed_event is not None:
+            self._self_closed_event.set()
         self._outbox.put(None)
         self._inbox.put(None)
 
@@ -286,9 +311,25 @@ def create_memory_transport_pair(
 
     q_a_to_b: queue.Queue[bytes | None] = queue.Queue()
     q_b_to_a: queue.Queue[bytes | None] = queue.Queue()
+    a_closed = threading.Event()
+    b_closed = threading.Event()
 
-    trans_a = MemoryTransport(inbox=q_b_to_a, outbox=q_a_to_b, peer_address=endpoint_b, local_address=endpoint_a)
-    trans_b = MemoryTransport(inbox=q_a_to_b, outbox=q_b_to_a, peer_address=endpoint_a, local_address=endpoint_b)
+    trans_a = MemoryTransport(
+        inbox=q_b_to_a,
+        outbox=q_a_to_b,
+        peer_address=endpoint_b,
+        local_address=endpoint_a,
+        peer_closed_event=b_closed,
+        self_closed_event=a_closed,
+    )
+    trans_b = MemoryTransport(
+        inbox=q_a_to_b,
+        outbox=q_b_to_a,
+        peer_address=endpoint_a,
+        local_address=endpoint_b,
+        peer_closed_event=a_closed,
+        self_closed_event=b_closed,
+    )
 
     return trans_a, trans_b
 
@@ -440,20 +481,19 @@ class DummyTransportRuntime(contract.ITransportRuntime):
         wrapper: Callable[[contract.ITransport], contract.ITransport] | None = None,
         connectors: Mapping[str, str] | None = None,
         transport_name: str = "dummy_transport",
+        host: str = "127.0.0.1",
+        port: int = 9000,
+        timeout: float | None = None,
     ) -> None:
         """Initialize transport runtime double with optional custom listener, wrapper, and connectors."""
 
         self._transport_name = transport_name
+        self._host = host
+        self._port = port
+        self._timeout = timeout
         self._listener_factory = listener_factory or MemoryTransportListener
         self._wrapper = wrapper
-        self._connectors: dict[str, str] = (
-            dict(connectors)
-            if connectors is not None
-            else {
-                config.TargetRuntime.PYTHON.value: "def _connect():\n    return None",
-                config.TargetRuntime.BASH.value: 'exec 3<>"/dev/tcp/127.0.0.1/9000" || exit 1',
-            }
-        )
+        self._custom_connectors: dict[str, str] | None = dict(connectors) if connectors is not None else None
         self.created_listeners: list[contract.ITransportListener] = []
         self.wrapped_transports: list[contract.ITransport] = []
         self.rendered_connectors: list[str] = []
@@ -485,16 +525,30 @@ class DummyTransportRuntime(contract.ITransportRuntime):
     ) -> str:
         """Return configured target-side connector snippet or raise TransportError."""
 
-        del host, port
         self.rendered_connectors.append(target_runtime)
 
-        if target_runtime not in self._connectors:
-            raise config.TransportError(
-                f"Transport {self._transport_name!r} does not support target runtime {target_runtime!r}.",
-                transport_name=self._transport_name,
-            )
+        if self._custom_connectors is not None:
+            if target_runtime not in self._custom_connectors:
+                raise config.TransportError(
+                    f"Transport {self._transport_name!r} does not support target runtime {target_runtime!r}.",
+                    transport_name=self._transport_name,
+                )
 
-        return self._connectors[target_runtime]
+            return self._custom_connectors[target_runtime]
+
+        effective_host = host if host is not None else self._host
+        effective_port = port if port is not None else self._port
+
+        if target_runtime == config.TargetRuntime.PYTHON.value:
+            return _build_default_python_connector(effective_host, effective_port, timeout=self._timeout)
+
+        if target_runtime == config.TargetRuntime.BASH.value:
+            return f'if ! {{ true >&3; }} 2>/dev/null; then exec 3<>"/dev/tcp/{effective_host}/{effective_port}" || exit 1; fi'
+
+        raise config.TransportError(
+            f"Transport {self._transport_name!r} does not support target runtime {target_runtime!r}.",
+            transport_name=self._transport_name,
+        )
 
 
 class DummyTransportExtension(contract.ITransportExtension[DummyTransportConfig]):
@@ -592,4 +646,42 @@ class DummyTransportExtension(contract.ITransportExtension[DummyTransportConfig]
     def build_runtime(cls, transport_config: contract.TransportConfig[DummyTransportConfig], /) -> contract.ITransportRuntime:
         """Build configured transport runtime instance double."""
 
-        return cls.runtime_instance or DummyTransportRuntime(transport_name=cls.name)
+        return cls.runtime_instance or DummyTransportRuntime(
+            transport_name=cls.name,
+            host=transport_config.effective_connect_host,
+            port=transport_config.port,
+            timeout=transport_config.timeout,
+        )
+
+
+def _build_default_python_connector(host: str, port: int, *, timeout: float | None = None) -> str:
+    """Build a Python 3.6+ TCP connector double supporting both ``_connect()`` and ``_connect(sock)``."""
+
+    host_literal = json.dumps(host)
+    timeout_literal = "None" if timeout is None else repr(timeout)
+
+    return (
+        "import socket\n"
+        "class _DummyClientChannel:\n"
+        "    def __init__(self, s):\n"
+        "        self._s = s\n"
+        "    def read_exact(self, n):\n"
+        "        b = bytearray()\n"
+        "        while len(b) < n:\n"
+        "            c = self._s.recv(min(n - len(b), 4096))\n"
+        "            if not c:\n"
+        "                return None\n"
+        "            b.extend(c)\n"
+        "        return bytes(b)\n"
+        "    def write(self, d):\n"
+        "        if d:\n"
+        "            self._s.sendall(d)\n"
+        "    def close(self):\n"
+        "        try:\n"
+        "            self._s.close()\n"
+        "        except OSError:\n"
+        "            pass\n"
+        "def _connect(sock=None):\n"
+        f"    s = sock if sock is not None else socket.create_connection(({host_literal}, {port}), timeout={timeout_literal})\n"
+        "    return _DummyClientChannel(s)"
+    )

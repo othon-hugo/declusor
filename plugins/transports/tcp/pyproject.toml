@@ -1,6 +1,6 @@
 [project]
 name = "declusor-transport-tcp"
-version = "0.1.0"
+version = "0.3.1"
 description = "Plain TCP byte-stream transport extension for Declusor."
 readme = "README.md"
 requires-python = ">=3.12,<4.0"
@@ -17,7 +17,7 @@ testing = [
 ]
 
 [build-system]
-requires = ["uv_build>=0.12.17,<0.13"]
+requires = ["uv_build>=0.12.7,<0.13"]
 build-backend = "uv_build"
 
 [tool.uv]

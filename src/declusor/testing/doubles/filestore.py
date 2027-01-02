@@ -91,15 +91,17 @@ class DummyImplantFileStore(contract.IImplantProcessor):
         if clean_name in self.missing_modules:
             return None
 
+        resolved = _resolve_contained_path(self._filesystem.modules, clean_name, label="Module path")
+
         if self.modules and module_name not in self.modules and clean_name not in self.modules:
             return None
 
-        return (self._filesystem.modules / clean_name).resolve()
+        return resolved
 
     def find_library(self, library_name: str, /) -> Path | None:
         """Return path to requested standard library."""
 
-        return (self._filesystem.libraries / library_name).resolve()
+        return _resolve_contained_path(self._filesystem.libraries, library_name, label="Library path")
 
     def load_library(self, library_path: Path | str, /) -> bytes:
         """Return configured standard library payload."""
@@ -107,6 +109,7 @@ class DummyImplantFileStore(contract.IImplantProcessor):
         if self.load_library_error is not None:
             raise self.load_library_error
 
+        _resolve_contained_path(self._filesystem.libraries, str(library_path), label="Library path")
         rel_name = self._relative_asset_name(library_path, self._filesystem.libraries)
         self.load_library_calls.append(rel_name)
 
@@ -128,6 +131,7 @@ class DummyImplantFileStore(contract.IImplantProcessor):
         if self.load_module_error is not None:
             raise self.load_module_error
 
+        _resolve_contained_path(self._filesystem.modules, str(module_path), label="Module path")
         rel_name = self._relative_asset_name(module_path, self._filesystem.modules)
         self.load_module_calls.append(rel_name)
 
@@ -151,3 +155,15 @@ class DummyImplantFileStore(contract.IImplantProcessor):
             return path_obj.relative_to(base_dir).as_posix()
         except ValueError:
             return path_obj.as_posix()
+
+
+def _resolve_contained_path(base_dir: Path, raw_name: str, *, label: str) -> Path:
+    """Resolve ``raw_name`` beneath ``base_dir`` and reject traversal outside ``base_dir``."""
+
+    resolved_base = base_dir.resolve()
+    resolved_target = (resolved_base / raw_name).resolve()
+
+    if not resolved_target.is_relative_to(resolved_base):
+        raise config.StorageValidationError(f"{label} escapes base directory: {raw_name!r}")
+
+    return resolved_target

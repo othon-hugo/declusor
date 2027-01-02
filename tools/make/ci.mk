@@ -28,17 +28,18 @@ _check-transports:
 _check-assets:
 	$(MAKE) _check-static-assets
 
-verify-distributions: ## Install built wheels in an isolated pytest-free venv and verify CLI + entry-point discovery
+verify-distributions: ## Install built wheels in an isolated pytest-free venv and verify CLI, entry points, and launcher rendering
 	rm -rf $(CI_VENV)
 ifneq ($(strip $(UV)),)
 	$(UV) venv $(CI_VENV)
-	$(UV) pip install --python $(CI_VENV)/bin/python --no-deps dist/*.whl plugins/implants/*/dist/*.whl plugins/transports/*/dist/*.whl
+	$(UV) pip install --offline --no-index --python $(CI_VENV)/bin/python --find-links dist --find-links plugins/implants/py_socket/dist --find-links plugins/implants/shell_socket/dist --find-links plugins/transports/tcp/dist --find-links plugins/transports/xor/dist --find-links plugins/transports/hmac/dist declusor
 else
 	python3 -m venv $(CI_VENV)
-	$(CI_VENV)/bin/python -m pip install --no-deps dist/*.whl plugins/implants/*/dist/*.whl plugins/transports/*/dist/*.whl
+	$(CI_VENV)/bin/python -m pip install --no-index --find-links dist --find-links plugins/implants/py_socket/dist --find-links plugins/implants/shell_socket/dist --find-links plugins/transports/tcp/dist --find-links plugins/transports/xor/dist --find-links plugins/transports/hmac/dist declusor
 endif
 	$(CI_VENV)/bin/declusor --help > /dev/null
-	$(CI_VENV)/bin/python -c 'from declusor import core; imp = core.ImplantManager().discover().names(); tx = core.TransportManager().discover().names(); assert {"shell_socket", "py_socket"}.issubset(imp), imp; assert {"tcp", "xor", "hmac"}.issubset(tx), tx; print("implants:", imp, "transports:", tx)'
+	$(CI_VENV)/bin/python -c 'import importlib.metadata as m; eps = [ep.name for ep in m.entry_points(group="pytest11")]; assert "declusor_testing" not in eps, f"Unexpected pytest11 entry point: {eps}"'
+	$(CI_VENV)/bin/python -c 'from declusor import core; imp_mgr = core.ImplantManager().discover(); tx_mgr = core.TransportManager().discover(); imp = imp_mgr.names(); tx = tx_mgr.names(); assert {"shell_socket", "py_socket"}.issubset(imp), imp; assert {"tcp", "xor", "hmac"}.issubset(tx), tx; print("implants:", imp, "transports:", tx); [((cfg := core.DeclusorParser("declusor").parse(imp_mgr, tx_mgr, ["127.0.0.1", "9000", "-i", name, "-t", "tcp"])), (ic := imp_mgr.get(name)), (tc := tx_mgr.get("tcp")), ic.validate(cfg.implant), tc.validate(cfg.transport), (conn := tc.build_runtime(cfg.transport).render_client_connector(ic.target_runtime)), (rt := ic.build_runtime(cfg.implant, client_connector=conn)), (_check := rt.launcher.wrapped_text), (True if (_check and "site-packages" in str(cfg.implant.filesystem.launchers.resolve())) else (_ for _ in ()).throw(AssertionError(f"Invalid wheel launcher for {name}: {cfg.implant.filesystem.launchers}")))) for name in ("py_socket", "shell_socket")]'
 
 verify-release-tag: ## Verify RELEASE_TAG matches [project].version in pyproject.toml
 	@if [ -z "$(RELEASE_TAG)" ]; then \

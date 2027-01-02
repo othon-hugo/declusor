@@ -107,7 +107,7 @@ class HmacTransportExtension(contract.ITransportExtension[HmacTransportConfig]):
     description = "Mutual HMAC-SHA256 authenticated and framed transport over TCP."
     """Human-readable transport description."""
 
-    version = "1.0.0"
+    version = "0.3.1"
     """SemVer version string."""
 
     author = "Declusor Team"

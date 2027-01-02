@@ -5,7 +5,9 @@ import dataclasses
 import inspect
 import shlex
 import socket
+import subprocess
 import threading
+import time
 from abc import ABC, abstractmethod
 from collections.abc import Mapping, Sequence
 from pathlib import Path
@@ -13,8 +15,13 @@ from typing import Protocol, cast, overload
 
 import pytest
 
-from declusor import command, config, contract, controller, util
+from declusor import command, config, contract, controller, core, util
 from declusor.testing import doubles
+
+_CONNECTOR_MARKER: str = "DECLUSOR_CONFORMANCE_CONNECTOR"
+_PRE_UPGRADE_SENTINEL: bytes = b"STAGE1_PROBE\n"
+_ACCEPT_POLL_SLICE_SECONDS: float = 0.1
+_ROUNDTRIP_TIMEOUT_SECONDS: float = 5.0
 
 
 def assert_conforms_to_implant[T: contract.ParsedArguments](
@@ -35,12 +42,53 @@ def assert_conforms_to_implant[T: contract.ParsedArguments](
     assert issubclass(implant_cls, contract.IImplantExtension), f"{implant_cls!r} must subclass contract.IImplantExtension."
 
     _assert_implant_metadata_and_routes(implant_cls)
-
-    parser = util.Parser(prog="test")
-    implant_cls.configure_parser(parser)
+    _assert_implant_parser_compatibility(implant_cls)
 
     runtime = _assert_implant_config_and_runtime(implant_cls, sample_options=sample_options, tmp_path=tmp_path)
     _assert_implant_connection_lifecycle(runtime)
+
+
+def _marker_connector_for_runtime(target_runtime: str) -> str:
+    """Return a sanitization-safe connector snippet carrying ``_CONNECTOR_MARKER``."""
+
+    if target_runtime == config.TargetRuntime.PYTHON.value:
+        return f'def _connect(sock=None):\n    _marker = "{_CONNECTOR_MARKER}"\n    return sock'
+
+    if target_runtime == config.TargetRuntime.BASH.value:
+        return f': "{_CONNECTOR_MARKER}"\nexec 3<>"/dev/tcp/127.0.0.1/9000" || exit 1'
+
+    return f': "{_CONNECTOR_MARKER}"'
+
+
+def _decode_launcher_payload(delivery_text: str) -> str:
+    """Decode hex-encoded launcher payloads when valid hex, otherwise return raw text."""
+
+    try:
+        return bytes.fromhex(delivery_text).decode("utf-8", errors="replace")
+    except ValueError:
+        return delivery_text
+
+
+def _assert_implant_parser_compatibility[T: contract.ParsedArguments](
+    implant_cls: type[contract.IImplantExtension[T]],
+) -> None:
+    """Verify implant CLI options do not collide with core DeclusorParser flags."""
+
+    transport_name = sorted(implant_cls.supported_transports)[0] if implant_cls.supported_transports else "conformance_transport"
+
+    class _CompatTransport(doubles.DummyTransportExtension):
+        name = transport_name
+        supported_runtimes = frozenset({implant_cls.target_runtime})
+        binary_safe = True
+        supports_socket_upgrade = True
+
+    implant_manager = core.ImplantManager()
+    implant_manager.register(implant_cls)
+    transport_manager = core.TransportManager()
+    transport_manager.register(_CompatTransport)
+
+    parser = core.DeclusorParser("declusor")
+    parser.parse(implant_manager, transport_manager, ["127.0.0.1", "9000", "-i", implant_cls.name, "-t", transport_name])
 
 
 def _assert_implant_metadata_and_routes[T: contract.ParsedArguments](
@@ -64,6 +112,13 @@ def _assert_implant_metadata_and_routes[T: contract.ParsedArguments](
         assert isinstance(implant_cls.supported_transports, frozenset), "implant.supported_transports must be None or a frozenset."
         for transport_name in implant_cls.supported_transports:
             assert isinstance(transport_name, str) and transport_name.strip(), f"Invalid transport name in supported_transports: {transport_name!r}."
+
+    capabilities = implant_cls.capabilities()
+    assert isinstance(capabilities, contract.ImplantCapabilities)
+    assert capabilities.target_runtime == implant_cls.target_runtime
+    assert capabilities.supported_launcher_kinds == implant_cls.supported_launcher_kinds
+    assert capabilities.supported_transports == implant_cls.supported_transports
+    assert capabilities.requires_binary_stream == implant_cls.requires_binary_stream
 
     normalized_routes: set[str] = set()
 
@@ -112,15 +167,30 @@ def _assert_implant_config_and_runtime[T: contract.ParsedArguments](
 
     implant_cls.validate(implant_config)
 
+    marker_connector = _marker_connector_for_runtime(implant_cls.target_runtime)
+
     for kind in implant_cls.supported_launcher_kinds:
         kind_config = dataclasses.replace(implant_config, launcher_kind=kind)
         implant_cls.validate(kind_config)
-        kind_runtime = implant_cls.build_runtime(kind_config)
+        kind_runtime = implant_cls.build_runtime(kind_config, client_connector=marker_connector)
 
         assert isinstance(kind_runtime, contract.IImplantRuntime), f"build_runtime must return IImplantRuntime, got {type(kind_runtime)}."
         assert isinstance(kind_runtime.launcher, contract.LauncherDelivery), "runtime.launcher must return a LauncherDelivery instance."
         assert kind_runtime.launcher.kind == kind, f"runtime.launcher.kind ({kind_runtime.launcher.kind}) must match requested kind ({kind})."
         assert shlex.split(kind_runtime.launcher.wrapped_text), "runtime.launcher.wrapped_text must be shell-tokenizable."
+
+        if kind is config.LauncherKind.STAGELESS:
+            decoded_payload = _decode_launcher_payload(kind_runtime.launcher.text)
+            assert _CONNECTOR_MARKER in decoded_payload, (
+                f"Implant {implant_cls.name!r} STAGELESS launcher must embed client_connector ({_CONNECTOR_MARKER})."
+            )
+        elif kind is config.LauncherKind.STAGED:
+            stage1_transport = doubles.DummyTransport()
+            kind_runtime.bootstrap_stage1(stage1_transport)
+            assert stage1_transport.written_bytes, f"Implant {implant_cls.name!r} STAGED bootstrap_stage1() wrote no bytes."
+            assert _CONNECTOR_MARKER.encode("utf-8") in stage1_transport.written_bytes, (
+                f"Implant {implant_cls.name!r} STAGED bootstrap_stage1() must embed client_connector ({_CONNECTOR_MARKER})."
+            )
 
     runtime = implant_cls.build_runtime(implant_config)
 
@@ -134,6 +204,12 @@ def _assert_implant_config_and_runtime[T: contract.ParsedArguments](
     return runtime
 
 
+def _get_transport_timeout(transport: contract.ITransport) -> float | None:
+    """Read ``transport.timeout`` without triggering mypy narrowing across indirect mutations."""
+
+    return transport.timeout
+
+
 def _assert_implant_connection_lifecycle(runtime: contract.IImplantRuntime) -> None:
     """Verify connection instantiation, state guards, and idempotent closure."""
 
@@ -141,6 +217,14 @@ def _assert_implant_connection_lifecycle(runtime: contract.IImplantRuntime) -> N
     connection = runtime.create_connection(dummy_transport)
 
     assert isinstance(connection, contract.IConnection), f"create_connection must return IConnection, got {type(connection)}."
+    assert isinstance(connection.renderer, contract.IOperationRenderer), "connection.renderer must implement IOperationRenderer."
+    rendered_cmd = connection.renderer.render_operation_command(config.OperationCode.EXEC_COMMAND, "echo ok")
+    assert rendered_cmd is None or isinstance(rendered_cmd, str), "render_operation_command must return str or None."
+
+    connection.timeout = 2.5
+    assert _get_transport_timeout(dummy_transport) == 2.5, "connection.timeout setter must propagate value to underlying transport."
+    connection.timeout = None
+    assert _get_transport_timeout(dummy_transport) is None, "connection.timeout setter must propagate None to underlying transport."
 
     initial_state = connection.state
     assert initial_state in (contract.ConnectionState.CREATED, contract.ConnectionState.CONNECTED), (
@@ -166,6 +250,9 @@ def _assert_implant_connection_lifecycle(runtime: contract.IImplantRuntime) -> N
     with pytest.raises(config.ConnectionClosed):
         connection.write(b"probe_after_close")
 
+    with pytest.raises(config.ConnectionClosed):
+        list(connection.read())
+
     with pytest.raises(config.ConnectionError):
         connection.handshake()
 
@@ -186,9 +273,7 @@ def assert_conforms_to_transport[T: contract.ParsedArguments](
     assert issubclass(transport_cls, contract.ITransportExtension), f"{transport_cls!r} must subclass contract.ITransportExtension."
 
     _assert_transport_metadata(transport_cls)
-
-    parser = util.Parser(prog="test")
-    transport_cls.configure_parser(parser)
+    _assert_transport_parser_compatibility(transport_cls)
 
     options = transport_cls.extract_options(sample_options or {})
     transport_config = transport_cls.build_config("127.0.0.1", 0, options)
@@ -203,6 +288,27 @@ def assert_conforms_to_transport[T: contract.ParsedArguments](
 
     runtime = transport_cls.build_runtime(transport_config)
     _assert_transport_runtime_and_connectors(transport_cls, runtime)
+
+
+def _assert_transport_parser_compatibility[T: contract.ParsedArguments](
+    transport_cls: type[contract.ITransportExtension[T]],
+) -> None:
+    """Verify transport CLI options do not collide with core DeclusorParser flags."""
+
+    target_runtime_name = sorted(transport_cls.supported_runtimes)[0]
+
+    class _CompatImplant(doubles.DummyImplant):
+        name = "conformance_implant"
+        target_runtime = target_runtime_name
+        requires_binary_stream = transport_cls.binary_safe
+
+    implant_manager = core.ImplantManager()
+    implant_manager.register(_CompatImplant)
+    transport_manager = core.TransportManager()
+    transport_manager.register(transport_cls)
+
+    parser = core.DeclusorParser("declusor")
+    parser.parse(implant_manager, transport_manager, ["127.0.0.1", "9000", "-i", _CompatImplant.name, "-t", transport_cls.name])
 
 
 def _assert_transport_metadata[T: contract.ParsedArguments](
@@ -223,6 +329,8 @@ def _assert_transport_metadata[T: contract.ParsedArguments](
     capabilities = transport_cls.capabilities()
     assert isinstance(capabilities, contract.TransportCapabilities)
     assert capabilities.supported_runtimes == transport_cls.supported_runtimes
+    assert capabilities.binary_safe == transport_cls.binary_safe
+    assert capabilities.supports_socket_upgrade == transport_cls.supports_socket_upgrade
 
 
 def _assert_transport_runtime_and_connectors[T: contract.ParsedArguments](
@@ -237,6 +345,7 @@ def _assert_transport_runtime_and_connectors[T: contract.ParsedArguments](
     try:
         assert isinstance(listener, contract.ITransportListener), f"create_listener must return ITransportListener, got {type(listener)}."
         assert isinstance(listener.local_endpoint, str) and listener.local_endpoint.strip()
+        assert isinstance(listener.local_port, int) and listener.local_port >= 0
     finally:
         listener.close()
         listener.close()
@@ -245,30 +354,82 @@ def _assert_transport_runtime_and_connectors[T: contract.ParsedArguments](
     wrapped = runtime.wrap_transport(dummy_base)
     try:
         assert isinstance(wrapped, contract.ITransport), f"wrap_transport must return ITransport, got {type(wrapped)}."
+        assert isinstance(wrapped.metadata, Mapping), "transport.metadata must be a Mapping."
+
+        wrapped.timeout = 2.5
+        assert _get_transport_timeout(dummy_base) == 2.5, "wrapped transport timeout setter must propagate to base transport."
+        wrapped.timeout = None
+        assert _get_transport_timeout(dummy_base) is None, "wrapped transport timeout setter must propagate None to base transport."
+        with pytest.raises(ValueError):
+            wrapped.timeout = -1.0
     finally:
         wrapped.close()
         assert wrapped.is_closed
         wrapped.close()
 
+    with pytest.raises(config.ConnectionClosed):
+        wrapped.read()
+
+    with pytest.raises(config.ConnectionClosed):
+        wrapped.write(b"x")
+
     with pytest.raises(TypeError):
         runtime.wrap_transport(None)  # type: ignore[arg-type]
 
     for target_runtime in transport_cls.supported_runtimes:
-        connector = runtime.render_client_connector(target_runtime)
+        connector = runtime.render_client_connector(target_runtime, host="10.0.0.2", port=4567)
         assert isinstance(connector, str) and connector.strip(), f"render_client_connector({target_runtime!r}) must return a non-empty string."
+        assert "10.0.0.2" in connector, f"Connector for {target_runtime!r} must embed overridden host."
+        assert "4567" in connector, f"Connector for {target_runtime!r} must embed overridden port."
+
         if target_runtime == config.TargetRuntime.PYTHON.value:
-            ast.parse(connector, filename=f"<{transport_cls.name}-python-connector>", feature_version=(3, 6))
-            assert "def _connect" in connector, "Python transport connector must define '_connect()'."
+            _assert_python_connector_contract(transport_cls, connector)
+        elif target_runtime == config.TargetRuntime.BASH.value:
+            proc = subprocess.run(["bash", "-n"], input=connector, text=True, capture_output=True, check=False)
+            assert proc.returncode == 0, f"Bash connector syntax error for {transport_cls.name!r}: {proc.stderr}"
 
     with pytest.raises(config.TransportError):
         runtime.render_client_connector("__unsupported_target_runtime__")
+
+
+def _assert_python_connector_contract[T: contract.ParsedArguments](
+    transport_cls: type[contract.ITransportExtension[T]],
+    connector: str,
+) -> None:
+    """Validate Python 3.6+ syntax, callable ``_connect`` entry point, and upgrade signature."""
+
+    ast.parse(connector, filename=f"<{transport_cls.name}-python-connector>", feature_version=(3, 6))
+    namespace: dict[str, object] = {}
+    exec(compile(connector, f"<{transport_cls.name}-python-connector>", "exec"), namespace)
+    connect_obj = namespace.get("_connect")
+    assert callable(connect_obj), "Python transport connector must define a callable '_connect'."
+
+    sig = inspect.signature(connect_obj)
+    required_params = [
+        param
+        for param in sig.parameters.values()
+        if param.kind in (inspect.Parameter.POSITIONAL_ONLY, inspect.Parameter.POSITIONAL_OR_KEYWORD) and param.default is inspect.Parameter.empty
+    ]
+    assert not required_params, "Python transport connector '_connect()' must be callable with zero required arguments."
+
+    if transport_cls.supports_socket_upgrade:
+        positional_params = [
+            param
+            for param in sig.parameters.values()
+            if param.kind in (inspect.Parameter.POSITIONAL_ONLY, inspect.Parameter.POSITIONAL_OR_KEYWORD, inspect.Parameter.VAR_POSITIONAL)
+        ]
+        assert positional_params, "Transport with supports_socket_upgrade=True must accept a positional argument in '_connect(sock=None)'."
 
 
 def assert_python_connector_roundtrip[T: contract.ParsedArguments](
     transport_cls: type[contract.ITransportExtension[T]],
     *,
     options: Mapping[str, object] | None = None,
-    payloads: Sequence[tuple[bytes, bytes]] = ((b"ping", b"pong"), (b"\x00\xffbinary", b"ok\x01\xfe")),
+    payloads: Sequence[tuple[bytes, bytes]] = (
+        (b"ping", b"pong"),
+        (b"\x00\xffbinary", b"ok\x01\xfe"),
+        (b"X" * 8192, b"Y" * 8192),
+    ),
     test_socket_upgrade: bool = True,
 ) -> None:
     """Exercise a transport's rendered Python connector over loopback TCP.
@@ -319,20 +480,31 @@ def _run_connector_roundtrip_mode[T: contract.ParsedArguments](
     client_errors: list[BaseException] = []
 
     try:
-        port = int(listener.local_endpoint.rsplit(":", 1)[1])
+        port = listener.local_port
         runtime_cfg = transport_cls.build_config("127.0.0.1", port, parsed_opts)
         runtime = transport_cls.build_runtime(runtime_cfg)
-        connector_source = runtime.render_client_connector(config.TargetRuntime.PYTHON.value)
+        connector_source = runtime.render_client_connector(config.TargetRuntime.PYTHON.value, host="127.0.0.1", port=port)
         namespace: dict[str, object] = {}
         exec(compile(connector_source, f"<{transport_cls.name}-connector>", "exec"), namespace)
         connect_fn = cast(_ConnectFn, namespace["_connect"])
+
+        def _recv_exact_socket(sock: socket.socket, size: int) -> bytes:
+            buf = bytearray()
+            while len(buf) < size:
+                chunk = sock.recv(min(size - len(buf), 4096))
+                if not chunk:
+                    raise EOFError("Socket closed before receiving expected pre-upgrade bytes.")
+                buf.extend(chunk)
+            return bytes(buf)
 
         def _client() -> None:
             raw_sock: socket.socket | None = None
             chan: _ClientChannel | None = None
             try:
                 if upgrade_mode:
-                    raw_sock = socket.create_connection(("127.0.0.1", port), timeout=5.0)
+                    raw_sock = socket.create_connection(("127.0.0.1", port), timeout=_ROUNDTRIP_TIMEOUT_SECONDS)
+                    probe = _recv_exact_socket(raw_sock, len(_PRE_UPGRADE_SENTINEL))
+                    assert probe == _PRE_UPGRADE_SENTINEL
                     chan = connect_fn(raw_sock)
                 else:
                     chan = connect_fn()
@@ -352,10 +524,27 @@ def _run_connector_roundtrip_mode[T: contract.ParsedArguments](
         thread = threading.Thread(target=_client, daemon=True)
         thread.start()
 
-        accepted = listener.accept(timeout=5.0)
+        accepted: contract.ITransport | None = None
+        deadline = time.monotonic() + _ROUNDTRIP_TIMEOUT_SECONDS
+        while accepted is None:
+            if client_errors:
+                thread.join(timeout=1.0)
+                raise AssertionError(f"Connector client failed (upgrade_mode={upgrade_mode}): {client_errors[0]}") from client_errors[0]
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise config.ConnectionTimeoutError(f"Timed out waiting for connector client (upgrade_mode={upgrade_mode}).")
+            try:
+                accepted = listener.accept(timeout=min(_ACCEPT_POLL_SLICE_SECONDS, remaining))
+            except config.ConnectionTimeoutError:
+                continue
+
+        if upgrade_mode:
+            accepted.write(_PRE_UPGRADE_SENTINEL)
+
         server_transport = runtime.wrap_transport(accepted)
 
         try:
+            server_transport.establish()
             server_transport.establish()
 
             for expected_outbound, reply in payloads:
@@ -365,7 +554,7 @@ def _run_connector_roundtrip_mode[T: contract.ParsedArguments](
         finally:
             server_transport.close()
 
-        thread.join(timeout=5.0)
+        thread.join(timeout=_ROUNDTRIP_TIMEOUT_SECONDS)
         assert not thread.is_alive(), f"Connector client thread hung (upgrade_mode={upgrade_mode})."
         assert not client_errors, f"Connector client failed (upgrade_mode={upgrade_mode}): {client_errors[0]}"
     finally:
@@ -426,19 +615,20 @@ class ImplantConformanceTestSuite[T: contract.ParsedArguments]:
         self,
         implant_class: type[contract.IImplantExtension[T]],
         sample_options: Mapping[str, object],
-        tmp_path: Path,
     ) -> None:
-        """Run full implant contract invariant suite."""
+        """Run full implant contract invariant suite against real bundled launchers."""
 
         assert_conforms_to_implant(
             implant_class,
             sample_options=sample_options,
-            tmp_path=tmp_path,
         )
 
 
 class TransportConformanceTestSuite[T: contract.ParsedArguments]:
     """Base pytest test suite for verifying full contract conformance of a wire transport."""
+
+    supports_loopback_roundtrip: bool = True
+    """Set to False only for synthetic in-memory transport doubles without socket listeners."""
 
     @pytest.fixture
     def transport_class(self) -> type[contract.ITransportExtension[T]]:
@@ -494,6 +684,18 @@ class TransportConformanceTestSuite[T: contract.ParsedArguments]:
             transport_class,
             sample_options=sample_options,
         )
+
+    def test_python_connector_roundtrip(
+        self,
+        transport_class: type[contract.ITransportExtension[T]],
+        sample_options: Mapping[str, object],
+    ) -> None:
+        """Verify Python connector roundtrips multi-chunk payloads over loopback TCP."""
+
+        if not self.supports_loopback_roundtrip or config.TargetRuntime.PYTHON.value not in transport_class.supported_runtimes:
+            return
+
+        assert_python_connector_roundtrip(transport_class, options=sample_options)
 
 
 class InteractiveShellTestSuite[TConnection: contract.IConnection, TProcessor: contract.IImplantProcessor](ABC):

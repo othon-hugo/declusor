@@ -4,7 +4,7 @@ from collections.abc import Generator, Mapping, Sequence
 from types import MappingProxyType
 from typing import Self
 
-from declusor import contract
+from declusor import contract, util
 
 from .profile import DummyOperationRenderer
 
@@ -89,13 +89,22 @@ class DummyConnection(contract.IConnection):
     def timeout(self) -> float | None:
         """Return the connection timeout in seconds."""
 
+        if self._transport is not None:
+            return self._transport.timeout
+
         return self._timeout
 
     @timeout.setter
     def timeout(self, value: float | None, /) -> None:
         """Set connection timeout in seconds."""
 
-        self._timeout = value
+        validated = util.validate_timeout(value, allow_zero=True, label="Timeout") if value is not None else None
+
+        if self._transport is not None:
+            self._transport.timeout = validated
+            return
+
+        self._timeout = validated
 
     def handshake(self) -> None:
         """Simulate protocol handshake."""

@@ -12,7 +12,7 @@ from declusor import config, contract, sdk, util
 from .connection import PySocketConnection
 from .renderer import PySocketRenderer
 
-_DEFAULT_ROOT = Path(__file__).resolve().parents[2]
+_DEFAULT_ROOT = Path(__file__).resolve().parent / "assets"
 _CLIENT_FILENAME: Final[str] = "py_socket_client.py"
 _STAGER_FILENAME: Final[str] = "py_socket_stager.py"
 _CONNECTOR_PLACEHOLDER: Final[str] = '"$DECLUSOR_TRANSPORT_CONNECTOR"'
@@ -36,7 +36,7 @@ class PySocketImplant(contract.IImplantExtension[PySocketConfig]):
     description = "Cross-platform Python reverse-shell implant with in-memory execution and subprocess fallback."
     """Human-readable implant description."""
 
-    version = "1.0.0"
+    version = "0.3.1"
     """SemVer version string."""
 
     author = "Declusor Team"

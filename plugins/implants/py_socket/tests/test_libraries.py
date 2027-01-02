@@ -12,7 +12,7 @@ import pytest
 
 
 def _load_std_helper_module() -> ModuleType:
-    helper_path = Path(__file__).parent.parent / "assets" / "libraries" / "default.py"
+    helper_path = Path(__file__).parent.parent / "src" / "declusor_py_socket" / "assets" / "libraries" / "default.py"
     spec = importlib.util.spec_from_file_location("py_socket_library_default", helper_path)
     assert spec is not None
     assert spec.loader is not None

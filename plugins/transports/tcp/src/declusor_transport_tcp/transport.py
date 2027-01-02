@@ -87,7 +87,7 @@ class TcpTransportExtension(contract.ITransportExtension[TcpTransportConfig]):
     description = "Plain bidirectional TCP byte-stream transport."
     """Human-readable transport description."""
 
-    version = "1.0.0"
+    version = "0.3.1"
     """SemVer version string."""
 
     author = "Declusor Team"

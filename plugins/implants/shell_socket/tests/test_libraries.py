@@ -6,7 +6,7 @@ from pathlib import Path
 
 
 def _std_sh_path() -> Path:
-    return Path(__file__).parent.parent / "assets" / "libraries" / "default.sh"
+    return Path(__file__).parent.parent / "src" / "declusor_shell_socket" / "assets" / "libraries" / "default.sh"
 
 
 def _run_in_std(command: str) -> subprocess.CompletedProcess[str]:
@@ -286,7 +286,7 @@ class TestShellSocketStdHelpersInspection:
     def test_ssh_module__uses_run_safe_find_pruning(self) -> None:
         """ssh.sh delegates root key enumeration to run_safe_find so all volatile pseudo-filesystems stay pruned."""
 
-        ssh_module = Path(__file__).parent.parent / "assets" / "modules" / "collection" / "ssh.sh"
+        ssh_module = Path(__file__).parent.parent / "src" / "declusor_shell_socket" / "assets" / "modules" / "collection" / "ssh.sh"
         script = f'. "{_std_sh_path()}"\nrun_safe_find() {{ printf "STUB_FIND:%s\\n" "$*"; }}\nfind() {{ :; }}\n. "{ssh_module}"\n'
         proc = subprocess.run(["bash", "-c", script], capture_output=True, text=True, check=False)
 

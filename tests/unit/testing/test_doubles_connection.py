@@ -74,13 +74,27 @@ class TestDummyConnectionIO:
         assert chunks == [b"chunk1\n", b"chunk2\n"]
 
     def test_timeout_property(self) -> None:
-        """Ensure timeout can be read and mutated."""
+        """Ensure timeout can be read, validated, and delegated to underlying transport."""
 
         conn = testing.DummyConnection()
         assert conn.timeout is None
 
         conn.timeout = 7.5
         assert conn.timeout == 7.5
+
+        with pytest.raises(ValueError):
+            conn.timeout = -1.0
+
+        transport = testing.DummyTransport()
+        transport.timeout = 2.0
+        delegated_conn = testing.DummyConnection(transport=transport)
+        assert delegated_conn.timeout == 2.0
+
+        delegated_conn.timeout = 4.5
+        assert transport.timeout == 4.5
+
+        delegated_conn.timeout = None
+        assert transport.timeout is None
 
 
 class TestDummyConnectionErrors:

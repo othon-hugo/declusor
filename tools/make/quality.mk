@@ -55,7 +55,7 @@ _lint-transports:
 
 _lint-assets:
 	@set -e; \
-		for dir in $(if $(IMPLANT),plugins/implants/$(IMPLANT)/assets,plugins/implants/*/assets); do \
+		for dir in $(if $(IMPLANT),plugins/implants/$(IMPLANT)/src/*/assets,plugins/implants/*/src/*/assets); do \
 			[ -d "$$dir" ] || continue; \
 			if find "$$dir" -type f -name '*.sh' | grep -q .; then \
 				command -v shellcheck >/dev/null || { echo "shellcheck is required for shell assets in $$dir"; exit 1; }; \
@@ -99,7 +99,7 @@ _compile-transports:
 
 _compile-assets:
 	@set -e; \
-		for dir in $(if $(IMPLANT),plugins/implants/$(IMPLANT)/assets,plugins/implants/*/assets); do \
+		for dir in $(if $(IMPLANT),plugins/implants/$(IMPLANT)/src/*/assets,plugins/implants/*/src/*/assets); do \
 			[ -d "$$dir" ] || continue; \
 			find "$$dir" -type f -name '*.py' -exec $(EXEC)python -m py_compile {} +; \
 		done

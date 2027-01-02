@@ -28,6 +28,13 @@ classifiers = [
     "Topic :: Security",
     "Typing :: Typed",
 ]
+dependencies = [
+    "declusor-py-socket>=0.3.1,<0.4",
+    "declusor-shell-socket>=0.3.1,<0.4",
+    "declusor-transport-tcp>=0.3.1,<0.4",
+    "declusor-transport-xor>=0.3.1,<0.4",
+    "declusor-transport-hmac>=0.3.1,<0.4",
+]
 
 [project.urls]
 Homepage = "https://github.com/othonhugo/declusor/"
@@ -36,9 +43,6 @@ Issues = "https://github.com/othonhugo/declusor/issues"
 
 [project.scripts]
 declusor = "declusor.main:run"
-
-[project.entry-points.pytest11]
-declusor_testing = "declusor.testing.pytest_plugin"
 
 [project.optional-dependencies]
 testing = [
@@ -54,7 +58,7 @@ dev = [
 ]
 
 [build-system]
-requires = ["uv_build>=0.12.17,<0.13"]
+requires = ["uv_build>=0.12.7,<0.13"]
 build-backend = "uv_build"
 
 [tool.uv]
@@ -66,13 +70,18 @@ members = ["plugins/implants/*", "plugins/transports/*"]
 
 [tool.uv.sources]
 declusor = { workspace = true }
+declusor-py-socket = { workspace = true }
+declusor-shell-socket = { workspace = true }
+declusor-transport-tcp = { workspace = true }
+declusor-transport-xor = { workspace = true }
+declusor-transport-hmac = { workspace = true }
 
 [tool.ruff]
 line-length = 150
 target-version = "py312"
 force-exclude = true
 exclude = [
-    "plugins/implants/*/assets/*",
+    "plugins/implants/*/src/*/assets/*",
 ]
 
 [tool.ruff.lint]
@@ -102,9 +111,9 @@ indent-style = "space"
 
 [tool.mypy]
 python_version = "3.12"
-mypy_path = "src:.:tools/scripts:plugins/implants/shell_socket/src:plugins/implants/py_socket/src:plugins/implants/py_socket/assets/libraries:plugins/transports/tcp/src:plugins/transports/xor/src:plugins/transports/hmac/src"
+mypy_path = "src:.:tools/scripts:plugins/implants/shell_socket/src:plugins/implants/py_socket/src:plugins/implants/py_socket/src/declusor_py_socket/assets/libraries:plugins/transports/tcp/src:plugins/transports/xor/src:plugins/transports/hmac/src"
 explicit_package_bases = true
-exclude = ["plugins/implants/.*/assets/.*"]
+exclude = ["plugins/implants/.*/src/.*/assets/.*"]
 pretty = true
 strict = true
 disallow_any_explicit = true
@@ -113,7 +122,7 @@ disallow_any_unimported = false
 disallow_subclassing_any = false
 
 [tool.pytest.ini_options]
-addopts = "-p no:declusor_testing -ra --no-header --no-summary --strict-markers --quiet --tb=short --disable-warnings --import-mode=importlib"
+addopts = "-ra --no-header --no-summary --strict-markers --quiet --tb=short --disable-warnings --import-mode=importlib"
 pythonpath = ["src", ".", "tools/scripts", "plugins/implants/shell_socket/src", "plugins/implants/py_socket/src", "plugins/transports/tcp/src", "plugins/transports/xor/src", "plugins/transports/hmac/src"]
 testpaths = ["tests", "plugins"]
 markers = [
@@ -128,13 +137,13 @@ norecursedirs = [
 
 [tool.pyright]
 ignore = [
-    "plugins/implants/*/assets/**",
+    "plugins/implants/*/src/*/assets/**",
 ]
 extraPaths = [
     "src",
     "tools/scripts",
     "plugins/implants/py_socket/src",
-    "plugins/implants/py_socket/assets/libraries",
+    "plugins/implants/py_socket/src/declusor_py_socket/assets/libraries",
     "plugins/implants/shell_socket/src",
     "plugins/transports/tcp/src",
     "plugins/transports/xor/src",

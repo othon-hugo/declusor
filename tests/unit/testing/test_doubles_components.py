@@ -68,6 +68,23 @@ class TestDummyImplantFileStore:
         assert resolved is not None
         assert resolved.name == "sysinfo"
 
+    def test_path_traversal__raises_storage_validation_error(self) -> None:
+        """Ensure DummyImplantFileStore blocks path traversal across module and library lookups."""
+
+        store = testing.DummyImplantFileStore()
+
+        with pytest.raises(config.StorageValidationError, match="escapes"):
+            store.find_module("../../etc/passwd")
+
+        with pytest.raises(config.StorageValidationError, match="escapes"):
+            store.find_library("../../etc/shadow")
+
+        with pytest.raises(config.StorageValidationError, match="escapes"):
+            store.load_module("../../etc/passwd")
+
+        with pytest.raises(config.StorageValidationError, match="escapes"):
+            store.load_library("/etc/passwd")
+
 
 class TestDummyImplantRuntime:
     """Verify behavior of the DummyImplantRuntime double."""
@@ -93,6 +110,24 @@ class TestDummyImplantRuntime:
 
         assert created is conn
         assert runtime.created_connections == [conn]
+
+    def test_client_connector_is_embedded_in_launcher_and_stage1(self) -> None:
+        """Ensure DummyImplantRuntime embeds client_connector in default stageless launcher and stage1."""
+
+        marker = "# CONFORMANCE_CONNECTOR_MARKER"
+        stageless_rt = testing.DummyImplantRuntime(
+            launcher_kind=config.LauncherKind.STAGELESS,
+            client_connector=marker,
+        )
+        assert marker in stageless_rt.launcher.text
+
+        staged_rt = testing.DummyImplantRuntime(
+            launcher_kind=config.LauncherKind.STAGED,
+            client_connector=marker,
+        )
+        raw_tx = testing.DummyTransport()
+        staged_rt.bootstrap_stage1(raw_tx)
+        assert marker.encode("utf-8") in raw_tx.written_bytes
 
 
 class TestDummyImplant:

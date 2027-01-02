@@ -56,6 +56,33 @@ class TestDummyTransport:
         with pytest.raises(config.ConnectionClosed):
             transport.write(b"data")
 
+    def test_read_invalid_max_bytes__raises_type_or_value_error(self) -> None:
+        """Ensure DummyTransport.read rejects non-int, bool, or non-positive max_bytes."""
+
+        transport = testing.DummyTransport(incoming_data=b"abc")
+
+        with pytest.raises(TypeError):
+            transport.read(True)
+
+        with pytest.raises(ValueError):
+            transport.read(0)
+
+        with pytest.raises(ValueError):
+            transport.read(-5)
+
+    def test_timeout_setter_invalid__raises_value_error(self) -> None:
+        """Ensure DummyTransport.timeout rejects negative or non-finite values."""
+
+        transport = testing.DummyTransport()
+        transport.timeout = 0.0
+        assert transport.timeout == 0.0
+
+        with pytest.raises(ValueError):
+            transport.timeout = -1.0
+
+        with pytest.raises(ValueError):
+            transport.timeout = float("nan")
+
 
 class TestMemoryTransport:
     """Verify in-memory bidirectional duplex transport communication."""
@@ -131,6 +158,37 @@ class TestMemoryTransport:
 
         with pytest.raises(config.ConnectionClosed):
             client.write(b"data")
+
+    def test_write_after_peer_closed__raises_connection_closed(self) -> None:
+        """Ensure writing when the peer endpoint has closed raises ConnectionClosed."""
+
+        client, server = testing.create_memory_transport_pair()
+        server.close()
+
+        with pytest.raises(config.ConnectionClosed, match="peer has closed"):
+            client.write(b"orphaned")
+
+        client.close()
+
+    def test_read_invalid_max_bytes_and_timeout_validation(self) -> None:
+        """Ensure MemoryTransport validates max_bytes and timeout values."""
+
+        client, server = testing.create_memory_transport_pair()
+        try:
+            with pytest.raises(TypeError):
+                client.read(False)
+
+            with pytest.raises(ValueError):
+                client.read(0)
+
+            with pytest.raises(ValueError):
+                client.timeout = -0.1
+
+            client.timeout = 0.0
+            assert client.timeout == 0.0
+        finally:
+            client.close()
+            server.close()
 
 
 class TestMemoryTransportListener:
@@ -251,3 +309,29 @@ class TestSubclassStateIsolation:
 
         _TxA.validation_error = ValueError("bad")
         assert _TxB.validation_error is None
+
+    def test_dummy_transport_runtime__default_connectors__support_upgrade_and_host_port(self) -> None:
+        """Default DummyTransportRuntime connectors accept sock=None and interpolate host/port."""
+
+        import inspect
+
+        tx_cfg = testing.create_dummy_transport_config(host="0.0.0.0", port=7777, connect_host="10.0.0.9")
+        runtime = testing.DummyTransportExtension.build_runtime(tx_cfg)
+
+        py_connector = runtime.render_client_connector(config.TargetRuntime.PYTHON.value)
+        namespace: dict[str, object] = {}
+        exec(compile(py_connector, "<dummy-py-connector>", "exec"), namespace)
+        connect_fn = namespace["_connect"]
+        assert callable(connect_fn)
+        sig = inspect.signature(connect_fn)
+        assert len(sig.parameters) == 1
+        assert "10.0.0.9" in py_connector
+        assert "7777" in py_connector
+
+        py_override = runtime.render_client_connector(config.TargetRuntime.PYTHON.value, host="127.0.0.2", port=8888)
+        assert "127.0.0.2" in py_override
+        assert "8888" in py_override
+
+        bash_connector = runtime.render_client_connector(config.TargetRuntime.BASH.value, host="127.0.0.2", port=8888)
+        assert "/dev/tcp/127.0.0.2/8888" in bash_connector
+        assert "true >&3" in bash_connector

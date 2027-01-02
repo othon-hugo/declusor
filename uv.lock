@@ -29,6 +29,13 @@ wheels = [
 name = "declusor"
 version = "0.3.1"
 source = { editable = "." }
+dependencies = [
+    { name = "declusor-py-socket" },
+    { name = "declusor-shell-socket" },
+    { name = "declusor-transport-hmac" },
+    { name = "declusor-transport-tcp" },
+    { name = "declusor-transport-xor" },
+]
 
 [package.optional-dependencies]
 testing = [
@@ -44,7 +51,14 @@ dev = [
 ]
 
 [package.metadata]
-requires-dist = [{ name = "pytest", marker = "extra == 'testing'", specifier = ">=8.3.4,<9" }]
+requires-dist = [
+    { name = "declusor-py-socket", editable = "plugins/implants/py_socket" },
+    { name = "declusor-shell-socket", editable = "plugins/implants/shell_socket" },
+    { name = "declusor-transport-hmac", editable = "plugins/transports/hmac" },
+    { name = "declusor-transport-tcp", editable = "plugins/transports/tcp" },
+    { name = "declusor-transport-xor", editable = "plugins/transports/xor" },
+    { name = "pytest", marker = "extra == 'testing'", specifier = ">=8.3.4,<9" },
+]
 provides-extras = ["testing"]
 
 [package.metadata.requires-dev]
@@ -57,7 +71,7 @@ dev = [
 
 [[package]]
 name = "declusor-py-socket"
-version = "0.1.0"
+version = "0.3.1"
 source = { editable = "plugins/implants/py_socket" }
 dependencies = [
     { name = "declusor" },
@@ -77,7 +91,7 @@ provides-extras = ["testing"]
 
 [[package]]
 name = "declusor-shell-socket"
-version = "0.1.0"
+version = "0.3.1"
 source = { editable = "plugins/implants/shell_socket" }
 dependencies = [
     { name = "declusor" },
@@ -97,7 +111,7 @@ provides-extras = ["testing"]
 
 [[package]]
 name = "declusor-transport-hmac"
-version = "0.1.0"
+version = "0.3.1"
 source = { editable = "plugins/transports/hmac" }
 dependencies = [
     { name = "declusor" },
@@ -117,7 +131,7 @@ provides-extras = ["testing"]
 
 [[package]]
 name = "declusor-transport-tcp"
-version = "0.1.0"
+version = "0.3.1"
 source = { editable = "plugins/transports/tcp" }
 dependencies = [
     { name = "declusor" },
@@ -137,7 +151,7 @@ provides-extras = ["testing"]
 
 [[package]]
 name = "declusor-transport-xor"
-version = "0.1.0"
+version = "0.3.1"
 source = { editable = "plugins/transports/xor" }
 dependencies = [
     { name = "declusor" },

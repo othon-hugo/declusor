@@ -246,9 +246,9 @@ def create_dummy_controller_request[T: contract.ControllerArguments](
 ) -> contract.IControllerRequest[T] | contract.IControllerRequest[contract.ControllerArguments]:
     """Create a ControllerRequest instance wrapping command text."""
 
-    from declusor.presentation.request import ControllerRequest
+    from declusor import presentation
 
     if argument_type is not None:
-        return ControllerRequest[T](text)
+        return presentation.ControllerRequest[T](text)
 
-    return ControllerRequest[contract.ControllerArguments](text)
+    return presentation.ControllerRequest[contract.ControllerArguments](text)

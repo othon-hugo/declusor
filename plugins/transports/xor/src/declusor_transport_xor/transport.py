@@ -106,7 +106,7 @@ class XorTransportExtension(contract.ITransportExtension[XorTransportConfig]):
     description = "Directional SHA-256 keyed XOR stream obfuscation over TCP."
     """Human-readable transport description."""
 
-    version = "1.0.0"
+    version = "0.3.1"
     """SemVer version string."""
 
     author = "Declusor Team"

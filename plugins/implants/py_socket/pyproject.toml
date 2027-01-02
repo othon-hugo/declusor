@@ -1,6 +1,6 @@
 [project]
 name = "declusor-py-socket"
-version = "0.1.0"
+version = "0.3.1"
 description = "Cross-platform Python client implant for Declusor."
 readme = "README.md"
 requires-python = ">=3.12,<4.0"
@@ -17,7 +17,7 @@ testing = [
 ]
 
 [build-system]
-requires = ["uv_build>=0.12.17,<0.13"]
+requires = ["uv_build>=0.12.7,<0.13"]
 build-backend = "uv_build"
 
 [tool.uv]
@@ -34,11 +34,11 @@ line-length = 150
 select = ["E", "F", "W", "I", "B", "UP"]
 
 [tool.ruff.lint.per-file-ignores]
-"assets/**" = ["F821", "UP"]
-"assets/launchers/*.py" = ["I001", "E702", "E501", "W292"]
+"src/declusor_py_socket/assets/**" = ["F821", "UP"]
+"src/declusor_py_socket/assets/launchers/*.py" = ["I001", "E702", "E501", "W292"]
 
 [tool.ruff.format]
-exclude = ["assets/**"]
+exclude = ["src/declusor_py_socket/assets/**"]
 
 [tool.mypy]
 python_version = "3.12"
@@ -46,11 +46,11 @@ strict = true
 disallow_any_explicit = true
 show_error_codes = true
 warn_unused_ignores = true
-mypy_path = "../../../src:src:.:assets/libraries"
-exclude = ["assets/.*"]
+mypy_path = "../../../src:src:.:src/declusor_py_socket/assets/libraries"
+exclude = ["src/declusor_py_socket/assets/.*"]
 
 [tool.pyright]
 extraPaths = [
     "src",
-    "assets/libraries",
+    "src/declusor_py_socket/assets/libraries",
 ]

@@ -10,7 +10,7 @@ from declusor import config, contract, sdk, util
 from .connection import ShellSocketConnection
 from .renderer import ShellSocketRenderer
 
-_DEFAULT_ROOT = Path(__file__).resolve().parents[2]
+_DEFAULT_ROOT = Path(__file__).resolve().parent / "assets"
 _CLIENT_FILENAME: Final[str] = "shell_socket_client.sh"
 _STAGER_FILENAME: Final[str] = "shell_socket_stager.sh"
 _CONNECTOR_PLACEHOLDER: Final[str] = ": # DECLUSOR_TRANSPORT_CONNECTOR"
@@ -34,7 +34,7 @@ class ShellSocketImplant(contract.IImplantExtension[ShellSocketConfig]):
     description = "Bash-based reverse shell implant operating over FD 3."
     """Human-readable implant description."""
 
-    version = "1.0.0"
+    version = "0.3.1"
     """SemVer version string."""
 
     author = "Declusor Team"

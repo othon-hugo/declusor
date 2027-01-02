@@ -196,7 +196,7 @@ class TestShellSocketProcessor:
     def test_assets__bash32_compatibility_and_syntax_check(self) -> None:
         """Verify all shell_socket assets parse under bash -n and avoid Bash 4+/5+ only syntax."""
 
-        assets_root = Path(__file__).parent.parent / "assets"
+        assets_root = Path(__file__).parent.parent / "src" / "declusor_shell_socket" / "assets"
         shell_files = sorted(assets_root.rglob("*.sh"))
         assert len(shell_files) >= 19
 

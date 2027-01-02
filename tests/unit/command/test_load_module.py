@@ -145,12 +145,22 @@ class TestLoadModule:
     def test_load_module_send_request__path_traversal_outside_permitted_directory__raises_invalid_operation(
         self,
         test_session: contract.SessionContext,
-        dummy_file_store: testing.DummyImplantFileStore,
     ) -> None:
         """LoadModule raises InvalidOperation when module path resolves outside permitted directory."""
 
+        class _EscapingFileStore(testing.DummyImplantFileStore):
+            def find_module(self, module_name: str, /) -> Path | None:
+                return (self.filesystem.modules / module_name).resolve()
+
         traversal_module = "../../etc/shadow"
-        dummy_file_store.set_module(traversal_module, b"root:*:18000:0:99999:7:::")
+        escaping_store = _EscapingFileStore()
+        escaping_store.set_module(traversal_module, b"root:*:18000:0:99999:7:::")
+        session = testing.create_test_session(
+            connection=test_session.connection,
+            view=test_session.view,
+            input_source=test_session.input,
+            files=escaping_store,
+        )
 
         dto = LoadModuleDTO(module_name=traversal_module)
         command = LoadModule(dto)
@@ -159,7 +169,7 @@ class TestLoadModule:
             config.InvalidOperation,
             match=f"Module path {traversal_module!r} is outside the permitted modules directory.",
         ):
-            command.send_request(test_session)
+            command.send_request(session)
 
     def test_load_module_send_request__loads_module_bytes_from_filestore(
         self,

@@ -324,8 +324,8 @@ class TestPySocketProcessor:
     def test_assets__module_parity_and_python36_ast_compatibility(self) -> None:
         """Verify 1:1 module parity with shell_socket and Python 3.6+ AST compatibility across py_socket assets."""
 
-        py_root = Path(__file__).parent.parent / "assets"
-        sh_modules_root = Path(__file__).parents[2] / "shell_socket" / "assets" / "modules"
+        py_root = Path(__file__).parent.parent / "src" / "declusor_py_socket" / "assets"
+        sh_modules_root = Path(__file__).parents[2] / "shell_socket" / "src" / "declusor_shell_socket" / "assets" / "modules"
 
         py_modules = {p.relative_to(py_root / "modules").with_suffix("").as_posix() for p in (py_root / "modules").rglob("*.py")}
         sh_modules = {p.relative_to(sh_modules_root).with_suffix("").as_posix() for p in sh_modules_root.rglob("*.sh")}
